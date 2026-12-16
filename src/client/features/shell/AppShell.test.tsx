@@ -95,6 +95,28 @@ describe("AppShell (S05)", () => {
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
   });
 
+  it("checks the chosen theme at once, before the save finishes", async () => {
+    stubApi({ theme: "system" });
+    renderShell();
+    act(() => navigate("/settings/account"));
+    const dark = await screen.findByRole("radio", { name: "Dark" });
+    await screen.findByRole("radio", { name: "Match my device", checked: true });
+    fireEvent.click(dark);
+    expect((dark as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("puts the theme back and says so when saving fails", async () => {
+    stubApi({ theme: "light", failPut: true });
+    renderShell();
+    act(() => navigate("/settings/account"));
+    const light = await screen.findByRole("radio", { name: "Light", checked: true });
+    await waitFor(() => expect(document.documentElement.getAttribute("data-theme")).toBe("light"));
+    fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    expect(await screen.findByText("Your theme could not be saved. Try again.")).toBeTruthy();
+    await waitFor(() => expect((light as HTMLInputElement).checked).toBe(true));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+  });
+
   it("applies a theme saved on another device when the app loads", async () => {
     stubApi({ theme: "dark" });
     renderShell();

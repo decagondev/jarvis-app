@@ -1,4 +1,5 @@
-import { THEMES } from "../../../shared/validators/settings";
+import { useState } from "react";
+import { THEMES, type Theme } from "../../../shared/validators/settings";
 import { useToast } from "../../components/Toast";
 import type { SessionUser } from "../auth/auth-service";
 import { applyTheme } from "./theme";
@@ -10,7 +11,10 @@ export function AccountSettings({ user, onSignOut }: { user: SessionUser; onSign
   const settings = useSettings();
   const save = useSaveSettings();
   const toast = useToast();
-  const current = settings.data?.theme ?? "system";
+  // The choice being saved shows at once; the query cache catches up a tick later (optimistic update).
+  const [pending, setPending] = useState<Theme | null>(null);
+  const saved = settings.data?.theme ?? "system";
+  const current = pending ?? saved;
 
   return (
     <div className="flex flex-col gap-8">
@@ -31,10 +35,18 @@ export function AccountSettings({ user, onSignOut }: { user: SessionUser; onSign
               value={theme}
               checked={current === theme}
               onChange={() => {
+                const previous = saved;
+                setPending(theme);
                 applyTheme(theme);
                 save.mutate(
                   { theme },
-                  { onError: () => toast.show("Your theme could not be saved. Try again.", "error") },
+                  {
+                    onError: () => {
+                      applyTheme(previous);
+                      toast.show("Your theme could not be saved. Try again.", "error");
+                    },
+                    onSettled: () => setPending(null),
+                  },
                 );
               }}
             />

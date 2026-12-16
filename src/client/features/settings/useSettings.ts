@@ -22,7 +22,16 @@ export function useSaveSettings() {
       if (!res.ok) throw new Error(`Saving settings failed (${res.status})`);
       return res.json();
     },
-    onMutate: (next) => queryClient.setQueryData(SETTINGS_KEY, next),
+    // Optimistic update with rollback: a failed save restores what the server still holds.
+    onMutate: async (next) => {
+      await queryClient.cancelQueries({ queryKey: SETTINGS_KEY });
+      const previous = queryClient.getQueryData<Settings>(SETTINGS_KEY);
+      queryClient.setQueryData(SETTINGS_KEY, next);
+      return { previous };
+    },
+    onError: (_error, _next, context) => {
+      if (context?.previous) queryClient.setQueryData(SETTINGS_KEY, context.previous);
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: SETTINGS_KEY }),
   });
 }

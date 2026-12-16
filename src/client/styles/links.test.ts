@@ -8,7 +8,7 @@ const css = readFileSync(path.join(import.meta.dirname, "../index.css"), "utf8")
 
 describe("base link style", () => {
   it("underlines links by default", () => {
-    const rule = /@layer base\s*{[\s\S]*?\n  a {([^}]*)}/.exec(css)?.[1] ?? "";
+    const rule = /@layer base\s*{[\s\S]*?\n {2}a {([^}]*)}/.exec(css)?.[1] ?? "";
     expect(rule).toMatch(/text-decoration:\s*underline/);
   });
 });
