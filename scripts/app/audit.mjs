@@ -163,6 +163,14 @@ try {
       !/Connected/.test(await status.textContent()),
       `a fake key does not test as connected (${await status.textContent()})`,
     );
+    // S08: the default model. A fake key cannot list models, so the picker reports that and a hand-typed id works.
+    await page.getByLabel("Connection", { exact: true }).selectOption({ label: `Audit ${scheme} (OpenAI)` });
+    await page.getByText(/Could not refresh the model list/).waitFor();
+    check(true, "the model picker reports that a fake key cannot list models");
+    await page.getByLabel("Or enter a model id").fill("gpt-audit-model");
+    await page.getByRole("button", { name: "Use this model" }).click();
+    await page.getByText(`New conversations use gpt-audit-model on Audit ${scheme}.`).waitFor();
+    check(true, "a hand-typed default model is saved");
     await axe(page, "providers with a connection");
     await shot(page, `providers-${scheme}-${width}`);
     await page.getByRole("button", { name: `Delete Audit ${scheme}` }).click();

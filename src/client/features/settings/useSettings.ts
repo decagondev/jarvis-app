@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DEFAULT_SETTINGS, type Settings } from "../../../shared/validators/settings";
+import { DEFAULT_SETTINGS, type Settings, type SettingsUpdate } from "../../../shared/validators/settings";
 import { api } from "../../lib/api";
 
 export const SETTINGS_KEY = ["settings"] as const;
@@ -17,7 +17,7 @@ export function useSettings() {
 export function useSaveSettings() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (next: Settings) => {
+    mutationFn: async (next: SettingsUpdate): Promise<Settings> => {
       const res = await api.api.settings.$put({ json: next });
       if (!res.ok) throw new Error(`Saving settings failed (${res.status})`);
       return res.json();
@@ -26,7 +26,7 @@ export function useSaveSettings() {
     onMutate: async (next) => {
       await queryClient.cancelQueries({ queryKey: SETTINGS_KEY });
       const previous = queryClient.getQueryData<Settings>(SETTINGS_KEY);
-      queryClient.setQueryData(SETTINGS_KEY, next);
+      queryClient.setQueryData(SETTINGS_KEY, { ...DEFAULT_SETTINGS, ...previous, ...next });
       return { previous };
     },
     onError: (_error, _next, context) => {

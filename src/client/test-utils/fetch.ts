@@ -2,7 +2,11 @@ import { vi } from "vitest";
 
 /** A fetch stub for the app's API: health OK, settings stored in memory. Returns the mock for assertions. */
 export function stubApi(initial: { theme?: "system" | "light" | "dark"; failPut?: boolean } = {}) {
-  let settings = { theme: initial.theme ?? "system" };
+  let settings: Record<string, unknown> = {
+    theme: initial.theme ?? "system",
+    defaultConnectionId: null,
+    defaultModelId: null,
+  };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), "http://localhost");
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
@@ -14,7 +18,7 @@ export function stubApi(initial: { theme?: "system" | "light" | "dark"; failPut?
     }
     if (url.pathname === "/api/settings" && method === "PUT") {
       const body = init?.body ?? (input instanceof Request ? await input.text() : "{}");
-      settings = JSON.parse(String(body));
+      settings = { ...settings, ...JSON.parse(String(body)) };
       return Response.json(settings);
     }
     if (url.pathname === "/api/connections" && method === "GET") return Response.json([]);

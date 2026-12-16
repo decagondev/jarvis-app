@@ -1,9 +1,12 @@
 import { zValidator } from "@hono/zod-validator";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { z } from "zod";
 import { createConnectionSchema, updateConnectionSchema } from "../../../shared/validators/connections";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
 import type { AuthedEnv } from "../../types";
+import { modelsRepo } from "../models/models.repo";
+import { modelsService } from "../models/models.service";
 import { connectionsRepo } from "./connections.repo";
 import { ConnectionInputError, connectionsService } from "./connections.service";
 
@@ -17,16 +20,18 @@ export function allowPrivateBaseUrls(env: AuthedEnv["Bindings"]) {
   }
 }
 
-const service = (c: Context<AuthedEnv>) => {
+const deps = (c: Context<AuthedEnv>) => {
   const container = c.get("container");
-  return connectionsService({
+  return {
     repo: connectionsRepo(c.get("db")),
     vault: container.vault,
     providers: container.providers,
     adapterDeps: { fetch: container.fetch, appOrigin: c.env.BETTER_AUTH_URL },
     allowPrivateBaseUrls: allowPrivateBaseUrls(c.env),
-  });
+  };
 };
+
+const service = (c: Context<AuthedEnv>) => connectionsService(deps(c));
 
 const notFound = (c: Context<AuthedEnv>) => c.json({ error: "not_found" as const }, 404);
 
@@ -54,6 +59,19 @@ export const connectionsRoutes = new Hono<AuthedEnv>()
   .delete("/:id", async (c) =>
     (await service(c).remove(c.get("user").id, c.req.param("id"))) ? c.body(null, 204) : notFound(c),
   )
+  .get("/:id/models", zValidator("query", z.object({ refresh: z.literal("1").optional() })), async (c) => {
+    const d = deps(c);
+    const row = await d.repo.get(c.get("user").id, c.req.param("id"));
+    if (!row) return notFound(c);
+    const models = modelsService({
+      repo: modelsRepo(c.get("db")),
+      providers: d.providers,
+      adapterDeps: d.adapterDeps,
+      resolve: connectionsService(d).resolve,
+    });
+    const result = await models.list(row, { refresh: c.req.valid("query").refresh === "1", signal: c.req.raw.signal });
+    return c.json(result, 200);
+  })
   .post("/:id/test", async (c) => {
     const result = await service(c).test(c.get("user").id, c.req.param("id"), c.req.raw.signal);
     return result ? c.json(result, 200) : notFound(c);

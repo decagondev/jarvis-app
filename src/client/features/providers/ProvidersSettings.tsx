@@ -6,6 +6,7 @@ import { Dialog } from "../../components/Dialog";
 import { EmptyState } from "../../components/EmptyState";
 import { useToast } from "../../components/Toast";
 import { ConnectionForm, type ConnectionFormValues } from "./ConnectionForm";
+import { DefaultModel } from "./DefaultModel";
 import { ApiError, useConnectionMutations, useConnections } from "./useConnections";
 
 const TEST_TEXT: Record<ConnectionTestResult["status"], string> = {
@@ -145,6 +146,8 @@ export function ProvidersSettings() {
           })}
         </ul>
       )}
+
+      {connections.data && connections.data.length > 0 && <DefaultModel connections={connections.data} />}
 
       <Dialog
         open={editing !== null}

@@ -173,7 +173,7 @@ All ids are TEXT nanoids; timestamps are integer ms; every user-owned table has 
 | Table | Key columns |
 | :--- | :--- |
 | `user`, `session`, `account`, `verification` | Better Auth tables |
-| `user_settings` | `user_id` PK, `default_assistant_id`, `theme`, `push_to_talk_key`, `captions` |
+| `user_settings` | `user_id` PK, `theme`, `default_connection_id` (FK, `ON DELETE SET NULL`), `default_model_id`; later `default_assistant_id`, `push_to_talk_key`, `captions` |
 | `provider_connections` | `id`, `user_id`, `kind`, `label`, `base_url`, `transport` (`server`/`browser`), `key_ciphertext`, `key_iv`, `key_version`, `key_hint` (last 4), `extra_headers` (JSON, sealed if secret), `created_at`, `updated_at` |
 | `models` | `connection_id`, `model_id`, `label`, `context_window`, `supports_tools`, `supports_vision`, `pricing_json`, `fetched_at` (PK `connection_id, model_id`) |
 | `assistants` | `id`, `user_id`, `name`, `system_prompt`, `chat_connection_id`, `model_id`, `temperature`, `stt_engine`, `stt_connection_id`, `stt_language`, `tts_engine`, `tts_connection_id`, `voice_id`, `voice_speed`, `wake_word_enabled`, `tools_json`, `fallback_json` |
