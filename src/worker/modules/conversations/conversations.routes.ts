@@ -32,7 +32,12 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     const turn = await prepareTurn(conversationsRepo(db), userId, body, chosen.assistant.id);
     if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
     return c.json(
-      { conversation: turn.conversation, history: turn.history, persona: personaOf(chosen.assistant) },
+      {
+        conversation: turn.conversation,
+        history: turn.history,
+        persona: personaOf(chosen.assistant),
+        tools: chosen.assistant.tools,
+      },
       200,
     );
   })
@@ -52,6 +57,7 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
       latencyMs: reply.latencyMs ?? null,
       inputTokens: reply.inputTokens ?? null,
       outputTokens: reply.outputTokens ?? null,
+      toolCallsJson: reply.tools?.length ? JSON.stringify(reply.tools) : null,
     });
     await repo.touch(conv.id);
     return c.json(toStoredMessage(row), 201);

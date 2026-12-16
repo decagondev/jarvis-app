@@ -198,7 +198,9 @@ describe("assistants in a conversation (S22)", () => {
       await call(env, "/api/chat", { method: "POST", cookie: ada, json: { content: "Hi", assistantId: coder.id } }),
     );
     const body = sent(fetchMock);
-    expect(body.messages[0]).toEqual({ role: "system", content: CODER.systemPrompt });
+    // The assistant's instructions lead the system prompt; the tool guidance (S23) follows them.
+    expect(body.messages[0].role).toBe("system");
+    expect(body.messages[0].content.startsWith(CODER.systemPrompt)).toBe(true);
     expect(body.temperature).toBe(0.2);
     expect(body.model).toBe("llama-big");
     const conversationId = evs[0].data.conversationId as string;
@@ -212,7 +214,7 @@ describe("assistants in a conversation (S22)", () => {
     await events(
       await call(env, "/api/chat", { method: "POST", cookie: ada, json: { conversationId, content: "Again" } }),
     );
-    expect(sent(fetchMock).messages[0].content).toBe(CODER.systemPrompt);
+    expect(sent(fetchMock).messages[0].content.startsWith(CODER.systemPrompt)).toBe(true);
     // A new one uses the active assistant (Jarvis, with the default model and no temperature).
     const fresh = await call(env, "/api/chat", { method: "POST", cookie: ada, json: { content: "New" } });
     expect(fresh.status).toBe(200);

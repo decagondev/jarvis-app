@@ -289,3 +289,106 @@ describe("POST /api/chat (S09, S11)", () => {
     expect(detail.messages).toHaveLength(2);
   });
 });
+
+describe("tools in a chat turn (S23)", () => {
+  /** A provider that asks for a tool on the first request and answers on the second. */
+  function toolProvider(name: string, args: string) {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      const sse = bodies.length === 1 ? openAIWire.toolCall("call_1", name, args) : openAIWire.reply(["It's ", "42."]);
+      return new Response(sse, { headers: { "content-type": "text/event-stream" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return bodies;
+  }
+
+  it("runs the tool between rounds, streams a tool event and saves it with the reply", async () => {
+    const { cookie } = await setup();
+    const bodies = toolProvider("calculate", '{"expression":"6*7"}');
+    const evs = await events(await chat(cookie, { content: "6 times 7?", timeZone: "Europe/Paris" }));
+    expect(evs.map((e) => e.event)).toEqual(["meta", "tool", "delta", "delta", "usage", "done"]);
+    expect(evs[1].data).toEqual({
+      id: "call_1",
+      name: "calculate",
+      runs: "server",
+      ok: true,
+      args: { expression: "6*7" },
+      summary: "6*7 = 42",
+    });
+    expect(bodies[0].tools).toHaveLength(4);
+    expect((bodies[1].messages as { role: string; content: unknown }[]).at(-1)).toEqual({
+      role: "tool",
+      tool_call_id: "call_1",
+      content: "42",
+    });
+
+    const conversationId = (evs[0].data as { conversationId: string }).conversationId;
+    const saved = await (await call(env, `/api/conversations/${conversationId}`, { cookie })).json();
+    expect(saved.messages.at(-1)).toMatchObject({ role: "assistant", content: "It's 42.", tools: [evs[1].data] });
+  });
+
+  it("saves a reply that only used a tool, so the timer shows after a reload", async () => {
+    const { cookie } = await setup();
+    let n = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const sse = n++ === 0 ? openAIWire.toolCall("call_t", "set_timer", '{"seconds":60}') : openAIWire.reply([]);
+        return new Response(sse, { headers: { "content-type": "text/event-stream" } });
+      }),
+    );
+    const evs = await events(await chat(cookie, { content: "One minute timer" }));
+    const conversationId = (evs[0].data as { conversationId: string }).conversationId;
+    const saved = await (await call(env, `/api/conversations/${conversationId}`, { cookie })).json();
+    expect(saved.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      content: "",
+      tools: [{ name: "set_timer", ok: true }],
+    });
+  });
+
+  it("uses the page's time zone for the date and time tool, and UTC for an unknown one", async () => {
+    const { cookie } = await setup();
+    for (const [zone, expected] of [
+      ["Asia/Tokyo", "(Asia/Tokyo)"],
+      ["Not/AZone", "(UTC)"],
+    ]) {
+      const bodies = toolProvider("get_current_time", "{}");
+      await events(await chat(cookie, { content: "What time is it?", timeZone: zone }));
+      const result = (bodies[1].messages as { role: string; content: string }[]).at(-1);
+      expect(result?.content.endsWith(expected)).toBe(true);
+    }
+  });
+
+  it("offers only the active assistant's allowed tools", async () => {
+    const { cookie } = await setup();
+    const res = await call(env, "/api/assistants", {
+      method: "POST",
+      cookie,
+      json: { name: "Maths", systemPrompt: "Only maths.", tools: ["calculate"] },
+    });
+    const maths = await res.json();
+    await call(env, "/api/settings", { method: "PUT", cookie, json: { assistantId: maths.id } });
+    // Asking for a tool it wasn't offered gets an error back, never a run.
+    const bodies = toolProvider("set_timer", '{"seconds":60}');
+    const evs = await events(await chat(cookie, HI));
+    expect((bodies[0].tools as { function: { name: string } }[]).map((t) => t.function.name)).toEqual(["calculate"]);
+    expect(evs.find((e) => e.event === "tool")?.data).toMatchObject({ name: "set_timer", ok: false });
+
+    await call(env, `/api/assistants/${maths.id}`, { method: "PATCH", cookie, json: { tools: [] } });
+    const none = toolProvider("calculate", "{}");
+    await events(await chat(cookie, HI));
+    expect("tools" in none[0]).toBe(false);
+  });
+
+  it("offers no tools to a model known not to take them", async () => {
+    const { cookie, id } = await setup();
+    env.DB.exec(
+      `INSERT INTO models (connection_id, model_id, label, supports_tools, fetched_at) VALUES ('${id}', 'llama-x', 'llama-x', 0, 0)`,
+    );
+    const bodies = toolProvider("calculate", "{}");
+    await events(await chat(cookie, HI));
+    expect("tools" in bodies[0]).toBe(false);
+  });
+});

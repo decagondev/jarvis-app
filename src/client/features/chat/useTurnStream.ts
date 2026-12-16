@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { ConversationSummary } from "../../../shared/validators/conversations";
 import type { ModelListResponse } from "../../../shared/validators/models";
-import { type BrowserTarget, streamBrowserChat } from "../../lib/browser-chat";
+import { type BrowserTarget, pageTimeZone, streamBrowserChat } from "../../lib/browser-chat";
 import { ChatStartFailure, streamChat } from "../../lib/chat-client";
 import { settingsWith, useAssistants } from "../assistants/useAssistants";
 import { CONVERSATIONS_KEY } from "../conversations/useConversations";
@@ -35,7 +35,7 @@ export function useTurnStream(): StreamFn {
       const defaults = settings && settingsWith(settings, assistants, recorded);
       const connectionId = body.connectionId ?? defaults?.defaultConnectionId ?? null;
       const connection = list?.find((c) => c.id === connectionId);
-      if (connection?.transport !== "browser") return streamChat(body, signal);
+      if (connection?.transport !== "browser") return streamChat({ ...body, timeZone: pageTimeZone() }, signal);
       const model = body.model ?? (body.connectionId ? undefined : defaults?.defaultModelId) ?? undefined;
       if (!model) {
         return (async function* () {
@@ -48,6 +48,7 @@ export function useTurnStream(): StreamFn {
         connection,
         model,
         contextWindow: cached?.models.find((m) => m.id === model)?.contextWindow ?? null,
+        supportsTools: cached?.models.find((m) => m.id === model)?.supportsTools,
       };
       return streamBrowserChat(body, signal, target);
     },

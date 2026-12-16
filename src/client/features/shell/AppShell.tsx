@@ -5,6 +5,7 @@ import type { SessionUser } from "../auth/auth-service";
 import { isSettingsTab, SettingsPage } from "../settings/SettingsPage";
 import { useApplySavedTheme } from "../settings/theme";
 import { AssistantStage } from "../stage/AssistantStage";
+import { TimersProvider } from "../tools/timers";
 import { Sidebar } from "./Sidebar";
 
 /** The signed-in layout: skip link, top bar, conversations sidebar (a drawer on small screens), main area. */
@@ -111,13 +112,16 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
         )}
         <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto outline-none">
           {/* Keyed by area, not path: "/" → "/c/:id" after the first reply must not remount the stream. */}
-          <ErrorBoundary key={onSettings ? "settings" : "chat"}>
-            {settings && isSettingsTab(settings.tab) ? (
-              <SettingsPage tab={settings.tab} user={user} onSignOut={onSignOut} />
-            ) : (
-              <AssistantStage userName={user.name} conversationId={conversationId} />
-            )}
-          </ErrorBoundary>
+          {/* Above the error boundary, so a running timer survives moving between settings and chat (S23). */}
+          <TimersProvider>
+            <ErrorBoundary key={onSettings ? "settings" : "chat"}>
+              {settings && isSettingsTab(settings.tab) ? (
+                <SettingsPage tab={settings.tab} user={user} onSignOut={onSignOut} />
+              ) : (
+                <AssistantStage userName={user.name} conversationId={conversationId} />
+              )}
+            </ErrorBoundary>
+          </TimersProvider>
         </main>
       </div>
     </div>

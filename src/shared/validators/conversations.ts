@@ -1,5 +1,7 @@
 import { z } from "zod";
+import type { ToolRun } from "../ports/tools";
 import { MAX_MESSAGE_CHARS } from "./chat";
+import { toolRunSchema } from "./tools";
 
 export const renameConversationSchema = z.object({
   title: z.string().trim().min(1, "Give the conversation a title").max(120, "Keep the title under 120 characters"),
@@ -25,6 +27,8 @@ export type StoredMessage = {
   providerKind: string | null;
   ttftMs: number | null;
   createdAt: number;
+  /** The tools the reply used (S23). */
+  tools?: ToolRun[];
 };
 
 export type ConversationDetail = ConversationSummary & { messages: StoredMessage[] };
@@ -33,19 +37,20 @@ const ms = z.number().int().min(0).max(3_600_000).nullable().optional();
 const tokens = z.number().int().min(0).max(10_000_000).nullable().optional();
 
 /** A reply produced in the browser (browser-direct connections, S12), saved after it streams. */
-export const saveReplySchema = z.object({
-  content: z
-    .string()
-    .min(1)
-    .max(MAX_MESSAGE_CHARS * 2),
-  partial: z.boolean(),
-  providerKind: z.string().max(40).nullable().optional(),
-  modelId: z.string().max(200).nullable().optional(),
-  ttftMs: ms,
-  latencyMs: ms,
-  inputTokens: tokens,
-  outputTokens: tokens,
-});
+export const saveReplySchema = z
+  .object({
+    content: z.string().max(MAX_MESSAGE_CHARS * 2),
+    /** Tools the reply used (S23), as the page ran them. */
+    tools: z.array(toolRunSchema).max(32).optional(),
+    partial: z.boolean(),
+    providerKind: z.string().max(40).nullable().optional(),
+    modelId: z.string().max(200).nullable().optional(),
+    ttftMs: ms,
+    latencyMs: ms,
+    inputTokens: tokens,
+    outputTokens: tokens,
+  })
+  .refine((v) => v.content.length > 0 || Boolean(v.tools?.length), { message: "Nothing to save", path: ["content"] });
 export type SaveReplyInput = z.infer<typeof saveReplySchema>;
 
 /** PATCH /api/conversations/:id/last-reply (S20): what was spoken of the last reply before an interruption. */
@@ -62,4 +67,6 @@ export type PreparedTurnView = {
   history: { role: "user" | "assistant"; content: string }[];
   /** The assistant's persona for this turn (S22). */
   persona: { system: string; temperature?: number };
+  /** The tools the assistant may use (S23); null means every built-in tool. */
+  tools?: string[] | null;
 };

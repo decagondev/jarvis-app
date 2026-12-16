@@ -1,6 +1,7 @@
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { applyAssistant } from "../../../shared/assistant/overlay";
 import { TTS_ENGINES } from "../../../shared/speech/tts-engines";
+import { TOOL_IDS } from "../../../shared/tools/ids";
 import type { AssistantView } from "../../../shared/validators/assistants";
 import type { ConnectionView } from "../../../shared/validators/connections";
 import { DEFAULT_SETTINGS, type Settings } from "../../../shared/validators/settings";
@@ -30,6 +31,7 @@ export function describeAssistant(a: AssistantView, connections: ConnectionView[
   ];
   if (a.temperature !== null) parts.push(`temperature ${a.temperature}`);
   if (a.wakeWord !== null) parts.push(a.wakeWord ? "wake word on" : "wake word off");
+  if (a.tools !== null) parts.push(a.tools.length ? `${a.tools.length} of ${TOOL_IDS.length} tools` : "no tools");
   return parts.join(" · ");
 }
 

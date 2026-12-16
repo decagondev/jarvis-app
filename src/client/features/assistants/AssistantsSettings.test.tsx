@@ -93,6 +93,29 @@ describe("Settings → Assistants (S22)", () => {
     });
   });
 
+  it("chooses which tools an assistant may use, saving all of them as null (S23)", async () => {
+    const fetchMock = stubApi({ assistants: [CODER] });
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Coder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Coder" });
+    const tools = within(dialog).getByRole("group", { name: "Tools" });
+    const boxes = within(tools).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual([true, true, true, true]);
+    fireEvent.click(within(tools).getByRole("checkbox", { name: /^Timers/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Coder saved.");
+    expect(calls(fetchMock, "PATCH", "/api/assistants/coder")[0]).toMatchObject({
+      tools: ["get_current_time", "calculate", "convert_units"],
+    });
+    expect(await screen.findByText(/3 of 4 tools/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Coder" }));
+    const again = await screen.findByRole("dialog", { name: "Edit Coder" });
+    fireEvent.click(within(again).getByRole("checkbox", { name: /^Timers/ }));
+    fireEvent.click(within(again).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls(fetchMock, "PATCH", "/api/assistants/coder")[1]).toMatchObject({ tools: null }));
+  });
+
   it("switches the active assistant through settings", async () => {
     const fetchMock = stubApi({ assistants: [{ id: "jarvis", name: "Jarvis", systemPrompt: "x" }, CODER] });
     renderSettings();

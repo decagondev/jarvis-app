@@ -1,4 +1,4 @@
-import type { ChatEvent, ChatModel, ChatRequest } from "../../ports/chat";
+import type { ChatEvent, ChatMessage, ChatModel, ChatRequest } from "../../ports/chat";
 import { parseOpenAIChatStream } from "../../streaming/openai-sse";
 import { decodeSse } from "../../streaming/sse";
 import { startStream } from "../http/stream-request";
@@ -13,15 +13,37 @@ export type OpenAICompatibleChatOptions = {
   fetch: FetchLike;
 };
 
+/** One message in chat-completions form: tool calls on assistant turns, `tool_call_id` on results (S23). */
+function toOpenAIMessage(m: ChatMessage) {
+  if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId ?? "", content: m.content };
+  if (m.role === "assistant" && m.toolCalls?.length) {
+    return {
+      role: "assistant",
+      content: m.content || null,
+      tool_calls: m.toolCalls.map((c) => ({
+        id: c.id,
+        type: "function",
+        function: { name: c.name, arguments: c.arguments },
+      })),
+    };
+  }
+  return { role: m.role, content: m.content };
+}
+
 /** Builds the chat-completions body: the system prompt becomes the first message. */
 export function toOpenAIBody(req: ChatRequest, includeUsage: boolean) {
   return {
     model: req.model,
     stream: true,
-    messages: [
-      ...(req.system ? [{ role: "system", content: req.system }] : []),
-      ...req.messages.map((m) => ({ role: m.role, content: m.content })),
-    ],
+    messages: [...(req.system ? [{ role: "system", content: req.system }] : []), ...req.messages.map(toOpenAIMessage)],
+    ...(req.tools?.length
+      ? {
+          tools: req.tools.map((t) => ({
+            type: "function",
+            function: { name: t.name, description: t.description, parameters: t.parameters },
+          })),
+        }
+      : {}),
     ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
     ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
     ...(includeUsage ? { stream_options: { include_usage: true } } : {}),

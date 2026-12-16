@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ProviderError } from "../errors";
 import type { FinishReason } from "../ports/chat";
+import type { ToolRun } from "../ports/tools";
 
 export const MAX_MESSAGE_CHARS = 100_000;
 
@@ -18,6 +19,8 @@ export const chatRequestSchema = z
     model: z.string().trim().min(1).max(200).optional(),
     /** The assistant a new conversation uses (S22); defaults to the active one. Ignored for existing ones. */
     assistantId: z.string().min(1).max(100).optional(),
+    /** The page's IANA time zone, for the date and time tool (S23); unknown zones fall back to UTC. */
+    timeZone: z.string().min(1).max(64).optional(),
   })
   .refine((v) => Boolean(v.content) !== Boolean(v.regenerate), { message: "Send a message or ask to regenerate" })
   .refine((v) => !v.regenerate || v.conversationId, { message: "Regenerate needs a conversation" });
@@ -38,6 +41,8 @@ export type ChatStreamEvent =
       };
     }
   | { event: "delta"; data: { text: string } }
+  /** A tool call as it ran (S23); a `client` tool (a timer) is carried out by the page on receipt. */
+  | { event: "tool"; data: ToolRun }
   | { event: "usage"; data: { inputTokens: number; outputTokens: number } }
   | { event: "done"; data: { finishReason: FinishReason; ttftMs: number | null; totalMs: number } }
   | { event: "error"; data: ProviderError };

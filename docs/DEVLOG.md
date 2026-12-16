@@ -1384,3 +1384,68 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **Wave 4 — Capable Assistant**, starting with **S23: Tool-Calling Framework & Built-in Tools (#34)**.
+
+## Entry #036 — S23: Tool-Calling Framework & Built-in Tools (#34)
+**Date:** 2026-12-16 | **Slice(s):** `S23` | **Wave:** Wave 4 | **Status:** Completed
+
+### What Was Built
+- **A `Tool` port and registry** (`src/shared/ports/tools.ts`, `src/shared/tools/`).
+  - A tool is a name, a description, a Zod schema for its arguments and `execute(args, ctx)`.
+  - The registry turns the schema into JSON Schema for the provider.
+  - Every call is parsed and validated before it runs; a failure goes back to the model as an error message.
+- **Four built-in tools:**
+  - **date and time**, in the user's own time zone (the page sends it; an unknown zone falls back to UTC);
+  - **a calculator**: a small recursive-descent parser, never `eval`;
+  - **unit conversion**: length, mass, volume, temperature and speed;
+  - **timers**, which run on the device (below).
+- **One tool loop for every provider** (`runToolLoop`), used by `/api/chat` and by browser-direct turns. Each round:
+  1. text streams through as it arrives;
+  2. when the model asks for tools, each call is run and a `tool` event reports it;
+  3. the results go back to the model for another round.
+
+  Limits and fallbacks:
+  - at most 4 rounds and 8 calls a round, and the last round offers no tools, so the model has to answer;
+  - usage is summed and reported once;
+  - a model that rejects the `tools` field (a 400 before any output) is asked again without them, and a model known not to take tools isn't offered any;
+  - when tools are offered, the system prompt asks for a short answer after a tool runs, which keeps spoken replies brief.
+- **Adapters** send `tools`, then replay calls and results in their own format: OpenAI `tool_calls` and `tool` messages, Anthropic `tool_use` and `tool_result` blocks. The shared chat contract checks both, for every chat provider.
+- **Per-assistant allow-list.** Settings → Assistants has a Tools checklist; ticking every tool saves "all", so tools added later are included. Migration `0013` adds `assistants.tools`. Only allowed tools are offered, and a call to any other is refused.
+- **In the transcript:**
+  - the tools a reply used show as short lines above it ("Calculator: 6*7 = 42"). They are saved with the reply (the server's, and browser-direct ones within bounds), shown again after a reload, and never read aloud.
+- **Timers on this device.** A timer call is checked on the server, then the page runs it:
+  - a countdown with Cancel shows above the conversation;
+  - when it ends, it chimes, shows a notice and is announced to screen readers;
+  - the page checks the call again before running it, and a saved reply's timer never runs again.
+
+### Key Decisions & Trade-offs
+- **The loop lives in shared code.** The Worker and the page run the same loop, the same tools and the same checks, so a browser-direct Ollama model gets tools too.
+- **Client tools are "check, acknowledge, carry out".** The loop validates the call and tells the model the timer is set; the page starts it from the `tool` event. The model never waits on the page.
+- **Tools are pure computation for now.** Nothing fetches, so there is no new SSRF or prompt-injection surface yet (RISK-16). Web tools come later with result wrapping.
+- **History keeps only text.** Later turns don't replay earlier tool calls (Known Gaps).
+
+### Gotchas / Friction
+- The calculator looked names up with `in`, so "constructor" reached `Object.prototype` (BUG-027).
+- A new timer's countdown started from a stale clock (BUG-028), which only the real-Chrome screenshot showed.
+- Two existing tests compared the whole system prompt, which now carries the tool guidance; they now check it starts with the assistant's instructions.
+- One audit run failed the S17 "first sentence goes to Workers AI on its own" check. It passed on the rerun with the expected text; the check now prints the text it got, in case it recurs.
+
+### Verification
+- Gate green: 884 tests. New tests:
+  - **the tools:** calculator cases and refusals (including prototype names), conversions, time zones, timer limits;
+  - **the registry:** specs, allow-list, validated arguments only, errors back to the model;
+  - **the loop:** rounds, replayed calls and results, the last round without tools, usage once, retry without tools, errors, abort between calls, the per-round cap;
+  - **the shared chat contract** (tool call events, tool replay, no tools when none), for every chat provider;
+  - **the route:** the `tool` event, saving and reloading tool runs, a tool-only reply, the time zone, the assistant's allow-list, no tools for a model known not to take them, bounded browser-direct saves;
+  - **browser-direct:** tools run in the page, saved with the reply, no tools for a non-tool model, retry without tools;
+  - **the page:** tool lines with axe, saved tools not run again, timers counting down, chiming, announcing and cancelling, invalid timer calls ignored, the assistant's Tools checklist.
+- Mutation checks: 13 run, and every guard that remains is caught.
+  - Caught: the allow-list, validated arguments only, own-property names, the last round without tools, the retry without tools, the per-round cap, no tools for non-tool models (server and page), timer limits, the time zone fallback, saving a tool-only reply, the countdown refresh.
+  - The first run left two survivors. One was a redundant check in the chat hook, which was removed (the timers already refuse a failed call). The other was saving a tool-only reply, which got its own test.
+- `pnpm app:audit` passed (128 checks) in real Chrome:
+  - through the Worker, the calculator ran between rounds and showed above "The answer is 42.";
+  - a 3-second timer showed with axe passing, then chimed and said so;
+  - after a reload the timer call showed but didn't run again;
+  - a browser-direct turn ran the calculator in the page without calling `/api/chat`.
+
+### Next Up
+- **S24:** long-term memory.

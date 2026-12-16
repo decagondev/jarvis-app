@@ -1,9 +1,32 @@
 import { useMemo, useRef, useState } from "react";
+import type { ToolRun } from "../../../shared/ports/tools";
+import { TOOL_LABELS } from "../../../shared/tools/ids";
+import { isToolId } from "../../../shared/tools/registry";
 import { renderMarkdown } from "../../lib/markdown";
 import { Link } from "../../lib/router";
 import { useSpokenHighlight } from "../voice/highlight";
 import { useSpeaker } from "../voice/Speaker";
 import type { ChatMessageView } from "./useChat";
+
+/** The tools a reply used (S23), as short lines above it. Never spoken: only the reply's text is read aloud. */
+function ToolsUsed({ tools }: { tools: ToolRun[] }) {
+  return (
+    <ul aria-label="Tools used" className="m-0 flex list-none flex-col gap-1 p-0">
+      {tools.map((t) => (
+        <li
+          key={t.id}
+          className={`w-fit max-w-full rounded-md border px-2 py-1 text-sm break-words ${
+            t.ok ? "border-line bg-surface-2 text-muted" : "border-danger/40 text-danger"
+          }`}
+        >
+          <span className="font-medium">{isToolId(t.name) ? TOOL_LABELS[t.name].label : t.name}</span>
+          {t.ok ? ": " : " failed: "}
+          {t.summary}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 type Assistant = Extract<ChatMessageView, { role: "assistant" }>;
 
@@ -30,6 +53,7 @@ export function AssistantMessage({
 
   return (
     <div className="flex flex-col gap-2">
+      {message.tools && message.tools.length > 0 && <ToolsUsed tools={message.tools} />}
       {message.content && (
         // Sanitised by renderMarkdown: raw HTML is escaped and only safe links survive.
         <div

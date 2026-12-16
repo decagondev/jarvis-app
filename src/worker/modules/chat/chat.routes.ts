@@ -3,6 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { personaOf } from "../../../shared/assistant/overlay";
+import { isTimeZone } from "../../../shared/tools/datetime";
+import { createToolRegistry } from "../../../shared/tools/registry";
 import { chatRequestSchema } from "../../../shared/validators/chat";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
 import { models } from "../../db/schema";
@@ -41,7 +43,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
     if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
 
     const cached = await db
-      .select({ contextWindow: models.contextWindow })
+      .select({ contextWindow: models.contextWindow, supportsTools: models.supportsTools })
       .from(models)
       .where(and(eq(models.connectionId, plan.row.id), eq(models.modelId, plan.model)))
       .get();
@@ -77,8 +79,18 @@ export const chatRoutes = new Hono<AuthedEnv>()
         signal,
         contextWindow: cached?.contextWindow,
         persona: personaOf(chosen.assistant),
+        // The assistant's allowed tools (S23), unless the model is known not to take tools.
+        tools: cached?.supportsTools === false ? null : createToolRegistry(chosen.assistant.tools),
+        timeZone: body.timeZone && isTimeZone(body.timeZone) ? body.timeZone : "UTC",
       });
-      let outcome: TurnOutcome = { text: "", finishReason: "aborted", usage: null, ttftMs: null, totalMs: 0 };
+      let outcome: TurnOutcome = {
+        text: "",
+        finishReason: "aborted",
+        usage: null,
+        ttftMs: null,
+        totalMs: 0,
+        tools: [],
+      };
       try {
         while (true) {
           const step = await run.next();
@@ -94,6 +106,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
           if (event.type === "metrics") metrics = { ttftMs: event.ttftMs, totalMs: event.totalMs };
           else if (event.type === "delta")
             await stream.writeSSE({ event: "delta", data: JSON.stringify({ text: event.text }) });
+          else if (event.type === "tool") await stream.writeSSE({ event: "tool", data: JSON.stringify(event.run) });
           else if (event.type === "usage") {
             await stream.writeSSE({
               event: "usage",

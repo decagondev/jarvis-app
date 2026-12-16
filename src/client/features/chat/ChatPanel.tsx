@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "../../lib/router";
 import { VoiceSessionController } from "../../voice/session-controller";
 import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
+import { TimerList, useTimers } from "../tools/timers";
 import type { VoicePrefs } from "../voice/prefs";
 import { DEFAULT_VOICE_PREFS } from "../voice/prefs";
 import { type LiveSpeech, SpeakerProvider, useSpeaker } from "../voice/Speaker";
@@ -50,7 +51,14 @@ function Conversation({
   header,
 }: ChatPanelProps & { session: VoiceSessionController }) {
   const routed = useTurnStream();
-  const chat = useChat(conversationId, stream ?? routed, load, trim);
+  const timers = useTimers();
+  const chat = useChat(
+    conversationId,
+    stream ?? routed,
+    load,
+    trim,
+    timers ? (run) => void timers.run(run) : undefined,
+  );
   const speaker = useSpeaker();
   // Whether the message that started the current reply was spoken, for "speak replies after I speak".
   const spoken = useRef(false);
@@ -168,6 +176,7 @@ function Conversation({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {header}
+      <TimerList />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {chat.state === "loading" ? (
           <p role="status" className="p-6 text-center text-muted">

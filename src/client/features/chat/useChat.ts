@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FRIENDLY_ERRORS, type ProviderErrorKind } from "../../../shared/errors";
+import type { ToolRun } from "../../../shared/ports/tools";
 import type { ChatRequestBody } from "../../../shared/validators/chat";
 import type { StoredMessage } from "../../../shared/validators/conversations";
 import { ChatStartFailure, streamChat } from "../../lib/chat-client";
@@ -20,6 +21,8 @@ export type ChatMessageView =
       error?: { kind: ProviderErrorKind | "start"; message: string; code?: string };
       meta?: { model: string; connectionLabel?: string };
       ttftMs?: number | null;
+      /** Tools the reply used (S23). */
+      tools?: ToolRun[];
     };
 
 let seq = 0;
@@ -38,6 +41,7 @@ export const fromStored = (m: StoredMessage): ChatMessageView =>
         status: m.partial ? "stopped" : "done",
         meta: m.modelId ? { model: m.modelId } : undefined,
         ttftMs: m.ttftMs,
+        ...(m.tools?.length ? { tools: m.tools } : {}),
       };
 
 /**
@@ -50,12 +54,16 @@ export function useChat(
   stream: StreamFn = streamChat,
   load: LoadFn = fetchConversation,
   trim: TrimReplyFn = trimLastReply,
+  /** Carries out a client tool (a timer) as its call arrives (S23); never for saved replies. */
+  onTool?: (run: ToolRun) => void,
 ) {
   const qc = useQueryClient();
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const [state, setState] = useState<"ready" | "loading" | "missing" | "failed">("ready");
   const controller = useRef<AbortController | null>(null);
+  const toolHandler = useRef(onTool);
+  toolHandler.current = onTool;
   // Set before navigating to a conversation this hook just created, so the route change adopts it.
   const adopted = useRef<string | null>(null);
   const streaming = messages.some((m) => m.role === "assistant" && m.status === "streaming");
@@ -119,7 +127,11 @@ export function useChat(
             }
             void qc.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
           } else if (ev.event === "delta") patch(assistantId, (m) => ({ content: m.content + ev.data.text }));
-          else if (ev.event === "done") {
+          else if (ev.event === "tool") {
+            const run = ev.data;
+            patch(assistantId, (m) => ({ tools: [...(m.tools ?? []), run] }));
+            if (run.runs === "client") toolHandler.current?.(run); // the timers check it is a valid, successful call
+          } else if (ev.event === "done") {
             patch(assistantId, () => ({
               status: ev.data.finishReason === "aborted" ? "stopped" : "done",
               ttftMs: ev.data.ttftMs,

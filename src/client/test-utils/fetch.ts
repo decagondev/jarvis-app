@@ -23,6 +23,7 @@ export function stubApi(
     ttsConnectionId: null,
     ttsVoice: null,
     wakeWord: null,
+    tools: null,
     createdAt: 1,
     updatedAt: 1,
   };

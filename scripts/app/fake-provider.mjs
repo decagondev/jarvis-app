@@ -24,11 +24,35 @@ export function startFakeProvider(port) {
       let raw = "";
       for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw);
-      const last = body.messages.at(-1)?.content ?? "";
+      const lastMessage = body.messages.at(-1);
+      const last = lastMessage?.content ?? "";
       const slow = /slow/i.test(last);
+      // S23: with tools offered, "times" asks for the calculator and "timer" for a 3-second timer; the next
+      // request (ending with the tool's result) answers with it.
+      const tool =
+        body.tools && lastMessage?.role === "user"
+          ? /\btimes\b/i.test(last)
+            ? { name: "calculate", arguments: JSON.stringify({ expression: "6*7" }) }
+            : /\btimer\b/i.test(last)
+              ? { name: "set_timer", arguments: JSON.stringify({ seconds: 3, label: "audit" }) }
+              : null
+          : null;
+      if (tool) {
+        state.chats++;
+        state.toolOffers = (state.toolOffers ?? 0) + 1;
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+        res.write(
+          `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: `call_${state.chats}`, type: "function", function: tool }] } }] })}\n\n`,
+        );
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\n`);
+        res.end("data: [DONE]\n\n");
+        return;
+      }
       const words = slow
         ? Array.from({ length: 40 }, (_, i) => `word${i}`)
-        : ["Hello", "from", "the", "**fake**", "provider.", "You", "said:", JSON.stringify(last)];
+        : lastMessage?.role === "tool"
+          ? ["The", "answer", "is", `${last}.`]
+          : ["Hello", "from", "the", "**fake**", "provider.", "You", "said:", JSON.stringify(last)];
       state.chats++;
       // What the last request asked for, so the audit can check personas (S22).
       state.last = {

@@ -674,7 +674,7 @@ try {
       check(
         firstTtsRes.status() === 200 &&
           JSON.parse(firstTtsRes.request().postData() ?? "{}").text === "Hello from the fake provider.",
-        `the first sentence goes to Workers AI on its own (HTTP ${firstTtsRes.status()})`,
+        `the first sentence goes to Workers AI on its own (HTTP ${firstTtsRes.status()}: ${JSON.parse(firstTtsRes.request().postData() ?? "{}").text})`,
       );
       const ttfaText = await convo
         .getByText(/first audio \d+ ms/)
@@ -931,7 +931,7 @@ try {
       const asst = page.getByRole("dialog", { name: "New assistant" });
       await asst.getByLabel("Name").fill("Audit Coder");
       await asst.getByLabel("Instructions").fill("AUDIT-PERSONA: answer like a terse engineer.");
-      await asst.getByLabel("Temperature").selectOption("0.2");
+      await asst.getByLabel("Temperature", { exact: true }).selectOption("0.2");
       await asst.getByLabel("Model connection").selectOption({ label: "Fake local (Custom (OpenAI-compatible))" });
       await asst.getByRole("radio", { name: /^fake-model(?!-)/ }).check();
       await axe(page, "assistant dialog");
@@ -974,6 +974,31 @@ try {
         fake.state.last.system.startsWith("AUDIT-PERSONA"),
         "a conversation keeps the assistant it started with after switching",
       );
+      // S23: tools. In this conversation (Audit Coder, through the Worker) the calculator runs between rounds and
+      // shows above the reply; a timer runs on this device and chimes. Then a browser-direct turn runs the same loop.
+      await page.getByLabel("Message Jarvis").fill("What is 6 times 7?");
+      await page.keyboard.press("Enter");
+      await convo.getByText("The answer is 42.").waitFor();
+      const used = convo.getByRole("list", { name: "Tools used" }).last();
+      check(
+        (await used.textContent()) === "Calculator: 6*7 = 42",
+        `the calculator ran through the Worker (${await used.textContent()})`,
+      );
+      await page.getByLabel("Message Jarvis").fill("Set a timer please");
+      await page.keyboard.press("Enter");
+      const timers = page.getByRole("region", { name: "Timers" });
+      await timers.getByText("audit").waitFor();
+      await axe(page, "a running timer");
+      await shot(page, `tools-${scheme}-${width}`);
+      await page.getByText("audit timer done (3 s).").first().waitFor({ timeout: 10_000 });
+      check(!(await timers.count()), "the 3-second timer ran on this device, then chimed and said so");
+      await page.reload({ waitUntil: "networkidle" });
+      await convo.getByText(/Timers: audit timer set for 3 s/).waitFor();
+      check(
+        !(await page.getByRole("region", { name: "Timers" }).count()),
+        "after a reload the timer call shows but doesn't run again",
+      );
+
       await axe(page, "stage with assistant switch");
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Assistants" }).click();
@@ -983,6 +1008,21 @@ try {
       check(
         !(await page.getByRole("button", { name: "Delete Jarvis" }).count()),
         "the last assistant can't be deleted",
+      );
+
+      // S23 (browser-direct): Jarvis's default model here is Local direct, so the page runs the tool loop itself.
+      const directTools = [];
+      const onDirect = (r) => r.url().endsWith("/api/chat") && directTools.push(r.url());
+      page.on("request", onDirect);
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      await page.getByLabel("Message Jarvis").fill("And 6 times 7 from here?");
+      await page.keyboard.press("Enter");
+      await convo.getByText("The answer is 42.").waitFor();
+      page.off("request", onDirect);
+      check(
+        (await convo.getByRole("list", { name: "Tools used" }).textContent()) === "Calculator: 6*7 = 42" &&
+          directTools.length === 0,
+        "a browser-direct turn ran the calculator in the page, not through /api/chat",
       );
 
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
