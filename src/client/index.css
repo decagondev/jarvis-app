@@ -145,6 +145,12 @@
   .btn-ghost:hover {
     background: var(--jv-surface-2);
   }
+  /* A toggle that is on (Hands-free, S19): filled and outlined in the accent, not just focused. */
+  .btn-ghost[aria-pressed="true"] {
+    border-color: var(--jv-accent);
+    background: var(--jv-accent-soft);
+    font-weight: 600;
+  }
   /* Push-to-talk (S13): a round hold button with an input-level bar along its bottom edge. */
   .btn-mic {
     position: relative;

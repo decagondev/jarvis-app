@@ -1054,3 +1054,59 @@ A chronological engineering journal recording decisions, progress, surprises and
 ### Next Up
 - **S19:** hands-free mode with voice activity detection.
 
+## Entry #031 — S19: Hands-Free Mode with Voice Activity Detection (#30)
+**Date:** 2026-12-16 | **Slice(s):** `S19` | **Wave:** Wave 3 | **Status:** Completed
+
+### What Was Built
+- **A `VoiceActivityDetector` port** with two adapters:
+  - **Silero** (`@ricky0123/vad-web`, the v5 model, ONNX in WebAssembly) listens to the recorder's own stream. It runs single-threaded, so it needs no cross-origin isolation, and it never stops the recorder's tracks. It is loaded on first use as a separate 434 KB chunk.
+  - **Loudness** is a pure `energyVad` step function: speech after 200 ms above the threshold, and the end after the chosen pause. The threshold rises with the room's noise floor. It is the fallback when Silero can't load, and the "lighter" choice in settings.
+- **Hands-free mode in `VoiceSessionController`:**
+  - Turning it on opens the microphone and speech-to-text and starts the first detector that loads.
+  - Once speech has been heard, a pause ends the turn exactly like letting go of the button, and the message is always sent.
+  - It re-arms only when the session is back at idle, so the microphone is closed while Jarvis thinks and speaks.
+  - If nothing is heard, it listens again quietly. A refused microphone leaves hands-free with the reason.
+  - Thirty seconds with no speech starts afresh, so silent audio isn't kept.
+  - Escape while listening leaves hands-free. Escape while Jarvis speaks stops it, and listening resumes.
+- **A Hands-free toggle** (`aria-pressed`) next to the talk button, with its own status lines: "Hands-free: just talk", "Hearing you… pause to send." and "Listening resumes when Jarvis has finished."
+- **Voice settings → Hands-free:**
+  - the pause that ends what you say (0.5–3 s, default 0.9 s);
+  - the detector: the speech model, or loudness only.
+  - Migration `0009` adds `voice_silence_ms` and `vad_engine`.
+- **Capture** asks for echo cancellation, noise suppression and auto gain.
+- **Model assets.** A Vite plugin serves the model, the worklet and the ONNX runtime from `node_modules` in dev. In a build it emits them under `/vad/<version>/`, which `public/_headers` caches for a year (`immutable`). Every file is well under the 25 MiB static asset limit; the largest is the 14.8 MB wasm.
+
+### Key Decisions & Trade-offs
+- **Hands-free reuses push-to-talk:** arming is a press, and the end of speech is a release. Every engine, the transcript handling and the barge-in hook work unchanged, and the turn looks the same to the chat and the orb.
+- **The detector decides when the turn ends, not when it starts.** The recogniser has to be running before you speak, or it loses the first word. So the microphone and speech-to-text open when hands-free arms, and the detector only marks speech and its end.
+- **The mode is not saved.** Reopening the app never opens the microphone by itself. Hands-free is turned on each time, on purpose (RISK-12).
+- **One ONNX thread.** Multithreaded WebAssembly needs `SharedArrayBuffer` and cross-origin isolation headers, which would affect the whole app. One thread is plenty for a 30 ms frame.
+
+### Gotchas / Friction
+- MicVAD's default `pauseStream` stops every track of the stream it's given. That would have killed the recorder mid-turn. It's overridden with a no-op, and a test checks the shared track is never stopped (mutation-checked).
+- Escape while listening called the plain `cancel()`, so hands-free immediately listened again. The composer test caught it, and Escape now goes through `cancelTurn()`.
+- The new conversation was titled "Hands-free hello", so its Rename and Delete buttons also matched the role name "Hands-free". The audit locator is now exact.
+
+### Verification
+- Gate green: 720 tests. New tests:
+  - the loudness detector: start, end, clicks, pauses inside speech, a noisy room, the silence setting;
+  - both adapters (Silero against a mocked vad-web: options, one thread, the shared stream left alone, failure);
+  - the controller in hands-free mode: a full loop with the microphone closed while Jarvis speaks, speech end before speech, a released button, no speech, a refused microphone, the detector fallback, no detector, Escape, turning it off, the 30-second reset;
+  - the composer toggle and status lines, sending with auto-send off, axe;
+  - the settings;
+  - the assets' size limit and cache header.
+- Mutation checks:
+  - re-arming while Jarvis speaks fails the controller test;
+  - letting Silero stop the stream's tracks fails the adapter test.
+- `pnpm app:audit` passed in real Chrome with **Silero on real speech**. Workers AI spoke a sentence, and the page's microphone played it looped with pauses:
+  - Silero heard it start and stop, and the pause sent the message;
+  - the model and runtime loaded from `/vad/` with year-long caching;
+  - the microphone had no live tracks while Jarvis spoke;
+  - after Escape stopped the speech, listening resumed by itself;
+  - axe passed while listening hands-free;
+  - Escape left hands-free and released the microphone.
+- A real microphone in a real room is the owner's manual check.
+
+### Next Up
+- **S20:** barge-in, so you can interrupt Jarvis by speaking.
+

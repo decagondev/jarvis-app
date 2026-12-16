@@ -275,3 +275,19 @@ describe("spoken reply engines (S16)", () => {
     expect(screen.queryByRole("slider", { name: /Pitch/ })).toBeNull();
   });
 });
+
+describe("hands-free settings (S19)", () => {
+  it("saves the pause that ends a turn and the speech detector", async () => {
+    const fetchMock = stubApi();
+    renderSettings(engines(true));
+    const pause = (await screen.findByRole("combobox", { name: "Pause that ends what you say" })) as HTMLSelectElement;
+    await waitFor(() => expect(pause.value).toBe("900"));
+    fireEvent.change(pause, { target: { value: "1500" } });
+    await waitFor(() => expect(puts(fetchMock)).toContainEqual({ voiceSilenceMs: 1500 }));
+    const loudness = screen.getByRole("radio", { name: /Loudness only/ }) as HTMLInputElement;
+    fireEvent.click(loudness);
+    expect(loudness.checked).toBe(true);
+    await waitFor(() => expect(puts(fetchMock)).toContainEqual({ vadEngine: "energy" }));
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+});

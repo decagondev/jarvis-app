@@ -109,6 +109,11 @@ export const userSettings = sqliteTable("user_settings", {
   ttsModel: text("tts_model"),
   ttsRate: real("tts_rate").notNull().default(1),
   ttsPitch: real("tts_pitch").notNull().default(1),
+  /** Hands-free (S19): the pause that ends a turn, and the speech detector. */
+  voiceSilenceMs: integer("voice_silence_ms").notNull().default(900),
+  vadEngine: text("vad_engine", { enum: ["auto", "energy"] })
+    .notNull()
+    .default("auto"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 

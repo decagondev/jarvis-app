@@ -217,3 +217,47 @@ describe("push-to-talk in the composer (S13)", () => {
     expect((await axe.run(document.body)).violations).toEqual([]);
   });
 });
+
+describe("hands-free in the composer (S19)", () => {
+  it("toggling Hands-free listens without holding, and a pause sends even with auto-send off", async () => {
+    const v = fakeVoice();
+    let vad: import("../../voice/ports").VoiceActivityHandlers | null = null;
+    const engines: VoiceEngines = {
+      ...v.engines,
+      voiceActivity: [
+        {
+          id: "energy",
+          label: "loudness",
+          isSupported: () => true,
+          start: async (_i, h) => {
+            vad = h;
+            return { level: () => {}, stop: () => {} };
+          },
+        },
+      ],
+    };
+    const { onSend, status } = renderComposer(engines, { autoSend: false });
+    const toggle = screen.getByRole("button", { name: "Hands-free" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => {
+      fireEvent.click(toggle);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(status.textContent).toBe("Hands-free: just talk. Escape stops listening.");
+    await act(async () => vad?.onSpeechStart());
+    expect(status.textContent).toBe("Hearing you… pause to send.");
+    await v.say("", "Turn on the lights");
+    await act(async () => {
+      vad?.onSpeechEnd();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(onSend).toHaveBeenCalledWith("Turn on the lights", "voice");
+    expect((await axe.run(document.body)).violations).toEqual([]);
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(v.recorder.stop).toHaveBeenCalled();
+  });
+});

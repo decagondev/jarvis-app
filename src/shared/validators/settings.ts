@@ -5,6 +5,8 @@ import { TTS_ENGINE_IDS } from "../speech/tts-engines";
 export const THEMES = ["system", "light", "dark"] as const;
 /** When replies are spoken (S15): never, after a spoken message, or always. */
 export const AUTO_SPEAK = ["never", "after-voice", "always"] as const;
+/** Which speech detector hands-free mode uses (S19): Silero with a loudness fallback, or loudness only. */
+export const VAD_ENGINES = ["auto", "energy"] as const;
 
 export const settingsSchema = z.object({
   theme: z.enum(THEMES),
@@ -33,6 +35,9 @@ export const settingsSchema = z.object({
   ttsConnectionId: z.string().min(1).max(100).nullable(),
   ttsModel: z.string().trim().min(1).max(100).nullable(),
   ttsPitch: z.number().min(0).max(2),
+  /** Hands-free (S19): how long a pause ends what you're saying, in milliseconds. */
+  voiceSilenceMs: z.number().int().min(400).max(3000),
+  vadEngine: z.enum(VAD_ENGINES),
 });
 
 /** PUT body: any subset of the settings; fields left out keep their value. */
@@ -63,4 +68,6 @@ export const DEFAULT_SETTINGS: Settings = {
   ttsEngine: "browser",
   ttsConnectionId: null,
   ttsModel: null,
+  voiceSilenceMs: 900,
+  vadEngine: "auto",
 };

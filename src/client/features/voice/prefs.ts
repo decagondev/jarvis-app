@@ -11,6 +11,9 @@ export type VoicePrefs = {
   voice: string | null;
   rate: number;
   pitch: number;
+  /** Hands-free (S19). */
+  silenceMs: number;
+  vadEngine: Settings["vadEngine"];
 };
 
 export function voicePrefs(settings: Settings | undefined): VoicePrefs {
@@ -24,6 +27,8 @@ export function voicePrefs(settings: Settings | undefined): VoicePrefs {
     voice: s.ttsVoice,
     rate: s.ttsRate,
     pitch: s.ttsPitch,
+    silenceMs: s.voiceSilenceMs,
+    vadEngine: s.vadEngine,
   };
 }
 

@@ -66,8 +66,27 @@ async function launch() {
 function voiceInitScript() {
   const streams = [];
   const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  // S19: `__voice.feed(audio)` makes the next microphone play real speech (looped, with pauses) instead of the
+  // fake device's tone, so the Silero speech model has something to hear.
+  let feed = null;
   navigator.mediaDevices.getUserMedia = async (c) => {
-    const s = await gum(c);
+    let s;
+    if (feed) {
+      const audio = feed;
+      feed = null;
+      const ctx = new AudioContext();
+      const speech = await ctx.decodeAudioData(audio);
+      const pause = Math.round(ctx.sampleRate * 2.5);
+      const looped = ctx.createBuffer(1, speech.length + pause, ctx.sampleRate);
+      looped.copyToChannel(speech.getChannelData(0), 0);
+      const source = ctx.createBufferSource();
+      source.buffer = looped;
+      source.loop = true;
+      const out = ctx.createMediaStreamDestination();
+      source.connect(out);
+      source.start(ctx.currentTime + 0.5);
+      s = out.stream;
+    } else s = await gum(c);
     streams.push(s);
     return s;
   };
@@ -80,7 +99,7 @@ function voiceInitScript() {
     onresult = null;
     onerror = null;
     onend = null;
-    phrase = phrases[n++ % phrases.length];
+    phrase = window.__voice?.nextPhrase ?? phrases[n++ % phrases.length];
     result(text, isFinal) {
       this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal })] });
     }
@@ -140,6 +159,10 @@ function voiceInitScript() {
   };
   window.__speech = { said: () => said.slice(), cancels: () => cancels };
   window.__voice = {
+    feed: (audio) => {
+      feed = audio;
+    },
+    nextPhrase: undefined,
     liveTracks: () => streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === "live").length,
   };
 }
@@ -667,6 +690,59 @@ try {
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
       await ttsGroup.getByRole("radio", { name: /This browser/ }).check();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+
+      // S19: hands-free with the Silero speech model on real speech. Workers AI says a sentence, the page's
+      // microphone plays it with pauses, and Silero must hear it start and stop; the scripted recogniser
+      // supplies the words. The model's assets must come from the versioned path with year-long caching.
+      const vadAssets = [];
+      const onVadAsset = (r) => {
+        if (r.url().includes("/vad/"))
+          vadAssets.push({ url: r.url(), status: r.status(), cache: r.headers()["cache-control"] ?? "" });
+      };
+      page.on("response", onVadAsset);
+      await page.evaluate(async () => {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: "Hello Jarvis, please turn on the kitchen lights." }),
+        });
+        window.__voice.feed(await res.arrayBuffer());
+        window.__voice.nextPhrase = "Hands-free hello";
+      });
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      const handsFree = page.getByRole("button", { name: "Hands-free", exact: true });
+      await handsFree.click();
+      check((await handsFree.getAttribute("aria-pressed")) === "true", "the Hands-free toggle turns on");
+      await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
+      await page.evaluate(() => {
+        window.__voice.nextPhrase = undefined;
+      });
+      await convo.getByText(/You said: "Hands-free hello"/).waitFor({ timeout: 30_000 });
+      check(true, "Silero heard real speech start and stop, and the pause sent the message");
+      const onnx = vadAssets.find((a) => a.url.endsWith("silero_vad_v5.onnx"));
+      const wasm = vadAssets.find((a) => a.url.endsWith("ort-wasm-simd-threaded.wasm"));
+      check(
+        onnx?.status === 200 && wasm?.status === 200 && /max-age=31536000, immutable/.test(onnx.cache + wasm.cache),
+        `the model and runtime load from /vad/ with year-long caching (${vadAssets.map((a) => `${a.url.split("/").pop()} ${a.status}`).join(", ")})`,
+      );
+      page.off("response", onVadAsset);
+      await page.locator('.voice-status[data-phase="speaking"]').waitFor({ timeout: 20_000 });
+      check(
+        (await page.evaluate(() => window.__voice.liveTracks())) === 0,
+        "the microphone is closed while Jarvis speaks",
+      );
+      await page.keyboard.press("Escape");
+      await page.getByText("Hands-free: just talk. Escape stops listening.").waitFor({ timeout: 20_000 });
+      check(true, "after Jarvis stops, hands-free listens again by itself");
+      await axe(page, "hands-free listening");
+      await shot(page, `hands-free-${scheme}-${width}`);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => window.__voice.liveTracks() === 0);
+      check(
+        (await handsFree.getAttribute("aria-pressed")) === "false",
+        "Escape while listening leaves hands-free and releases the microphone",
+      );
 
       // S12: a browser-direct connection. The page calls the local server itself; the server only saves.
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();

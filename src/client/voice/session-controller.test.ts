@@ -130,3 +130,173 @@ describe("VoiceSessionController (S18)", () => {
     expect(t.recorder.start).not.toHaveBeenCalled();
   });
 });
+
+import type { VoiceActivityDetector, VoiceActivityHandlers } from "./ports";
+import { NO_SPEECH_RESET_MS } from "./session-controller";
+
+/** A hands-free controller: a fake detector the test drives, and an STT engine that returns what was "said". */
+function handsFree(opts: { failFirst?: boolean; noDetector?: boolean } = {}) {
+  let vadH: VoiceActivityHandlers | null = null;
+  let sttH: SpeechToTextHandlers | null = null;
+  const recorder = {
+    isSupported: () => true,
+    start: vi.fn(async () => {}),
+    stop: vi.fn(async () => null),
+    stream: () => ({}) as MediaStream,
+  };
+  const engine: SpeechToTextEngine = {
+    id: "fake",
+    label: "fake",
+    isSupported: () => true,
+    start: vi.fn((_o, h) => {
+      sttH = h;
+      return { stop: () => h.onEnd(), abort: () => h.onEnd() };
+    }),
+  };
+  const vadStop = vi.fn();
+  const good: VoiceActivityDetector = {
+    id: "good",
+    label: "loudness",
+    isSupported: () => true,
+    start: vi.fn(async (_i, h) => {
+      vadH = h;
+      return { level: vi.fn(), stop: vadStop };
+    }),
+  };
+  const broken: VoiceActivityDetector = {
+    id: "broken",
+    label: "Silero",
+    isSupported: () => true,
+    start: vi.fn(async () => {
+      throw new VoiceError("failed");
+    }),
+  };
+  const onTranscript = vi.fn();
+  const c = new VoiceSessionController({
+    recorder,
+    choice: { engine },
+    onTranscript,
+    vad: opts.noDetector ? [broken] : opts.failFirst ? [broken, good] : [good],
+    silenceMs: 700,
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  return {
+    c,
+    recorder,
+    engine,
+    good,
+    vadStop,
+    onTranscript,
+    settle,
+    say: async (text: string) => {
+      vadH?.onSpeechStart();
+      sttH?.onFinal(text);
+      vadH?.onSpeechEnd();
+      await settle();
+    },
+    sttH: () => sttH as SpeechToTextHandlers,
+    vadH: () => vadH as VoiceActivityHandlers,
+  };
+}
+
+describe("hands-free (S19)", () => {
+  it("listens at once, sends what is said at the pause, and listens again only once Jarvis is quiet", async () => {
+    const t = handsFree();
+    // Like the composer: a transcript is sent at once, which starts the turn.
+    t.c.configure({
+      onTranscript: (text) => {
+        t.onTranscript(text);
+        t.c.turnStarted(text);
+      },
+    });
+    t.c.setHandsFree(true);
+    await t.settle();
+    expect(t.c.getSnapshot().session.phase).toBe("listening");
+    expect(t.c.getSnapshot().detector).toBe("loudness");
+    expect(t.good.start).toHaveBeenCalledWith({ stream: expect.anything(), silenceMs: 700 }, expect.anything());
+    await t.say("What's the weather?");
+    expect(t.onTranscript).toHaveBeenCalledWith("What's the weather?");
+    expect(t.vadStop).toHaveBeenCalled();
+    // Jarvis answers: the microphone stays closed meanwhile.
+    t.c.speechStarted("Sunny.");
+    await t.settle();
+    expect(t.recorder.start).toHaveBeenCalledTimes(1);
+    t.c.replyEnded(true);
+    t.c.speechEnded();
+    await t.settle();
+    expect(t.recorder.start).toHaveBeenCalledTimes(2);
+    expect(t.c.getSnapshot().session.phase).toBe("listening");
+  });
+
+  it("speech end before any speech is ignored, and letting go of a button doesn't end the turn", async () => {
+    const t = handsFree();
+    t.c.setHandsFree(true);
+    await t.settle();
+    t.vadH().onSpeechEnd();
+    t.c.release();
+    expect(t.c.getSnapshot().session.phase).toBe("listening");
+    t.vadH().onSpeechStart();
+    expect(t.c.getSnapshot().hearing).toBe(true);
+  });
+
+  it("hearing nothing listens again quietly; a refused microphone leaves hands-free with the reason", async () => {
+    const t = handsFree();
+    t.c.setHandsFree(true);
+    await t.settle();
+    t.sttH().onError(new VoiceError("no-speech"));
+    t.sttH().onEnd();
+    await t.settle();
+    expect(t.c.getSnapshot().session.phase).toBe("listening");
+    expect(t.recorder.start).toHaveBeenCalledTimes(2);
+    t.sttH().onError(new VoiceError("not-allowed"));
+    t.sttH().onEnd();
+    await t.settle();
+    expect(t.c.getSnapshot().handsFree).toBe(false);
+    expect(t.c.getSnapshot().session.phase).toBe("error");
+  });
+
+  it("falls back to the next detector when the first can't load, and gives up cleanly with none", async () => {
+    const t = handsFree({ failFirst: true });
+    t.c.setHandsFree(true);
+    await t.settle();
+    expect(t.c.getSnapshot().detector).toBe("loudness");
+    const u = handsFree({ noDetector: true });
+    u.c.setHandsFree(true);
+    await u.settle();
+    expect(u.c.getSnapshot().handsFree).toBe(false);
+    expect(u.c.getSnapshot().session).toMatchObject({ phase: "error" });
+    expect(u.recorder.stop).toHaveBeenCalled();
+  });
+
+  it("Escape while listening leaves hands-free and closes the microphone; turning it off does too", async () => {
+    const t = handsFree();
+    t.c.setHandsFree(true);
+    await t.settle();
+    t.c.cancelTurn();
+    await t.settle();
+    expect(t.c.getSnapshot().handsFree).toBe(false);
+    expect(t.c.getSnapshot().session.phase).toBe("idle");
+    expect(t.recorder.start).toHaveBeenCalledTimes(1);
+    t.c.setHandsFree(true);
+    await t.settle();
+    t.c.setHandsFree(false);
+    await t.settle();
+    expect(t.recorder.stop).toHaveBeenCalledTimes(2);
+    expect(t.c.getSnapshot().session.phase).toBe("idle");
+  });
+
+  it("after 30 seconds without speech it starts afresh, dropping the silent recording", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = handsFree();
+      t.c.setHandsFree(true);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(NO_SPEECH_RESET_MS);
+      expect(t.recorder.stop).toHaveBeenCalledTimes(1);
+      expect(t.recorder.start).toHaveBeenCalledTimes(2);
+      expect(t.onTranscript).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

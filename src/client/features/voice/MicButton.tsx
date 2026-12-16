@@ -14,7 +14,7 @@ const spaceIsFree = (target: EventTarget | null) => !(target instanceof Element 
  * Escape cancels. Described by the VoiceStatus line (`statusId`).
  */
 export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabled: boolean; statusId: string }) {
-  const { press, release, cancel, active, available } = ptt;
+  const { press, release, active, available } = ptt;
   const busy = ptt.session.phase === "thinking" || ptt.session.phase === "speaking";
   const start = () => {
     if (!disabled) void press();
@@ -25,7 +25,8 @@ export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabl
     const down = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape" && active) {
         e.preventDefault();
-        cancel();
+        // Through cancelTurn, so Escape also leaves hands-free instead of it listening again.
+        ptt.controller.cancelTurn();
       } else if (e.key === "Escape" && !e.defaultPrevented && busy) {
         // S18: Escape also stops Jarvis thinking or speaking.
         e.preventDefault();
@@ -46,13 +47,13 @@ export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabl
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", release);
     };
-  }, [available, active, busy, disabled, press, release, cancel, ptt.controller]);
+  }, [available, active, busy, disabled, press, release, ptt.controller]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape" && active) {
       e.preventDefault();
       e.stopPropagation();
-      cancel();
+      ptt.controller.cancelTurn();
     } else if ((e.key === " " || e.key === "Enter") && !e.repeat) {
       e.preventDefault();
       start();
@@ -114,12 +115,15 @@ function statusText(ptt: PushToTalk, autoSend: boolean): string {
     case "starting":
       return "Opening the microphone…";
     case "listening":
+      if (ptt.handsFree)
+        return ptt.hearing ? "Hearing you… pause to send." : "Hands-free: just talk. Escape stops listening.";
       return autoSend ? "Listening. Let go to send." : "Listening. Let go to finish.";
     case "finishing":
       return "Finishing…";
     case "error":
       return s.message ?? VOICE_ERROR_MESSAGES[s.code];
     case "idle":
+      if (ptt.handsFree) return "Hands-free is on. Listening resumes when Jarvis has finished.";
       return s.hint === "hold" ? "Hold the button, or the Space bar, while you speak." : "";
     default:
       return "";
