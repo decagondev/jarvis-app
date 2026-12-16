@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { call, createTestEnv, signUp, type TestEnv } from "../../test-utils/api";
-import { allowPrivateBaseUrls } from "./connections.routes";
+import { allowPrivateBaseUrls } from "./deps";
 
 let env: TestEnv;
 afterEach(() => {

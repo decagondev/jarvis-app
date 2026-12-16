@@ -12,7 +12,7 @@ Ollama usually runs on the user's own machine at `http://localhost:11434`. A Clo
 - `server` transport: the URL must be `https:`, must not be `localhost` or an IP literal in private, loopback, link-local or cloud-metadata ranges, and redirects are not followed to such hosts. A Cloudflare Tunnel is the documented way to expose Ollama for server transport.
 - Turns made with browser transport are still persisted through the API.
 - Implementation (S07): `checkServerBaseUrl` runs when a URL is saved and again before every outbound call. It rejects non-`https`, embedded credentials, query strings, `localhost` and local suffixes (`.local`, `.internal`, …), single-label hosts, private/reserved IPv4 in any notation the URL parser normalises (decimal, hex, short forms) and every IPv6 literal outside global unicast (including IPv4-mapped). Test calls use `redirect: "manual"`, so a redirect is reported, never followed.
-- Local development override: `ALLOW_PRIVATE_BASE_URLS=true` lets `http:` and private hosts through, and is honoured only when `BETTER_AUTH_URL` is on `localhost`, so a stray production variable cannot open the guard.
+- Local development override: `ALLOW_PRIVATE_BASE_URLS=true` lets `http:` and private hosts through, and is honoured only when `BETTER_AUTH_URL` is on `localhost`, so a stray production variable cannot open the guard. Even with the override, link-local addresses (`169.254.0.0/16`, including cloud metadata, and `fe80::/10`) and `0.0.0.0`/`::` are always refused (S09).
 
 ## Consequences
 - **Positive:** Local models work with no tunnel; the Worker cannot be used to probe internal networks.

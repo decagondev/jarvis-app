@@ -1,0 +1,48 @@
+// A tiny OpenAI-compatible provider for `pnpm app:audit`: lists one model and streams chat replies.
+// A message containing "slow" streams one word every 300 ms, so Stop can be tested; the server records
+// whether the client (the Worker) closed the connection early, proving aborts reach the provider.
+import { createServer } from "node:http";
+
+export function startFakeProvider(port) {
+  const state = { chats: 0, closedEarly: 0 };
+  const server = createServer(async (req, res) => {
+    if (req.method === "GET" && req.url === "/v1/models") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: [{ id: "fake-model" }, { id: "fake-model-large", context_window: 32768 }] }));
+      return;
+    }
+    if (req.method === "POST" && req.url === "/v1/chat/completions") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      const last = body.messages.at(-1)?.content ?? "";
+      const slow = /slow/i.test(last);
+      const words = slow
+        ? Array.from({ length: 40 }, (_, i) => `word${i}`)
+        : ["Hello", "from", "the", "**fake**", "provider.", "You", "said:", JSON.stringify(last)];
+      state.chats++;
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      let finished = false;
+      res.on("close", () => {
+        if (!finished) state.closedEarly++;
+      });
+      for (const [i, w] of words.entries()) {
+        if (res.destroyed) return;
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: i ? ` ${w}` : w } }] })}\n\n`);
+        await new Promise((r) => setTimeout(r, slow ? 300 : 30));
+      }
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n`);
+      res.write(
+        `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 12, completion_tokens: words.length } })}\n\n`,
+      );
+      res.write("data: [DONE]\n\n");
+      finished = true;
+      res.end();
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  return new Promise((resolve) =>
+    server.listen(port, "127.0.0.1", () => resolve({ state, close: () => server.close() })),
+  );
+}

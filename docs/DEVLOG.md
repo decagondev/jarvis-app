@@ -428,3 +428,46 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S09:** the streaming `ChatModel` contract, the OpenAI-compatible streaming adapter, `POST /api/chat` over SSE with abort, and the chat UI.
+
+## Entry #016 — S09: Streaming Chat Contract, OpenAI-Compatible Adapter & Chat UI (#20)
+**Date:** 2026-12-16 | **Slice(s):** `S09` | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **The `ChatModel` port** with normalised events (`delta`, `tool_call`, `usage`, `done`, `error`), and **a `ProviderError` taxonomy** (auth, rate limit, context length, bad request, not found, upstream, network) with friendly text. Mapping covers HTTP status and a peek at the body, without ever echoing it.
+- **A shared, pure SSE decoder and encoder**, plus **an OpenAI chat-completions stream parser** (deltas, tool-call fragments accumulated, finish reasons, usage). Both live in `src/shared/streaming/` so the browser-direct path in S12 reuses them.
+- **One streaming adapter for six kinds** (OpenAI, OpenRouter, Groq, xAI, Ollama `/v1`, Custom). It sends `stream_options.include_usage` except to Custom, which may reject it.
+- **A `ChatModel` contract suite:** event order, request shape, four error kinds, an unreachable provider, abort mid-stream (the upstream is cancelled) and abort before the provider answers. It runs for all six kinds.
+- **`POST /api/chat`.** It validates input (200 messages, 100k characters each, 400k in total, last message from the user), chooses the explicit or default connection and model, and streams `meta`, `delta`*, `usage`, then `done` (with time to first token and total time) or `error`. A client disconnect aborts the provider request.
+- **The chat UI** in the assistant stage: a composer (Enter sends, Shift+Enter for a new line), the transcript, streamed Markdown, Stop, Copy, Retry, friendly errors with a link to Settings, the model and time to first token, and a polite "Jarvis replied" announcement instead of reading every token.
+- **Safe Markdown:** model output is untrusted. Raw HTML is escaped, links keep only http(s) and mailto (new tab, no referrer), and images become links so nothing remote loads.
+- **The shell is now fixed-height,** so the conversation scrolls and the composer stays in view.
+- **`app:audit` runs a real chat.** A fake OpenAI-compatible provider (`scripts/app/fake-provider.mjs`) runs on localhost; the audit adds it as a Custom connection, picks a model from its list, chats through the real Worker, and presses Stop on a slow reply.
+
+### Key Decisions & Trade-offs
+- **Fetch plus our own SSE decoder, not EventSource.** EventSource cannot POST or be aborted cleanly.
+- **Built-in persona and token cap** until assistants arrive in S22.
+- **No persistence yet.** The client sends the history it holds; S11 moves conversations to D1.
+- **Tighter SSRF guard.** Turning on the local-dev override for the audit showed it also let through the cloud metadata address. Link-local addresses are now always refused, override or not.
+
+### Gotchas / Friction
+- **BUG-015.** In real Chrome, a model radio did not check on click (a cache-driven control, like BUG-011). The pending choice is now held locally. jsdom could not see it, but Playwright's `check()` did.
+- `TextDecoderStream` types clash between the DOM and Workers libraries, so the decoder uses `TextDecoder` with `stream: true`. `Array.prototype.findLastIndex` is not in the app's ES2022 lib.
+- After the first message, the conversation view had no `h1` (axe `page-has-heading-one`, again only visible in real Chrome). It now has a visually hidden one.
+
+### Verification
+- Gate green with 410+ tests:
+  - the SSE decoder and parser;
+  - error mapping;
+  - the chat contract × 6 kinds;
+  - the route: SSE framing, default and explicit model, `no_model`, IDOR, validation, error events without the key, client disconnect;
+  - XSS cases for the Markdown renderer;
+  - the chat UI: send, history, Stop, error and retry, a start failure, no HTML from replies, copy, axe;
+  - the BUG-015 regression tests.
+- Mutation checks: removing the request-signal binding fails the disconnect test, and dropping the pending state fails the BUG-015 test.
+- `pnpm app:audit` passed in real Chrome:
+  - the model list was fetched from the fake provider;
+  - a reply streamed with Markdown and its time to first token;
+  - Stop kept the partial reply, and the provider saw its stream closed early (the abort crossed workerd).
+
+### Next Up
+- **S10:** the Anthropic Messages streaming adapter, passing the same contract.

@@ -38,6 +38,8 @@ const PRIVATE_V4 = [
   cidr("240.0.0.0", 4),
 ];
 
+const ALWAYS_BLOCKED_V4 = [cidr("169.254.0.0", 16), cidr("0.0.0.0", 8)];
+
 export const isPrivateIpv4 = (host: string) => {
   const n = ipv4ToInt(host);
   return n !== null && PRIVATE_V4.some((inRange) => inRange(n));
@@ -64,11 +66,18 @@ export function checkServerBaseUrl(raw: string, opts: { allowPrivate?: boolean }
   if (url.username || url.password) return { ok: false, reason: "Put credentials in the key or headers, not the URL" };
   if (url.search || url.hash) return { ok: false, reason: "The base URL cannot have a query string or fragment" };
   const allowPrivate = opts.allowPrivate === true;
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  // Never allowed, even in local development: link-local (cloud metadata at 169.254.169.254) and "any".
+  if (
+    ALWAYS_BLOCKED_V4.some((inRange) => inRange(ipv4ToInt(host) ?? -1)) ||
+    /^\[(fe[89ab][0-9a-f]?:|::\])/.test(host)
+  ) {
+    return { ok: false, reason: "Link-local and metadata addresses can never be used." };
+  }
   if (url.protocol !== "https:" && !(allowPrivate && url.protocol === "http:")) {
     return { ok: false, reason: "The base URL must use https://" };
   }
   if (!allowPrivate) {
-    const host = url.hostname.toLowerCase().replace(/\.$/, "");
     const blocked =
       host === "localhost" ||
       LOCAL_SUFFIXES.some((s) => host.endsWith(s)) ||
