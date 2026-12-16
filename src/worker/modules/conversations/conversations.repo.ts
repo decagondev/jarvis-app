@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, exists, or, sql } from "drizzle-orm";
 import type { ConversationSummary, StoredMessage } from "../../../shared/validators/conversations";
+import { parseToolRuns } from "../../../shared/validators/tools";
 import { conversations, messages } from "../../db/schema";
 import { newId } from "../../lib/id";
 import type { Db } from "../../types";
@@ -26,6 +27,7 @@ export const toStoredMessage = (m: MessageRow): StoredMessage => ({
   providerKind: m.providerKind,
   ttftMs: m.ttftMs,
   createdAt: m.createdAt.getTime(),
+  ...(parseToolRuns(m.toolCallsJson) ? { tools: parseToolRuns(m.toolCallsJson) } : {}),
 });
 
 /** Conversations and their messages. Every conversation query is scoped by the owner's user id. */

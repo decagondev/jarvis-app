@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { STT_ENGINE_IDS } from "../speech/stt-engines";
 import { TTS_ENGINE_IDS } from "../speech/tts-engines";
+import { TOOL_IDS, type ToolId } from "../tools/ids";
 
 export const MAX_SYSTEM_PROMPT = 8000;
 
@@ -28,6 +29,8 @@ export const assistantFields = {
   ttsConnectionId: id.nullable(),
   ttsVoice: z.string().min(1).max(300).nullable(),
   wakeWord: z.boolean().nullable(),
+  /** The tools it may use (S23); null means every built-in tool. */
+  tools: z.array(z.enum(TOOL_IDS)).max(TOOL_IDS.length).nullable(),
 };
 
 const modelNeedsConnection = (v: { connectionId?: string | null; modelId?: string | null }) =>
@@ -61,6 +64,7 @@ export type AssistantView = {
   ttsConnectionId: string | null;
   ttsVoice: string | null;
   wakeWord: boolean | null;
+  tools: ToolId[] | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -97,6 +101,7 @@ export const assistantFileSchema = z.object({
     .optional()
     .default(null),
   wakeWord: assistantFields.wakeWord.optional().default(null),
+  tools: assistantFields.tools.optional().default(null),
 });
 
 export type AssistantFile = z.infer<typeof assistantFileSchema>;

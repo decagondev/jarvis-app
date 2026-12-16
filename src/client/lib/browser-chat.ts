@@ -1,14 +1,26 @@
 import { DEFAULT_MAX_TOKENS, DEFAULT_SYSTEM_PROMPT } from "../../shared/assistant/defaults";
 import { DEFAULT_CONTEXT_WINDOW, recentMessagesStrategy, replyReserve } from "../../shared/chat/context";
+import { runToolLoop } from "../../shared/chat/tool-loop";
 import type { FetchLike } from "../../shared/llm/http/url";
 import type { FinishReason } from "../../shared/ports/chat";
+import type { ToolRun } from "../../shared/ports/tools";
+import { createToolRegistry } from "../../shared/tools/registry";
 import type { ChatRequestBody, ChatStreamEvent } from "../../shared/validators/chat";
 import type { ConnectionView } from "../../shared/validators/connections";
 import type { PreparedTurnView, SaveReplyInput } from "../../shared/validators/conversations";
 import { browserChatModel, pageFetch, unreachableHint } from "./browser-llm";
 import { ChatStartFailure } from "./chat-client";
 
-export type BrowserTarget = { connection: ConnectionView; model: string; contextWindow?: number | null };
+/** This page's IANA time zone, for the date and time tool (S23). */
+export const pageTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+export type BrowserTarget = {
+  connection: ConnectionView;
+  model: string;
+  contextWindow?: number | null;
+  /** False when the model is known not to take tools (S23). */
+  supportsTools?: boolean;
+};
 
 async function prepare(body: ChatRequestBody, fetchImpl: FetchLike): Promise<PreparedTurnView> {
   const res = await fetchImpl("/api/conversations/turns", {
@@ -64,8 +76,11 @@ export async function* streamBrowserChat(
   let ttftMs: number | null = null;
   let finish: FinishReason | "error" = "aborted";
   let usage: { inputTokens: number; outputTokens: number } | null = null;
+  const tools: ToolRun[] = [];
   try {
-    for await (const ev of browserChatModel(connection, fetchImpl).stream(
+    // The same tool loop as the Worker (S23); the built-in tools are shared code, so they run here too.
+    for await (const ev of runToolLoop(
+      browserChatModel(connection, fetchImpl),
       {
         model,
         system,
@@ -73,9 +88,16 @@ export async function* streamBrowserChat(
         messages,
         ...(temperature !== undefined ? { temperature } : {}),
       },
-      signal,
+      {
+        tools: target.supportsTools === false ? null : createToolRegistry(turn.tools ?? null),
+        ctx: { timeZone: pageTimeZone(), now: () => new Date(), signal },
+        signal,
+      },
     )) {
-      if (ev.type === "delta") {
+      if (ev.type === "tool") {
+        tools.push(ev.run);
+        yield { event: "tool", data: ev.run };
+      } else if (ev.type === "delta") {
         if (ttftMs === null) ttftMs = Math.round(performance.now() - started);
         text += ev.text;
         yield { event: "delta", data: { text: ev.text } };
@@ -95,9 +117,10 @@ export async function* streamBrowserChat(
       }
     }
   } finally {
-    if (text.trim()) {
+    if (text.trim() || tools.length) {
       const reply: SaveReplyInput = {
         content: text,
+        ...(tools.length ? { tools } : {}),
         partial: finish !== "stop" && finish !== "length",
         providerKind: connection.kind,
         modelId: model,

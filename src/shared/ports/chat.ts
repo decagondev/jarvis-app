@@ -1,4 +1,5 @@
 import type { ProviderError } from "../errors";
+import type { ToolSpec } from "./tools";
 
 export type ChatRole = "system" | "user" | "assistant" | "tool";
 
@@ -12,6 +13,8 @@ export type ChatRequest = {
   system?: string;
   temperature?: number;
   maxTokens?: number;
+  /** Tools the model may call (S23); absent means none are offered. */
+  tools?: ToolSpec[];
 };
 
 export type FinishReason = "stop" | "length" | "tool_calls" | "aborted";

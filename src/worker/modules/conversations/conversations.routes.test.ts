@@ -114,6 +114,30 @@ describe("/api/conversations (S11)", () => {
       latencyMs: 300,
     };
 
+    it("saves the tools a browser-direct reply used, within bounds (S23)", async () => {
+      const { ada } = await seed();
+      const id = (await (await turn(ada.cookie, { content: "Timer" })).json()).conversation.id;
+      const run = {
+        id: "t1",
+        name: "set_timer",
+        runs: "client",
+        ok: true,
+        args: { seconds: 60 },
+        summary: "Timer set for 1 min",
+      };
+      const saved = await save(ada.cookie, id, { ...REPLY, content: "", tools: [run] });
+      expect(saved.status).toBe(201);
+      expect(await saved.json()).toMatchObject({ content: "", tools: [run] });
+      for (const bad of [
+        { ...REPLY, content: "" },
+        { ...REPLY, tools: [{ ...run, summary: "x".repeat(201) }] },
+        { ...REPLY, tools: Array.from({ length: 33 }, (_, i) => ({ ...run, id: `t${i}` })) },
+        { ...REPLY, tools: [{ ...run, runs: "kernel" }] },
+      ]) {
+        expect((await save(ada.cookie, id, bad)).status).toBe(400);
+      }
+    });
+
     it("creates a conversation, records the message, and returns the stored history", async () => {
       const { ada } = await seed();
       const res = await turn(ada.cookie, { content: "Where next?" });

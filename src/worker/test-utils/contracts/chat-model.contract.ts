@@ -9,6 +9,37 @@ export type WireFormat = {
   reply(parts: string[]): string;
   /** HTTP status + body the provider sends for a given failure. */
   failure(kind: "auth" | "rate_limit" | "context_length" | "upstream"): { status: number; body: string };
+  /** SSE body for a response that only calls one tool (S23). */
+  toolCall(id: string, name: string, args: string): string;
+  /** The names of the tools a request body offers. */
+  toolNames(body: Record<string, unknown>): string[];
+  /** Every tool call (id, name, arguments object) and tool result (id, content) a request body replays. */
+  toolTurns(body: Record<string, unknown>): {
+    calls: { id: string; name: string; input: unknown }[];
+    results: { id: string; content: string }[];
+  };
+};
+
+const TOOL_REQ: ChatRequest = {
+  model: "m",
+  system: "Be brief.",
+  maxTokens: 64,
+  tools: [
+    {
+      name: "calculate",
+      description: "Do arithmetic",
+      parameters: { type: "object", properties: { expression: { type: "string" } }, required: ["expression"] },
+    },
+  ],
+  messages: [
+    { role: "user", content: "What is 6 times 7?" },
+    {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ id: "call_1", name: "calculate", arguments: '{"expression":"6*7"}' }],
+    },
+    { role: "tool", toolCallId: "call_1", content: "42" },
+  ],
 };
 
 const REQ: ChatRequest = {
@@ -80,6 +111,43 @@ export function chatModelContract(opts: { make: (fetch: FetchLike) => ChatModel;
     expect(sent?.init?.redirect).toBe("manual");
   });
 
+  it("reports a tool call as one tool_call event, then done: tool_calls (S23)", async () => {
+    const events = await collect(
+      opts
+        .make(sse(opts.wire.toolCall("call_9", "calculate", '{"expression":"2+2"}')))
+        .stream(TOOL_REQ, new AbortController().signal),
+    );
+    const calls = events.filter((e) => e.type === "tool_call");
+    expect(calls).toEqual([
+      { type: "tool_call", call: { id: "call_9", name: "calculate", arguments: '{"expression":"2+2"}' } },
+    ]);
+    expect(events.at(-1)).toEqual({ type: "done", finishReason: "tool_calls" });
+  });
+
+  it("offers the tools and replays the tool call and its result in the provider's format (S23)", async () => {
+    let body: Record<string, unknown> = {};
+    const fetchImpl: FetchLike = async (_url, init) => {
+      body = JSON.parse(String(init?.body));
+      return new Response(opts.wire.reply(["42"]), { headers: { "content-type": "text/event-stream" } });
+    };
+    await collect(opts.make(fetchImpl).stream(TOOL_REQ, new AbortController().signal));
+    expect(opts.wire.toolNames(body)).toEqual(["calculate"]);
+    expect(opts.wire.toolTurns(body)).toEqual({
+      calls: [{ id: "call_1", name: "calculate", input: { expression: "6*7" } }],
+      results: [{ id: "call_1", content: "42" }],
+    });
+  });
+
+  it("offers no tools when the request has none", async () => {
+    let body: Record<string, unknown> = {};
+    const fetchImpl: FetchLike = async (_url, init) => {
+      body = JSON.parse(String(init?.body));
+      return new Response(opts.wire.reply(["x"]), { headers: { "content-type": "text/event-stream" } });
+    };
+    await collect(opts.make(fetchImpl).stream(REQ, new AbortController().signal));
+    expect("tools" in body).toBe(false);
+  });
+
   it.each(["auth", "rate_limit", "context_length", "upstream"] as const)(
     "maps a %s failure to a typed error",
     async (kind) => {
@@ -143,6 +211,34 @@ export const openAIWire: WireFormat = {
       context_length: { status: 400, body: '{"error":{"code":"context_length_exceeded"}}' },
       upstream: { status: 503, body: "Service Unavailable" },
     })[kind],
+  toolCall: (id, name, args) =>
+    [
+      `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: args.slice(0, 5) } }] } }] })}\n\n`,
+      `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(5) } }] } }] })}\n\n`,
+      `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\n`,
+      "data: [DONE]\n\n",
+    ].join(""),
+  toolNames: (body) =>
+    ((body.tools as { type: string; function: { name: string } }[] | undefined) ?? []).map((t) => {
+      expect(t.type).toBe("function");
+      return t.function.name;
+    }),
+  toolTurns: (body) => {
+    const messages = body.messages as {
+      role: string;
+      content: string | null;
+      tool_call_id?: string;
+      tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+    }[];
+    return {
+      calls: messages.flatMap((m) =>
+        (m.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, input: JSON.parse(c.function.arguments) })),
+      ),
+      results: messages
+        .filter((m) => m.role === "tool")
+        .map((m) => ({ id: m.tool_call_id ?? "", content: String(m.content) })),
+    };
+  },
 };
 
 /** The Anthropic Messages wire format. */
@@ -174,4 +270,35 @@ export const anthropicWire: WireFormat = {
       },
       upstream: { status: 529, body: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}' },
     })[kind],
+  toolCall: (id, name, args) =>
+    [
+      ev("message_start", {
+        message: { id: "msg_2", role: "assistant", usage: { input_tokens: 9, output_tokens: 1 } },
+      }),
+      ev("content_block_start", { index: 0, content_block: { type: "tool_use", id, name, input: {} } }),
+      ev("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: args.slice(0, 5) } }),
+      ev("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: args.slice(5) } }),
+      ev("content_block_stop", { index: 0 }),
+      ev("message_delta", { delta: { stop_reason: "tool_use" }, usage: { output_tokens: 5 } }),
+      ev("message_stop", {}),
+    ].join(""),
+  toolNames: (body) =>
+    ((body.tools as { name: string; input_schema: unknown }[] | undefined) ?? []).map((t) => {
+      expect(t.input_schema).toBeTruthy();
+      return t.name;
+    }),
+  toolTurns: (body) => {
+    type Block = { type: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: string };
+    const blocks = (body.messages as { role: string; content: string | Block[] }[]).flatMap((m) =>
+      typeof m.content === "string" ? [] : m.content.map((b) => ({ ...b, role: m.role })),
+    );
+    return {
+      calls: blocks
+        .filter((b) => b.type === "tool_use" && b.role === "assistant")
+        .map((b) => ({ id: b.id ?? "", name: b.name ?? "", input: b.input })),
+      results: blocks
+        .filter((b) => b.type === "tool_result" && b.role === "user")
+        .map((b) => ({ id: b.tool_use_id ?? "", content: String(b.content) })),
+    };
+  },
 };

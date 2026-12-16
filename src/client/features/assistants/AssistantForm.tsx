@@ -2,6 +2,7 @@ import { type FormEvent, useId, useState } from "react";
 import { PROVIDER_PRESETS } from "../../../shared/providers/presets";
 import { STT_ENGINE_IDS, STT_ENGINES, type SttEngineId } from "../../../shared/speech/stt-engines";
 import { TTS_ENGINE_IDS, TTS_ENGINES, type TtsEngineId } from "../../../shared/speech/tts-engines";
+import { TOOL_IDS, TOOL_LABELS } from "../../../shared/tools/ids";
 import { type AssistantInput, type AssistantView, MAX_SYSTEM_PROMPT } from "../../../shared/validators/assistants";
 import type { ConnectionView } from "../../../shared/validators/connections";
 import { ModelPicker } from "../providers/ModelPicker";
@@ -22,6 +23,7 @@ export const blankAssistant = (): AssistantFormValues => ({
   ttsConnectionId: null,
   ttsVoice: null,
   wakeWord: null,
+  tools: null,
 });
 
 export const valuesOf = (a: AssistantView): AssistantFormValues => ({
@@ -36,6 +38,7 @@ export const valuesOf = (a: AssistantView): AssistantFormValues => ({
   ttsConnectionId: a.ttsConnectionId,
   ttsVoice: a.ttsVoice,
   wakeWord: a.wakeWord,
+  tools: a.tools,
 });
 
 /** The first connection for an engine's provider, so choosing an engine just works. */
@@ -269,6 +272,32 @@ export function AssistantForm(props: {
           </p>
         )}
       </div>
+
+      <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
+        <legend className="mb-1 text-sm font-medium">Tools</legend>
+        {TOOL_IDS.map((tool) => {
+          const on = v.tools === null || v.tools.includes(tool);
+          return (
+            <label key={tool} className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={on}
+                onChange={() => {
+                  const current = v.tools ?? [...TOOL_IDS];
+                  const next = on ? current.filter((t) => t !== tool) : [...current, tool];
+                  // Every tool ticked is stored as "all", so tools added later are included too.
+                  set({ tools: next.length === TOOL_IDS.length ? null : TOOL_IDS.filter((t) => next.includes(t)) });
+                }}
+              />
+              <span>
+                {TOOL_LABELS[tool].label}
+                <span className="block text-muted">{TOOL_LABELS[tool].description}</span>
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
 
       <div className="flex flex-col gap-1">
         <label htmlFor={field("wakeWord")} className="text-sm font-medium">

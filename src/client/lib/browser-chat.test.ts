@@ -129,3 +129,63 @@ describe("browser-direct chat turns (S12)", () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe("tools in browser-direct turns (S23)", () => {
+  const toolCallSse = (name: string, args: string) =>
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(
+          frame({
+            choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name, arguments: args } }] } }],
+          }),
+        );
+        c.enqueue(frame({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }));
+        c.enqueue(enc.encode("data: [DONE]\n\n"));
+        c.close();
+      },
+    });
+
+  it("runs the same tool loop in the page and saves the tool with the reply", async () => {
+    let round = 0;
+    const bodies: Record<string, unknown>[] = [];
+    const { fn, calls } = fakeFetch((init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      const body =
+        round++ === 0 ? toolCallSse("convert_units", '{"value":5,"from":"km","to":"mi"}') : sse(["About 3.1 miles."]);
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    });
+    const events = await collect(
+      streamBrowserChat({ content: "5 km in miles?" }, new AbortController().signal, target, fn),
+    );
+    expect(events.map((e) => e.event)).toEqual(["meta", "tool", "delta", "done"]);
+    expect(events[1].data).toMatchObject({ name: "convert_units", ok: true, summary: "5 km = 3.10685596119 mi" });
+    expect((bodies[0].tools as unknown[]).length).toBe(4);
+    const saved = JSON.parse(String(calls.at(-1)?.init?.body));
+    expect(saved).toMatchObject({ content: "About 3.1 miles.", tools: [events[1].data] });
+  });
+
+  it("offers no tools to a model known not to take them", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const { fn } = fakeFetch((init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(sse(["Hi"]), { headers: { "content-type": "text/event-stream" } });
+    });
+    await collect(
+      streamBrowserChat({ content: "Hi" }, new AbortController().signal, { ...target, supportsTools: false }, fn),
+    );
+    expect("tools" in bodies[0]).toBe(false);
+  });
+
+  it("asks again without tools when the local model refuses them", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const { fn } = fakeFetch((init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return bodies.length === 1
+        ? Response.json({ error: { message: "llama3.2 does not support tools" } }, { status: 400 })
+        : new Response(sse(["Hello"]), { headers: { "content-type": "text/event-stream" } });
+    });
+    const events = await collect(streamBrowserChat({ content: "Hi" }, new AbortController().signal, target, fn));
+    expect(bodies.map((b) => "tools" in b)).toEqual([true, false]);
+    expect(events.map((e) => e.event)).toEqual(["meta", "delta", "done"]);
+  });
+});

@@ -19,6 +19,7 @@ export const toAssistantView = (r: AssistantRow): AssistantView => ({
   ttsConnectionId: r.ttsConnectionId,
   ttsVoice: r.ttsVoice,
   wakeWord: r.wakeWord,
+  tools: r.tools ? [...new Set(r.tools)] : null,
   createdAt: r.createdAt.getTime(),
   updatedAt: r.updatedAt.getTime(),
 });
@@ -51,6 +52,7 @@ export function assistantsRepo(db: Db) {
         ttsConnectionId: input.ttsConnectionId ?? null,
         ttsVoice: input.ttsVoice ?? null,
         wakeWord: input.wakeWord ?? null,
+        tools: input.tools ?? null,
         createdAt: now,
         updatedAt: now,
       };

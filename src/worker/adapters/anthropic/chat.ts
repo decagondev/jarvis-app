@@ -15,21 +15,60 @@ export function toAnthropicBody(req: ChatRequest) {
   const system = [req.system, ...req.messages.filter((m) => m.role === "system").map((m) => m.content)]
     .filter(Boolean)
     .join("\n\n");
-  const messages: { role: "user" | "assistant"; content: string }[] = [];
+  // Content blocks (S23): tool calls are `tool_use` blocks on the assistant turn, and their results are
+  // `tool_result` blocks on the next user turn.
+  const messages: { role: "user" | "assistant"; content: Block[] }[] = [];
   for (const m of req.messages) {
-    if (m.role !== "user" && m.role !== "assistant") continue;
+    if (m.role === "system") continue;
+    const role = m.role === "assistant" ? "assistant" : "user";
+    const blocks: Block[] = [];
+    if (m.role === "tool") {
+      blocks.push({ type: "tool_result", tool_use_id: m.toolCallId ?? "", content: m.content });
+    } else {
+      if (m.content) blocks.push({ type: "text", text: m.content });
+      for (const c of m.role === "assistant" ? (m.toolCalls ?? []) : []) {
+        blocks.push({ type: "tool_use", id: c.id, name: c.name, input: parseInput(c.arguments) });
+      }
+    }
+    if (blocks.length === 0) continue;
     const prev = messages.at(-1);
-    if (prev && prev.role === m.role) prev.content += `\n\n${m.content}`;
-    else messages.push({ role: m.role, content: m.content });
+    if (prev && prev.role === role) {
+      const last = prev.content.at(-1);
+      const first = blocks[0];
+      if (last?.type === "text" && first.type === "text") {
+        last.text += `\n\n${first.text}`;
+        prev.content.push(...blocks.slice(1));
+      } else prev.content.push(...blocks);
+    } else messages.push({ role, content: blocks });
   }
   return {
     model: req.model,
     max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
     stream: true,
     ...(system ? { system } : {}),
-    messages,
+    messages: messages.map((m) =>
+      m.content.length === 1 && m.content[0].type === "text" ? { role: m.role, content: m.content[0].text } : m,
+    ),
     ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+    ...(req.tools?.length
+      ? { tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }
+      : {}),
   };
+}
+
+type Block =
+  | { type: "text"; text: string }
+  | { type: "tool_use"; id: string; name: string; input: unknown }
+  | { type: "tool_result"; tool_use_id: string; content: string };
+
+/** A tool call's arguments as the object Anthropic expects; anything unparseable becomes `{}`. */
+function parseInput(args: string): unknown {
+  try {
+    const v = args.trim() ? JSON.parse(args) : {};
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
 }
 
 export function createAnthropicChatModel(opts: {

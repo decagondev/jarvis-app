@@ -1,8 +1,11 @@
 import { DEFAULT_MAX_TOKENS, DEFAULT_SYSTEM_PROMPT } from "../../../shared/assistant/defaults";
 import { DEFAULT_CONTEXT_WINDOW, recentMessagesStrategy, replyReserve } from "../../../shared/chat/context";
-import type { ChatEvent, ChatMessage, ChatModel, FinishReason } from "../../../shared/ports/chat";
+import { runToolLoop, type ToolLoopEvent } from "../../../shared/chat/tool-loop";
+import type { ChatMessage, ChatModel, FinishReason } from "../../../shared/ports/chat";
 import type { ContextStrategy } from "../../../shared/ports/context";
+import type { ToolRun } from "../../../shared/ports/tools";
 import type { ProviderKind } from "../../../shared/providers/presets";
+import type { ToolRegistry } from "../../../shared/tools/registry";
 import type { ChatRequestBody } from "../../../shared/validators/chat";
 import type { Settings } from "../../../shared/validators/settings";
 import type { ConnectionRow } from "../connections/connections.repo";
@@ -46,6 +49,8 @@ export type TurnOutcome = {
   usage: { inputTokens: number; outputTokens: number } | null;
   ttftMs: number | null;
   totalMs: number;
+  /** The tool calls the reply made (S23). */
+  tools: ToolRun[];
 };
 
 /** Runs the turn, trimming history to the model's window, and reports metrics plus the final outcome. */
@@ -59,8 +64,12 @@ export async function* runChat(
     now?: () => number;
     /** The assistant's instructions and temperature (S22). */
     persona?: { system: string; temperature?: number };
+    /** The tools this turn may use (S23); null or absent offers none. */
+    tools?: ToolRegistry | null;
+    /** The user's time zone, for the date and time tool. */
+    timeZone?: string;
   },
-): AsyncGenerator<ChatEvent | { type: "metrics"; ttftMs: number | null; totalMs: number }, TurnOutcome> {
+): AsyncGenerator<ToolLoopEvent | { type: "metrics"; ttftMs: number | null; totalMs: number }, TurnOutcome> {
   const now = opts.now ?? Date.now;
   const strategy = opts.strategy ?? recentMessagesStrategy;
   const system = opts.persona?.system ?? DEFAULT_SYSTEM_PROMPT;
@@ -69,8 +78,9 @@ export async function* runChat(
     reserveTokens: replyReserve(DEFAULT_MAX_TOKENS, system),
   });
   const started = now();
-  const outcome: TurnOutcome = { text: "", finishReason: "error", usage: null, ttftMs: null, totalMs: 0 };
-  for await (const event of plan.chat.stream(
+  const outcome: TurnOutcome = { text: "", finishReason: "error", usage: null, ttftMs: null, totalMs: 0, tools: [] };
+  for await (const event of runToolLoop(
+    plan.chat,
     {
       model: plan.model,
       system,
@@ -78,11 +88,17 @@ export async function* runChat(
       messages,
       ...(opts.persona?.temperature !== undefined ? { temperature: opts.persona.temperature } : {}),
     },
-    opts.signal,
+    {
+      tools: opts.tools ?? null,
+      ctx: { timeZone: opts.timeZone ?? "UTC", now: () => new Date(now()), signal: opts.signal },
+      signal: opts.signal,
+    },
   )) {
     if (event.type === "delta") {
       if (outcome.ttftMs === null) outcome.ttftMs = now() - started;
       outcome.text += event.text;
+    } else if (event.type === "tool") {
+      outcome.tools.push(event.run);
     } else if (event.type === "usage") {
       outcome.usage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
     } else if (event.type === "done") {
@@ -106,7 +122,7 @@ export async function saveReply(
   plan: Extract<ChatPlan, { ok: true }>,
   outcome: TurnOutcome,
 ) {
-  if (outcome.text.trim()) {
+  if (outcome.text.trim() || outcome.tools.length) {
     await repo.addMessage({
       conversationId,
       role: "assistant",
@@ -118,6 +134,7 @@ export async function saveReply(
       outputTokens: outcome.usage?.outputTokens ?? null,
       ttftMs: outcome.ttftMs,
       latencyMs: outcome.totalMs,
+      toolCallsJson: outcome.tools.length ? JSON.stringify(outcome.tools) : null,
     });
   }
   await repo.touch(conversationId);

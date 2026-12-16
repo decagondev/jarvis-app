@@ -108,6 +108,7 @@ export async function toFile(db: Db, userId: string, a: AssistantRow): Promise<A
     voice:
       a.ttsEngine || a.ttsVoice ? { engine: a.ttsEngine, connection: ref(a.ttsConnectionId), voice: a.ttsVoice } : null,
     wakeWord: a.wakeWord,
+    tools: a.tools,
   };
 }
 
@@ -151,6 +152,7 @@ export async function fromFile(
       ttsConnectionId,
       ttsVoice: tts?.voice ?? null,
       wakeWord: file.wakeWord,
+      tools: file.tools,
     },
     unmatched,
   };

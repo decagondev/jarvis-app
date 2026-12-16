@@ -3,6 +3,7 @@
 import { type AnySQLiteColumn, index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { SttEngineId } from "../../shared/speech/stt-engines";
 import type { TtsEngineId } from "../../shared/speech/tts-engines";
+import type { ToolId } from "../../shared/tools/ids";
 
 /** Instance-wide settings owned by the operator (e.g. whether sign-up is open), as key/value pairs. */
 export const appSettings = sqliteTable("app_settings", {
@@ -194,6 +195,8 @@ export const assistants = sqliteTable(
     ttsConnectionId: text("tts_connection_id").references(() => providerConnections.id, { onDelete: "set null" }),
     ttsVoice: text("tts_voice"),
     wakeWord: integer("wake_word", { mode: "boolean" }),
+    /** The tools it may use (S23); null means every built-in tool. */
+    tools: text("tools", { mode: "json" }).$type<ToolId[]>(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
