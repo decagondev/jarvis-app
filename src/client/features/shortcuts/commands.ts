@@ -1,0 +1,80 @@
+import type { Theme } from "../../../shared/validators/settings";
+
+// The command palette's commands (S28): every action reachable without a mouse or a voice.
+
+export type CommandAction =
+  | { type: "navigate"; to: string }
+  | { type: "assistant"; id: string }
+  | { type: "theme"; theme: Theme }
+  | { type: "focus-message" }
+  | { type: "help" };
+
+export type Command = { id: string; label: string; group: string; keywords?: string; action: CommandAction };
+
+const SETTINGS = [
+  ["providers", "Providers", "models keys connections"],
+  ["voice", "Voice", "speech microphone wake word hands-free"],
+  ["assistants", "Assistants", "personas profiles"],
+  ["memory", "Memory", "remember facts"],
+  ["usage", "Usage", "cost tokens latency"],
+  ["account", "Account", "theme location sign out"],
+] as const;
+
+export function buildCommands(opts: { assistants: { id: string; name: string }[]; activeId?: string }): Command[] {
+  return [
+    {
+      id: "new",
+      label: "New conversation",
+      group: "Conversation",
+      keywords: "start chat",
+      action: { type: "navigate", to: "/" },
+    },
+    {
+      id: "message",
+      label: "Go to the message box",
+      group: "Conversation",
+      keywords: "type write",
+      action: { type: "focus-message" },
+    },
+    ...opts.assistants
+      .filter((a) => a.id !== opts.activeId)
+      .map((a) => ({
+        id: `assistant:${a.id}`,
+        label: `Switch to ${a.name}`,
+        group: "Assistants",
+        keywords: "assistant persona",
+        action: { type: "assistant", id: a.id } as const,
+      })),
+    ...SETTINGS.map(([tab, label, keywords]) => ({
+      id: `settings:${tab}`,
+      label: `Settings: ${label}`,
+      group: "Settings",
+      keywords,
+      action: { type: "navigate", to: `/settings/${tab}` } as const,
+    })),
+    ...(
+      [
+        ["light", "Light"],
+        ["dark", "Dark"],
+        ["system", "Match my device"],
+      ] as const
+    ).map(([theme, label]) => ({
+      id: `theme:${theme}`,
+      label: `Theme: ${label}`,
+      group: "Appearance",
+      keywords: "colour color mode",
+      action: { type: "theme", theme } as const,
+    })),
+    { id: "help", label: "Keyboard shortcuts", group: "Help", keywords: "keys hotkeys", action: { type: "help" } },
+  ];
+}
+
+/** Commands whose label or keywords contain every word typed, in their original order. */
+export function filterCommands(commands: Command[], query: string): Command[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return commands;
+  return commands.filter((c) => {
+    const text = `${c.label} ${c.group} ${c.keywords ?? ""}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}

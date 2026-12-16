@@ -7,6 +7,7 @@ import { ToastProvider } from "./components/Toast";
 import { AuthServiceProvider } from "./features/auth/AuthServiceContext";
 import { createBetterAuthService } from "./features/auth/auth-service";
 import "./index.css";
+import { registerServiceWorker } from "./pwa/register";
 import { createVoiceEngines } from "./voice/engines";
 import { VoiceEnginesProvider } from "./voice/VoiceEnginesContext";
 
@@ -27,3 +28,5 @@ createRoot(document.getElementById("root")!).render(
     </AuthServiceProvider>
   </StrictMode>,
 );
+
+registerServiceWorker();

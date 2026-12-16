@@ -72,6 +72,7 @@ export function Composer(props: {
           placeholder={ptt.active ? "Listening…" : "Message Jarvis"}
           className="input max-h-40 min-h-11 flex-1 resize-y"
           aria-describedby={`${id}-hint`}
+          data-message-box
         />
         <span id={`${id}-hint`} className="sr-only">
           Enter sends, Shift+Enter starts a new line. Hold the talk button, or the Space bar outside the box, to speak.
