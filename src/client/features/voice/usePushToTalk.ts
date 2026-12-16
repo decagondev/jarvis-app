@@ -10,7 +10,7 @@ import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
 export function usePushToTalk(
   onTranscript: (text: string) => void,
   /** `prefer`: the engine id to use when this browser supports it; otherwise the first supported one. */
-  opts: { language?: string; prefer?: string } = {},
+  opts: { language?: string; prefer?: string; onPress?: () => void } = {},
 ) {
   const engines = useVoiceEngines();
   const language = opts.language;
@@ -26,6 +26,8 @@ export function usePushToTalk(
   const session = useRef<SpeechToTextSession | null>(null);
   const deliver = useRef(onTranscript);
   deliver.current = onTranscript;
+  const onPressRef = useRef(opts.onPress);
+  onPressRef.current = opts.onPress;
 
   const closeMic = useCallback(() => {
     setLevel(0);
@@ -38,6 +40,7 @@ export function usePushToTalk(
     if (held.current || session.current) return;
     const id = ++pressId.current;
     held.current = true;
+    onPressRef.current?.();
     dispatch({ type: "press" });
     try {
       await engines.recorder.start({ onLevel: (l) => pressId.current === id && setLevel(l) });

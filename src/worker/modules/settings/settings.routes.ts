@@ -15,6 +15,10 @@ const columns = {
   sttConnectionId: userSettings.sttConnectionId,
   sttModel: userSettings.sttModel,
   sttLanguage: userSettings.sttLanguage,
+  ttsAutoSpeak: userSettings.ttsAutoSpeak,
+  ttsVoice: userSettings.ttsVoice,
+  ttsRate: userSettings.ttsRate,
+  ttsPitch: userSettings.ttsPitch,
 };
 
 /** The settings columns, for other modules that read a user's settings. */

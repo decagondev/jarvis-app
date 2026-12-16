@@ -9,6 +9,7 @@ import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
 import { useConnections } from "../providers/useConnections";
 import { useSaveSettings, useSettings } from "../settings/useSettings";
 import { voicePrefs } from "./prefs";
+import { SpokenReplies } from "./SpokenReplies";
 
 /**
  * Voice settings: the speech-to-text engine (with its connection and model), the language, and whether a
@@ -166,12 +167,7 @@ export function VoiceSettings() {
         </span>
       </label>
 
-      <section aria-labelledby={`${id}-replies`} className="flex flex-col gap-1">
-        <h2 id={`${id}-replies`} className="m-0 text-base font-semibold">
-          Spoken replies
-        </h2>
-        <p className="m-0 text-muted">Jarvis doesn't speak its replies yet. Voices arrive with the next updates.</p>
-      </section>
+      {s ? <SpokenReplies settings={s} update={update} /> : null}
     </div>
   );
 }

@@ -9,6 +9,7 @@ export const NO_VOICE_ENGINES: VoiceEngines = {
     stop: async () => null,
   },
   speechToText: [],
+  textToSpeech: [],
 };
 
 const VoiceEnginesContext = createContext<VoiceEngines>(NO_VOICE_ENGINES);

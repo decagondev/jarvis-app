@@ -64,16 +64,55 @@ export interface SpeechToTextEngine {
   start(opts: { language?: string }, handlers: SpeechToTextHandlers): SpeechToTextSession;
 }
 
+/** A voice a text-to-speech engine offers. */
+export interface VoiceOption {
+  id: string;
+  name: string;
+  /** BCP 47 tag, e.g. en-GB. */
+  lang: string;
+  /** True when the voice runs on this device rather than a network service. */
+  local: boolean;
+}
+
+export interface SpeakOptions {
+  /** A VoiceOption id; null or unknown means the engine's default voice. */
+  voice?: string | null;
+  /** 0.5–2, 1 is normal. */
+  rate?: number;
+  /** 0–2, 1 is normal. */
+  pitch?: number;
+  /** BCP 47 tag used when no voice is chosen. */
+  lang?: string;
+}
+
+/** Text-to-speech as the client uses it, whether it speaks in the browser or plays audio from a server. */
+export interface TextToSpeechEngine {
+  readonly id: string;
+  readonly label: string;
+  isSupported(): boolean;
+  voices(): Promise<VoiceOption[]>;
+  /**
+   * Speaks already-speakable text (see toSpeakable). Resolves when it has finished, or as soon as
+   * `signal` aborts (which stops it). Rejects with a VoiceError if speaking fails.
+   */
+  speak(text: string, opts: SpeakOptions, signal: AbortSignal): Promise<void>;
+}
+
 export interface VoiceEngines {
   recorder: AudioRecorder;
   /** Speech-to-text engines in order of preference; the first supported one is used. */
   speechToText: SpeechToTextEngine[];
+  /** Text-to-speech engines; the first supported one is used. */
+  textToSpeech: TextToSpeechEngine[];
 }
 
 export type SpeechToTextChoice = { engine: SpeechToTextEngine; reason?: undefined } | { engine: null; reason: string };
 
 /** The preferred engine if this browser supports it, else the first it supports, else why voice is unavailable. */
-export function pickSpeechToText(engines: VoiceEngines, prefer?: string): SpeechToTextChoice {
+export function pickSpeechToText(
+  engines: Pick<VoiceEngines, "recorder" | "speechToText">,
+  prefer?: string,
+): SpeechToTextChoice {
   if (!engines.recorder.isSupported()) {
     return {
       engine: null,

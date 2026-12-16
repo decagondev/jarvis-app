@@ -2,10 +2,15 @@
 // recognition of its own, the server engine is used.
 import type { VoiceEngines } from "../ports";
 import { BrowserSpeechToText } from "./browser-stt";
+import { BrowserTextToSpeech } from "./browser-tts";
 import { MediaRecorderAudioRecorder } from "./media-recorder";
 import { ServerSpeechToText } from "./server-stt";
 
 export function createVoiceEngines(): VoiceEngines {
   const recorder = new MediaRecorderAudioRecorder();
-  return { recorder, speechToText: [new BrowserSpeechToText(), new ServerSpeechToText(recorder)] };
+  return {
+    recorder,
+    speechToText: [new BrowserSpeechToText(), new ServerSpeechToText(recorder)],
+    textToSpeech: [new BrowserTextToSpeech()],
+  };
 }

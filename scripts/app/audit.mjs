@@ -103,6 +103,42 @@ function voiceInitScript() {
     }
   }
   window.SpeechRecognition = ScriptedRecognition;
+
+  // A recording speechSynthesis (S15): each utterance "plays" for a few seconds, and cancel interrupts it.
+  const said = [];
+  let cancels = 0;
+  let playing = [];
+  const synth = {
+    getVoices: () => [
+      { voiceURI: "audit-uk", name: "Audit UK", lang: "en-GB", localService: true, default: true },
+      { voiceURI: "audit-us", name: "Audit US", lang: "en-US", localService: false, default: false },
+    ],
+    speak(u) {
+      said.push(u.text);
+      playing.push(u);
+      u.timer = setTimeout(() => {
+        playing = playing.filter((x) => x !== u);
+        u.onend?.();
+      }, 4000);
+    },
+    cancel() {
+      cancels++;
+      for (const u of playing) {
+        clearTimeout(u.timer);
+        u.onerror?.({ error: "interrupted" });
+      }
+      playing = [];
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
+  window.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      Object.assign(this, { text, voice: null, rate: 1, pitch: 1, lang: "", onend: null, onerror: null });
+    }
+  };
+  window.__speech = { said: () => said.slice(), cancels: () => cancels };
   window.__voice = {
     liveTracks: () => streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === "live").length,
   };
@@ -410,14 +446,26 @@ try {
       await page.mouse.up();
       await convo.getByText(/You said: "What is the time\?"/).waitFor();
       check(true, "letting go sends the transcript and Jarvis replies");
+      await convo.getByRole("button", { name: "Stop reading" }).waitFor();
+      const said = await page.evaluate(() => window.__speech.said().join(" "));
+      check(
+        /Hello from the fake provider/.test(said) && !/\*\*/.test(said),
+        "after a spoken question the reply is read aloud, without Markdown symbols",
+      );
       await page.waitForFunction(() => window.__voice.liveTracks() === 0);
       check(true, "the microphone is released after letting go");
 
       // The microphone is off while a reply streams; wait for the reply to finish.
       await page.getByRole("button", { name: "Send" }).waitFor();
       await page.evaluate(() => document.activeElement?.blur());
+      const cancelsBefore = await page.evaluate(() => window.__speech.cancels());
       await page.keyboard.down("Space");
       await page.getByText("Listening. Let go to send.").waitFor();
+      check(
+        (await page.evaluate(() => window.__speech.cancels())) > cancelsBefore &&
+          (await convo.getByRole("button", { name: "Stop reading" }).count()) === 0,
+        "starting to talk stops the reply being read (barge-in)",
+      );
       await page.keyboard.up("Space");
       await convo.getByText(/You said: "Spoken with the space bar"/).waitFor();
       check(true, "holding the Space bar talks too");
@@ -431,6 +479,15 @@ try {
       const autoSend = page.getByRole("checkbox", { name: /Send what I say as soon as I let go/ });
       await autoSend.uncheck();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await page.getByRole("combobox", { name: "Voice" }).selectOption("audit-uk");
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await page.getByRole("button", { name: "Preview voice" }).click();
+      await page.getByRole("button", { name: "Stop preview" }).waitFor();
+      check(
+        (await page.evaluate(() => window.__speech.said().at(-1))).includes("This is how I'll sound"),
+        "the voice preview speaks a sample with the chosen voice",
+      );
+      await page.getByRole("button", { name: "Stop preview" }).click();
       await axe(page, "voice settings");
       await shot(page, `voice-settings-${scheme}-${width}`);
       await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();

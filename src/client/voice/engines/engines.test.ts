@@ -206,7 +206,11 @@ describe("pickSpeechToText (S13)", () => {
   const engine = (id: string, supported: boolean) => ({ id, label: id, isSupported: () => supported, start: vi.fn() });
 
   it("picks the first supported engine", () => {
-    const engines: VoiceEngines = { recorder: recorder(true), speechToText: [engine("a", false), engine("b", true)] };
+    const engines: VoiceEngines = {
+      recorder: recorder(true),
+      speechToText: [engine("a", false), engine("b", true)],
+      textToSpeech: [],
+    };
     expect(pickSpeechToText(engines).engine?.id).toBe("b");
   });
 

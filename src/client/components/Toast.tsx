@@ -50,3 +50,8 @@ export function useToast(): ToastApi {
   if (!ctx) throw new Error("useToast must be used inside <ToastProvider>");
   return ctx;
 }
+
+/** The toast API when a ToastProvider is mounted, otherwise null (for components also used without one). */
+export function useOptionalToast(): ToastApi | null {
+  return useContext(ToastContext);
+}

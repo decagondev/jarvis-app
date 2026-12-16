@@ -10,7 +10,9 @@ import { usePushToTalk } from "../voice/usePushToTalk";
  */
 export function Composer(props: {
   streaming: boolean;
-  onSend: (text: string) => void;
+  onSend: (text: string, source: "typed" | "voice") => void;
+  /** Called when the user starts talking (to stop a reply being read aloud). */
+  onVoiceStart?: () => void;
   onStop: () => void;
   voice?: VoicePrefs;
 }) {
@@ -20,20 +22,23 @@ export function Composer(props: {
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
 
-  const ptt = usePushToTalk((heard) => {
-    if (autoSend && !props.streaming && !text.trim()) {
-      props.onSend(heard);
-      return;
-    }
-    // Something is already typed (or auto-send is off): add to it and let the user finish.
-    setText((t) => (t.trim() ? `${t.trimEnd()} ${heard}` : heard));
-    ref.current?.focus();
-  }, voice);
+  const ptt = usePushToTalk(
+    (heard) => {
+      if (autoSend && !props.streaming && !text.trim()) {
+        props.onSend(heard, "voice");
+        return;
+      }
+      // Something is already typed (or auto-send is off): add to it and let the user finish.
+      setText((t) => (t.trim() ? `${t.trimEnd()} ${heard}` : heard));
+      ref.current?.focus();
+    },
+    { ...voice, onPress: props.onVoiceStart },
+  );
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (!text.trim() || props.streaming) return;
-    props.onSend(text);
+    props.onSend(text, "typed");
     setText("");
     ref.current?.focus();
   };
