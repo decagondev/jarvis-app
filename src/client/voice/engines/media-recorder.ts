@@ -49,7 +49,7 @@ export function levelOf(samples: Uint8Array): number {
 }
 
 export class MediaRecorderAudioRecorder implements AudioRecorder {
-  private stream: MediaStream | null = null;
+  private media: MediaStream | null = null;
   private recorder: MediaRecorder | null = null;
   private chunks: Blob[] = [];
   private audio: AudioContext | null = null;
@@ -61,23 +61,30 @@ export class MediaRecorderAudioRecorder implements AudioRecorder {
     return Boolean(this.deps.getUserMedia);
   }
 
+  /** The microphone stream while capturing (S19: the voice activity detector listens to it). */
+  stream() {
+    return this.media;
+  }
+
   async start(opts: { onLevel?: (level: number) => void } = {}) {
     if (!this.deps.getUserMedia) throw new VoiceError("unsupported");
-    if (this.stream) return;
+    if (this.media) return;
     try {
-      this.stream = await this.deps.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      this.media = await this.deps.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
     } catch (error) {
       throw toVoiceError(error);
     }
     if (this.deps.MediaRecorder) {
       this.chunks = [];
-      this.recorder = new this.deps.MediaRecorder(this.stream);
+      this.recorder = new this.deps.MediaRecorder(this.media);
       this.recorder.ondataavailable = (e) => {
         if (e.data.size > 0) this.chunks.push(e.data);
       };
       this.recorder.start();
     }
-    if (opts.onLevel) this.meter(this.stream, opts.onLevel);
+    if (opts.onLevel) this.meter(this.media, opts.onLevel);
   }
 
   private meter(stream: MediaStream, onLevel: (level: number) => void) {
@@ -104,9 +111,9 @@ export class MediaRecorderAudioRecorder implements AudioRecorder {
     if (this.frame !== null) this.deps.cancelFrame?.(this.frame);
     this.frame = null;
     const recorder = this.recorder;
-    const stream = this.stream;
+    const stream = this.media;
     this.recorder = null;
-    this.stream = null;
+    this.media = null;
     try {
       void this.audio?.close().catch(() => {});
       this.audio = null;

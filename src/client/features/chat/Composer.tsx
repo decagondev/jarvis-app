@@ -24,9 +24,11 @@ export function Composer(props: {
   const ref = useRef<HTMLTextAreaElement>(null);
 
   const speaker = useSpeaker();
+  const handsFreeRef = useRef(false);
   const ptt = usePushToTalk(
     (heard) => {
-      if (autoSend && !props.streaming && !text.trim()) {
+      // Hands-free always sends: nobody is at the keyboard to finish the message.
+      if ((autoSend || handsFreeRef.current) && !props.streaming && !text.trim()) {
         props.onSend(heard, "voice");
         return;
       }
@@ -36,6 +38,7 @@ export function Composer(props: {
     },
     { ...voice, onPress: props.onVoiceStart },
   );
+  handsFreeRef.current = ptt.handsFree;
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -74,6 +77,17 @@ export function Composer(props: {
           Enter sends, Shift+Enter starts a new line. Hold the talk button, or the Space bar outside the box, to speak.
         </span>
         <MicButton ptt={ptt} disabled={props.streaming} statusId={`${id}-voice`} />
+        {ptt.available ? (
+          <button
+            type="button"
+            className="btn-ghost min-h-11"
+            aria-pressed={ptt.handsFree}
+            aria-describedby={`${id}-voice`}
+            onClick={() => ptt.setHandsFree(!ptt.handsFree)}
+          >
+            Hands-free
+          </button>
+        ) : null}
         {props.streaming ? (
           <button type="button" className="btn" onClick={props.onStop}>
             Stop

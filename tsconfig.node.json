@@ -15,5 +15,12 @@
       "@shared/*": ["./src/shared/*"]
     }
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "src/**/*.test.ts", "src/**/*.test.tsx", "src/worker/test-utils"]
+  "include": [
+    "vite.config.ts",
+    "vitest.config.ts",
+    "src/client/vad-version.d.ts",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/worker/test-utils"
+  ]
 }

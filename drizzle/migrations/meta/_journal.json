@@ -64,6 +64,13 @@
       "when": 1797442806745,
       "tag": "0008_server_voices",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797445535241,
+      "tag": "0009_hands_free",
+      "breakpoints": true
     }
   ]
 }

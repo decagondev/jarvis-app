@@ -28,6 +28,8 @@ export function stubApi(
     ttsEngine: "browser",
     ttsConnectionId: null,
     ttsModel: null,
+    voiceSilenceMs: 900,
+    vadEngine: "auto",
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), "http://localhost");

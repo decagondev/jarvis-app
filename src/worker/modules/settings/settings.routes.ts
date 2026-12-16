@@ -23,6 +23,8 @@ const columns = {
   ttsEngine: userSettings.ttsEngine,
   ttsConnectionId: userSettings.ttsConnectionId,
   ttsModel: userSettings.ttsModel,
+  voiceSilenceMs: userSettings.voiceSilenceMs,
+  vadEngine: userSettings.vadEngine,
 };
 
 /** The settings columns, for other modules that read a user's settings. */

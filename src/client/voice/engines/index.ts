@@ -3,9 +3,11 @@
 import type { VoiceEngines } from "../ports";
 import { BrowserSpeechToText } from "./browser-stt";
 import { BrowserTextToSpeech } from "./browser-tts";
+import { EnergyVoiceActivityDetector } from "./energy-vad";
 import { MediaRecorderAudioRecorder } from "./media-recorder";
 import { ServerSpeechToText } from "./server-stt";
 import { ServerTextToSpeech } from "./server-tts";
+import { SileroVoiceActivityDetector } from "./silero-vad";
 
 export function createVoiceEngines(): VoiceEngines {
   const recorder = new MediaRecorderAudioRecorder();
@@ -13,5 +15,6 @@ export function createVoiceEngines(): VoiceEngines {
     recorder,
     speechToText: [new BrowserSpeechToText(), new ServerSpeechToText(recorder)],
     textToSpeech: [new BrowserTextToSpeech(), new ServerTextToSpeech()],
+    voiceActivity: [new SileroVoiceActivityDetector(), new EnergyVoiceActivityDetector()],
   };
 }

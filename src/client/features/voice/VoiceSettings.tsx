@@ -1,7 +1,10 @@
 import { useId, useState } from "react";
 import { PROVIDER_PRESETS, type ProviderKind } from "../../../shared/providers/presets";
 import { STT_ENGINES, STT_LANGUAGES, type SttEngineId } from "../../../shared/speech/stt-engines";
-import type { SettingsUpdate } from "../../../shared/validators/settings";
+import type { SettingsUpdate, VAD_ENGINES } from "../../../shared/validators/settings";
+
+type VadEngine = (typeof VAD_ENGINES)[number];
+
 import { useToast } from "../../components/Toast";
 import { Link } from "../../lib/router";
 import { pickSpeechToText } from "../../voice/ports";
@@ -10,6 +13,16 @@ import { useConnections } from "../providers/useConnections";
 import { useSaveSettings, useSettings } from "../settings/useSettings";
 import { voicePrefs } from "./prefs";
 import { SpokenReplies } from "./SpokenReplies";
+
+const SILENCE_CHOICES = [500, 700, 900, 1200, 1500, 2000, 3000];
+const VAD_CHOICES: [VadEngine, string, string][] = [
+  [
+    "auto",
+    "Speech model (Silero)",
+    "Tells speech from background noise. Downloads about 17 MB once; falls back to loudness if it can't load.",
+  ],
+  ["energy", "Loudness only", "Lighter, with nothing to download, but a loud room can keep it listening."],
+];
 
 /**
  * Voice settings: the speech-to-text engine (with its connection and model), the language, and whether a
@@ -166,6 +179,47 @@ export function VoiceSettings() {
           </span>
         </span>
       </label>
+
+      <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
+        <legend className="mb-1 text-base font-semibold">Hands-free</legend>
+        <p className="m-0 text-sm text-muted">
+          Turn on Hands-free next to the message box to talk without holding anything. Jarvis listens, sends what you
+          say when you pause, and listens again after answering. The microphone is closed while Jarvis speaks.
+        </p>
+        <label className="flex flex-col gap-1 sm:max-w-xs">
+          <span className="font-semibold">Pause that ends what you say</span>
+          <select
+            className="input"
+            value={s?.voiceSilenceMs ?? 900}
+            onChange={(e) => update({ voiceSilenceMs: Number(e.target.value) })}
+          >
+            {SILENCE_CHOICES.map((ms) => (
+              <option key={ms} value={ms}>
+                {(ms / 1000).toFixed(1)} seconds{ms === 900 ? " (default)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        {VAD_CHOICES.map(([value, label, help]) => (
+          <label key={value} className="flex items-start gap-2">
+            <input
+              type="radio"
+              name={`${id}-vad`}
+              className="mt-1"
+              value={value}
+              checked={(s?.vadEngine ?? "auto") === value}
+              aria-describedby={`${id}-vad-${value}`}
+              onChange={() => update({ vadEngine: value })}
+            />
+            <span>
+              {label}
+              <span id={`${id}-vad-${value}`} className="block text-sm text-muted">
+                {help}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
 
       {s ? (
         <SpokenReplies

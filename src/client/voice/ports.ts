@@ -36,6 +36,38 @@ export interface AudioRecorder {
   start(opts?: { onLevel?: (level: number) => void }): Promise<void>;
   /** Stops capturing and releases the microphone. Resolves with the audio, or null if nothing was recorded. */
   stop(): Promise<Blob | null>;
+  /** The live microphone stream while capturing, for a voice activity detector to listen to (S19). */
+  stream?(): MediaStream | null;
+}
+
+export interface VoiceActivityHandlers {
+  /** Speech began. */
+  onSpeechStart(): void;
+  /** Speech ended: `silenceMs` of quiet followed it. */
+  onSpeechEnd(): void;
+  /** The detector failed (it couldn't load, for example); the caller may fall back to another. */
+  onError?(error: VoiceError): void;
+}
+
+/** Hears when someone starts and stops speaking, so hands-free mode knows when a turn ends (S19). */
+export interface VoiceActivityDetector {
+  readonly id: string;
+  readonly label: string;
+  isSupported(): boolean;
+  /**
+   * Starts listening. `level` is fed the microphone level (0–1) as it arrives, for detectors that work on
+   * loudness; `stream` is the microphone for detectors that analyse the audio itself. Rejects if it can't start.
+   */
+  start(
+    input: { stream: MediaStream | null; silenceMs: number },
+    handlers: VoiceActivityHandlers,
+  ): Promise<VoiceActivitySession>;
+}
+
+export interface VoiceActivitySession {
+  /** The microphone level, for loudness-based detectors. */
+  level(level: number, now: number): void;
+  stop(): void;
 }
 
 export interface SpeechToTextHandlers {
@@ -119,6 +151,8 @@ export interface VoiceEngines {
   speechToText: SpeechToTextEngine[];
   /** Text-to-speech engines in order of preference; the first supported one is used. */
   textToSpeech: TextToSpeechEngine[];
+  /** Voice activity detectors for hands-free mode, best first; later ones are fallbacks (S19). */
+  voiceActivity?: VoiceActivityDetector[];
 }
 
 /** The preferred text-to-speech engine if supported here, else the first that is, else none. */
