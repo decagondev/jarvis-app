@@ -1953,3 +1953,54 @@ The service worker controlled the page after one load. Cache Storage held the sh
 
 ### Next Up
 - **Wave 5 close-out:** deploy, live audit, cleanup, the Stage 6 gate and the final retrospective, snapshot and site publish. Then link the site's release pages from the GitHub Release.
+
+---
+
+## Entry #045 — Wave 5 Close-Out: v0.1.0 Released, the Plan Complete and the Final Retrospective
+**Date:** 2026-12-16 | **Slice(s):** Wave 5 close-out (S27–S29, S35) | **Wave:** Wave 5 | **Status:** Completed
+
+### What Was Built
+- **Production runs v0.1.0.** `pnpm deploy` found no pending migrations (`0016` went out with the release), deployed `main` to <https://jarvis.tomtarpeydev.workers.dev>, and the smoke test passed. S35 changed only the site and scripts, so the app is the one tagged `v0.1.0`.
+- **The live app passed `pnpm app:audit --url`** in real Chrome again: 49 checks, with axe on every screen.
+- **Wave 5 was checked on production at release time** (Entry #043):
+  - rate limits: a parallel burst of 36 chat turns gave exactly 30 accepted and 6 refused with 429 and `Retry-After`, and browser-direct turns counted against the same window;
+  - fallback models: an invalid fallback is refused (400);
+  - the admin vault routes are 404 without `VAULT_ROTATE_TOKEN`;
+  - the service worker controls the page and caches no `/api` responses, and Chrome reports no installability errors.
+- **The GitHub Release** for `v0.1.0` now links the site's release and changelog pages.
+- Every throwaway account was deleted from the production D1, and the count of `@example.invalid` users is zero.
+
+### Stage 6 exit gate (Release v0.1.0)
+- [x] **Hardening done.** Per-user rate limits, fallback models, speech retries with backoff, spoken error messages and key rotation (`pnpm vault:rotate`) are live (S27).
+- [x] **PWA installable.** Manifest, icons and an app-shell-only service worker; Lighthouse reports no installability errors (S28).
+- [x] **Accessibility audit clean.** Lighthouse accessibility 100. The app audit runs axe on every screen, and the site audit runs axe with colour contrast in both themes at 1280 and 360 px.
+- [x] **Docs and screenshots.** `pnpm docs:screenshots` refreshes 13 screenshots, the README tour, the demo clips and the latency snapshot in one audit run. There's a release checklist and a generated changelog (S29).
+- [x] **Voice demos and latency pages on the site.** Gallery, tour, demos, latency, releases and changelog pages (S35).
+- [x] **`v0.1.0` tagged with a GitHub Release** (S29).
+
+### Final retrospective (Waves 0–5)
+- **What went well:**
+  - **The slice loop held for 35 slices.** Every slice was one ticket, one branch, test-first and gated, with one squash-merged PR. Every wave was deployed and checked live before the next began.
+  - **Ports and registries paid for themselves.** Seven chat providers, three speech-to-text engines and four voice engines share one contract suite per port. Adding a provider was an adapter plus a registry entry, never a change to a service.
+  - **Real Chrome as a test layer.** `pnpm app:audit` grew from a sign-in check to 155 checks across voice, tools, memory, usage and resilience. It found every timing bug that unit tests couldn't (BUG-029, BUG-031), and the same run now produces the screenshots and demos.
+  - **Mutation checks** on every slice kept the tests honest. Most survivors showed a redundant check to remove rather than a missing test.
+  - **Living documents.** The devlog, the bugs and mitigations register (32 bugs, all resolved) and the risk register were updated in every slice. A gate test checks that every cited BUG and RISK id exists.
+- **What hurt:**
+  - Timing was the hardest class of bug throughout: the voice pipeline (barge-in and wake-word handover) first, then the page's data (turns racing loads and saves).
+  - Windows line endings from scripted edits broke the linter more than once.
+  - Some checks can't be automated: a real voice in a real room, and real latency numbers. The site says where it shows stand-in data.
+- **Carry forward:**
+  - Decide in pure, tested functions and keep routes and components thin.
+  - Give every user-triggered path a "before data settles" test.
+  - Replace the stand-in latency snapshot with a real usage export (`pnpm site:latency`).
+
+### Decisions waiting on the owner
+- Close sign-up (`SIGNUP_OPEN=false`) once the owner has created an account (RISK-20).
+- Whether to make the `Jarvis delivery` board public.
+- Nobody holds a copy of the production `VAULT_KEY`. `pnpm vault:rotate -- --save-key <path>` seals every key under a fresh one and saves it.
+- Optional: `wrangler secret put BRAVE_SEARCH_KEY` to turn on web search.
+- The wake-word models are CC BY-NC-SA, so they're for non-commercial use only.
+- A real microphone and speaker check stays manual.
+
+### Next Up
+- The delivery plan is complete. New work starts as new slices in `scripts/github/roadmap_data.py`.
