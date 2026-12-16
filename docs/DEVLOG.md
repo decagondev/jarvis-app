@@ -137,3 +137,27 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S03 — One-Command Cloudflare Deploy & Smoke Test (#14).**
+
+---
+
+## Entry #006 — S03: One-Command Cloudflare Deploy & Smoke Test (#14)
+**Date:** 2026-12-15 | **Slice(s):** `S03` | **Wave:** Wave 0 | **Status:** Completed
+
+### What Was Built
+- `pnpm run deploy` (`scripts/deploy/deploy.mjs`): resolves or creates the remote `jarvis-db` and writes its id into `wrangler.jsonc`, builds, applies remote migrations, runs `wrangler deploy`, then smoke-tests the deployed URL.
+- `pnpm smoke [-- --url …]` (`scripts/smoke/health.mjs`): checks `/api/health` is `ok` + `connected` and is JSON (not the SPA), retrying network errors only.
+- `docs/DEPLOYMENT.md` with secrets (`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `VAULT_KEY`, `SIGNUP_OPEN`), smoke test and rollback.
+- **First live deploy: https://jarvis.tomtarpeydev.workers.dev** (D1 `jarvis-db`, `0d52055e-812e-43b0-8385-b78fc4652a89`).
+- `eval-gate` is now a required status check on `main` (S02 follow-up).
+
+### Key Decisions & Trade-offs
+- **Migrate before deploy.** A failed migration stops the deploy, so new code never runs on an old schema. Migrations are forward-only, so this order is the safe one.
+- **The deploy fails unless the smoke test passes**, so "deployed" always means "deployed and answering with a working database".
+- **Wrangler runs through Node directly**, not through corepack/pnpm shims, which can fail silently on Windows (a Superboard lesson). npm steps run as one command string to avoid Node's DEP0190 warning.
+
+### Verification
+- Gate green: 37 tests, including deploy helpers (finding the DB, rewriting only `database_id` while keeping comments, URL parsing) and the smoke check (ok, 503, SPA instead of JSON, retries, argument parsing).
+- Live: `pnpm smoke -- --url https://jarvis.tomtarpeydev.workers.dev` passes; `/` serves the SPA; unknown `/api` paths return the JSON 404.
+
+### Next Up
+- **S04 — Accounts & Protected Routes (Better Auth) (#15).**

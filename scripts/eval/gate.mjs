@@ -7,12 +7,13 @@ import { fileURLToPath } from "node:url";
 
 const root = process.cwd();
 const report = path.join(root, ".vitest-eval-report.json");
-const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
 function step(name, args) {
   console.log(`\n=== [eval:gate] ${name} ===`);
   const started = Date.now();
-  const res = spawnSync(npm, args, { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
+  // One command string (no argument array) so Windows resolves npm.cmd without Node's DEP0190 warning.
+  const cmd = ["npm", ...args].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+  const res = spawnSync(cmd, { cwd: root, stdio: "inherit", shell: true });
   if (res.status !== 0) {
     console.error(`\n[eval:gate] FAILED at "${name}" (exit ${res.status ?? res.signal})`);
     process.exit(1);

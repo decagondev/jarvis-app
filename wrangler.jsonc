@@ -16,7 +16,7 @@
       "database_name": "jarvis-db",
       // Placeholder until S03: `pnpm deploy` creates the remote database and writes its id here.
       // Local development (`pnpm dev`) uses a local SQLite file and ignores this value.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "0d52055e-812e-43b0-8385-b78fc4652a89",
       "migrations_dir": "drizzle/migrations"
     }
   ]
