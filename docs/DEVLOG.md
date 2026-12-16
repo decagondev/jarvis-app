@@ -1639,3 +1639,69 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S27:** rate limits, provider fallback and resilient errors.
+
+---
+
+## Entry #040 — Wave 4 Close-Out: A Capable Assistant Live, Verified and Retrospective
+**Date:** 2026-12-16 | **Slice(s):** Wave 4 close-out (S23–S26) | **Wave:** Wave 4 | **Status:** Completed
+
+### What Was Built
+- **Production is up to date with Wave 4.**
+  - `pnpm deploy` applied migrations `0013`–`0015` to the remote D1: assistant tools, memories and usage events.
+  - It then deployed `main` to <https://jarvis.tomtarpeydev.workers.dev> and the smoke test passed.
+- **The live app passed `pnpm app:audit --url`** in real Chrome: 39 checks, with axe on every screen. Tools, memory, web skills and usage need the local fake chat provider, so they ran against local dev in each slice (143 checks for S26).
+  - The first live run failed once. A message sent straight after choosing a default model got "Choose a default model" (BUG-031); the rerun passed.
+- **Wave 4 checked on production through the API** with two throwaway accounts (31 checks):
+  - **tools:** an assistant's tool allow-list saves and resets (`0013`);
+  - **memory (`0014`):**
+    - an assistant with its own memory sees only its own;
+    - Settings lists every memory, and edit and Clear all work;
+    - the other user can't read, edit or delete them, or use the assistant's memory (404);
+  - **web skills:**
+    - `https://example.com/` was read as text in 127 ms;
+    - the metadata address, `localhost`, `10.0.0.1` and port 8443 were all refused with the guard's message (422);
+    - Open-Meteo gave Paris at 8°C and overcast in 355 ms, and coordinates worked;
+    - web search is off and not offered without a key;
+  - **usage (`0015`):**
+    - a Workers AI spoken reply was counted (12 characters, unpriced);
+    - the other user's usage is separate;
+    - the CSV downloads;
+    - an unknown period is refused;
+    - the other user can't set a turn's first-audio time;
+  - **anonymous access:** calls to memories, usage, the export and the web fetch get 401.
+  - A live redirect-to-metadata check through a public redirector was inconclusive: the redirector refused the Worker with a 403. Redirect hops are covered by mutation-checked tests (S25).
+- Every throwaway account was deleted from the production D1. All 13 tables count zero.
+
+### Stage 5 exit gate (Capable Assistant)
+- [x] **Jarvis uses tools.**
+  - In real Chrome:
+    - the calculator ran between rounds through the Worker, and in the page for a browser-direct model;
+    - a timer ran on the device;
+    - a page was read and handed to the model fenced as untrusted;
+    - the weather came from the real Open-Meteo (S23, S25).
+  - On production, the web tools answered live.
+- [x] **Jarvis remembers facts across conversations.** In real Chrome, "remember" saved through the visible tool, and the next turn's prompt carried the fact (S24). On production, scopes and ownership held.
+- [x] **The usage dashboard shows real numbers.** In real Chrome, Settings → Usage counted the audit's own turns by model, with p50/p95 latency, speech and CSV (S26). On production, a real Workers AI spoken reply was counted.
+
+### Retrospective
+- **What went well:**
+  - The Wave 3 action held. Every tool has a schema contract. Memory had its IDOR and scope tests before its UI, and they caught nothing because the guards were written against them. Every migration's foreign keys were checked, and all three were right first time.
+  - 40 mutation checks across the wave (13, 8, 12 and 7). The only survivors were S23's first two, which led to one redundant check being removed and one missing test being added.
+  - Shared code paid off again: one tool loop, one memory port and one web port serve both Worker and browser-direct turns. Each browser-direct path got its server-side proxy with the same guard, rather than a weaker copy.
+- **What hurt:**
+  - Timing bugs moved from the voice pipeline to the page's data. BUG-029 (a turn routed before connections loaded) and BUG-031 (a turn racing an optimistic save) are the same family: the page acting on data it hasn't confirmed.
+  - Real Chrome found both. Unit tests with settled queries could not.
+  - The audit's own typing raced streaming replies, and it now waits for Send.
+- **Change for Wave 5:**
+  - Hardening starts by fixing BUG-031. Every turn-starting path gets a "sent before data settles" test.
+  - Rate limits and fallback get the pure-function-first treatment that worked for voice timing: decide in a tested function, and keep routes thin.
+
+### Decisions waiting on the owner
+- Close sign-up (`SIGNUP_OPEN=false`) once the owner has created an account (RISK-20). Production has no users.
+- Whether to make the `Jarvis delivery` board public.
+- Nobody holds a copy of the production `VAULT_KEY` (see Known Gaps).
+- Optional: `wrangler secret put BRAVE_SEARCH_KEY` to turn on web search.
+- A real voice in a real room stays the owner's manual check (Stage 4).
+
+### Next Up
+- **Wave 5 — Hardening & Release**, starting with **S27: Rate Limits, Provider Fallback & Resilient Errors (#38)**.

@@ -1,37 +1,37 @@
 {
   "snapshot": "2026-12-16",
-  "commit": "7e41e3c",
-  "total": 787,
-  "passed": 787,
-  "files": 77,
+  "commit": "b110db2",
+  "total": 971,
+  "passed": 971,
+  "files": 90,
   "layers": [
     {
       "id": "shared",
       "name": "Shared logic",
       "how": "Plain unit tests of code both runtimes use: parsers, validators, the SSRF guard, context and errors.",
-      "files": 9,
-      "tests": 88
+      "files": 14,
+      "tests": 184
     },
     {
       "id": "contracts",
       "name": "Adapters and contracts",
       "how": "Every provider adapter runs the same contract suite against recorded wire formats, plus adapter-specific tests.",
-      "files": 6,
-      "tests": 141
+      "files": 7,
+      "tests": 173
     },
     {
       "id": "api",
       "name": "API routes",
       "how": "Requests through the real Hono app with D1 simulated by node:sqlite: auth, ownership (IDOR), validation and streaming.",
-      "files": 16,
-      "tests": 176
+      "files": 19,
+      "tests": 205
     },
     {
       "id": "ui",
       "name": "UI components",
       "how": "React components in jsdom with Testing Library and axe: behaviour, keyboard use and accessibility.",
-      "files": 35,
-      "tests": 281
+      "files": 39,
+      "tests": 308
     },
     {
       "id": "architecture",
@@ -94,31 +94,31 @@
       "kinds": [
         {
           "kind": "anthropic",
-          "tests": 9
+          "tests": 12
         },
         {
           "kind": "custom",
-          "tests": 9
+          "tests": 12
         },
         {
           "kind": "groq",
-          "tests": 9
+          "tests": 12
         },
         {
           "kind": "ollama",
-          "tests": 9
+          "tests": 12
         },
         {
           "kind": "openai",
-          "tests": 9
+          "tests": 12
         },
         {
           "kind": "openrouter",
-          "tests": 9
+          "tests": 12
         },
         {
           "kind": "xai",
-          "tests": 9
+          "tests": 12
         }
       ]
     },
