@@ -27,6 +27,7 @@ LABELS = {
     "epic:E9": "f9d0c4",
     "epic:E10": "f9d0c4",
     "epic:E11": "f9d0c4",
+    "epic:E12": "c5def5",
     "size:S": "ededed",
     "size:M": "fbca04",
     "size:L": "e99695",

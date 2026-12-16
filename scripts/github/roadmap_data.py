@@ -20,13 +20,20 @@ DOD = [
     "Merged via PR with no attribution lines",
 ]
 
+SITE_DOD = [
+    "Checks pass (`pnpm eval:gate`, including the site build and its tests) and CI is green",
+    "Output reviewed in a real browser in both themes and at phone width, with axe checks",
+    "`docs/DEVLOG.md` updated with what was built, decisions and any bugs found; bugs logged in `docs/BUGS_AND_MITIGATIONS.md`",
+    "Merged via PR with no attribution lines",
+]
+
 WAVES = [
-    ("Wave 0 — Foundation", "wave:0", "Walking skeleton on Cloudflare (Hono + D1 + Vite React), CI and eval gate, deploy, auth and the app shell (S01–S05)."),
-    ("Wave 1 — The Brain", "wave:1", "Encrypted provider connections, model discovery and streaming text chat across OpenAI, Anthropic, OpenRouter, Groq, xAI Grok, Ollama and custom APIs (S06–S12)."),
+    ("Wave 0 — Foundation", "wave:0", "Walking skeleton on Cloudflare (Hono + D1 + Vite React), CI and eval gate, deploy, auth, the app shell and the devlog site, published from day one (S01–S05, S30–S32)."),
+    ("Wave 1 — The Brain", "wave:1", "Encrypted provider connections, model discovery and streaming text chat across OpenAI, Anthropic, OpenRouter, Groq, xAI Grok, Ollama and custom APIs, plus the site's status and engineering pages (S06–S12, S33–S34)."),
     ("Wave 2 — Voice I/O", "wave:2", "Speech-to-text and text-to-speech engines (browser and server), voice picker and a low-latency streaming speech pipeline (S13–S17)."),
     ("Wave 3 — Hands-Free Assistant", "wave:3", "Voice session state machine and orb, VAD hands-free mode, barge-in, wake word and assistant profiles (S18–S22)."),
     ("Wave 4 — Skills & Memory", "wave:4", "Tool calling, long-term memory, web skills and a usage/latency dashboard (S23–S26)."),
-    ("Wave 5 — Hardening & Release", "wave:5", "Rate limits, provider fallback, PWA and accessibility, screenshot docs and the v0.1.0 release (S27–S29)."),
+    ("Wave 5 — Hardening & Release", "wave:5", "Rate limits, provider fallback, PWA and accessibility, screenshot docs the v0.1.0 release and the site's gallery and demo pages (S27–S29, S35)."),
 ]
 
 EPICS = [
@@ -41,7 +48,13 @@ EPICS = [
     ("E9", 4, "Skills & Memory", "Let the assistant act (tools) and remember (long-term memory) through a provider-agnostic tool contract."),
     ("E10", 4, "Observability & Usage", "Make cost, tokens and latency visible per provider, model and conversation."),
     ("E11", 5, "Resilience, PWA & Release", "Production hardening, installable app, accessibility and the first public release."),
+    ("E12", 0, "Devlog Site & Project Story", "A public project site generated from the repo's own living docs and data (devlog, bugs and mitigations, plan, quality, engineering notes, gallery), styled like the app and unable to drift from the repo."),
 ]
+
+# Slices scheduled in a different wave from their epic's home wave (slice id -> wave index).
+WAVE_OVERRIDE = {"S33": 1, "S34": 1, "S35": 5}
+# Slices with a docs/site-appropriate definition of done.
+DOD_OVERRIDE = {sid: SITE_DOD for sid in ("S30", "S31", "S32", "S33", "S34", "S35")}
 
 # (id, epic, size, priority, title, user story id, user story, feature id, feature, acceptance criteria)
 SLICES = [
@@ -266,6 +279,52 @@ SLICES = [
       "`CHANGELOG.md` generated from conventional commits; `docs/RELEASE_CHECKLIST.md`",
       "Live deployment updated, migrations applied, smoke test passing against production",
       "Tag `v0.1.0` and a GitHub Release with notes (no attribution lines)"]),
+
+    # ---------------- E12: Devlog site (spans waves 0, 1 and 5) ----------------
+    ("S30", "E12", "M", "p1", "Devlog Site Foundation & Design System",
+     "US-12.1", "As the owner, I want a public project site built from the repo itself, so anyone can follow how Jarvis is built and the site can never drift from the docs.",
+     "F12.1", "Site generator & design system",
+     ["Static site generated from repo files by a dependency-light Node script (`pnpm site:build` → `site-dist/`, Node built-ins plus `marked`), recorded as ADR-0006",
+      "Design tokens shared with the app (the S05 tokens file) with a light/dark toggle; WCAG AA contrast verified by a test in both themes",
+      "Shared layout: header nav, footer with the snapshot date, skip link, responsive at 360 px, axe-clean",
+      "Build-time search index with a small client-side matcher; `pnpm site:dev` serves on localhost and rebuilds on change",
+      "CI builds the site on every PR; tests crawl the output for dead links and anchors; `docs/SITE.md` explains how it works"]),
+    ("S31", "E12", "M", "p1", "Devlog & Bugs Pipeline from the Living Docs",
+     "US-12.1", "As the owner, I want a public project site built from the repo itself, so anyone can follow how Jarvis is built and the site can never drift from the docs.",
+     "F12.2", "Living docs pages",
+     ["Every `## Entry #NNN` in `docs/DEVLOG.md` becomes a post page with an entry rail (entry number, date, Latest badge, slice/wave pills linking to issues) and sections for built, decisions, gotchas, metrics and next",
+      "Parser handles the Jarvis meta line (`**Date:** | **Slice(s):** | **Wave:** | **Status:**`) and fails the build on a malformed entry (tested)",
+      "Devlog index with a sticky \"Where it is now\" card (current stage, latest slice, slices done, waves done)",
+      "Bugs & Mitigations page from `docs/BUGS_AND_MITIGATIONS.md`: risk and bug tables with severity, status and area filters that degrade to plain tables without JavaScript",
+      "Atom feed of devlog entries"]),
+    ("S32", "E12", "S", "p1", "Publish the Devlog Site (Owner-Gated)",
+     "US-12.2", "As the owner, I want the site deployed to Cloudflare automatically, but only once I have approved publishing.",
+     "F12.3", "Publishing",
+     ["`wrangler.site.jsonc` static-assets Worker (`jarvis-site`) with a 404 page; generated `_headers` with a strict Content-Security-Policy (theme script allowed by hash), applied by the dev server and the audit too",
+      "`pnpm site:deploy` refuses without `--owner-approved`; `.github/workflows/site.yml` deploys on merge to main only when the repository variable `SITE_DEPLOY_ENABLED` is `true`",
+      "`pnpm site:audit` real-Chrome check: axe in both themes, phone-width overflow, the CSP, theme toggle, search and filters",
+      "Site address kept in `site/data/links.json` and linked from the README and the devlog; a custom domain is the owner's call"]),
+    ("S33", "E12", "M", "p2", "Home, Plan, Quality & Providers Pages",
+     "US-12.3", "As a reader, I want to see at a glance where the project is, what is planned and how quality is proven.",
+     "F12.4", "Project status pages",
+     ["Home: stat cards (slices done, current stage, tests, bugs fixed), stage and wave cards with progress bars, latest devlog entry",
+      "Plan pages: stages > waves > epics > slices with issue links, from a committed `site/data/plan.json` snapshot refreshed by `pnpm site:snapshot` (uses the owner's gh login)",
+      "Quality page from `site/data/quality.json`: test counts by layer, the eval gate, contract suites per adapter, smoke scripts",
+      "Providers & voices page showing the provider/engine capability matrix, kept in step with the roadmap matrix by a test"]),
+    ("S34", "E12", "M", "p2", "Engineering Notes: Architecture, ADRs, Testing & Known Gaps",
+     "US-12.3", "As a reader, I want to see at a glance where the project is, what is planned and how quality is proven.",
+     "F12.5", "Engineering notes",
+     ["How-it-works pages rendered from `docs/ARCHITECTURE.md`, with diagrams of the streaming chat flow and the voice pipeline",
+      "ADR index and one page per ADR",
+      "Testing strategy page from `docs/TESTING.md`: each layer and the bugs it caught, linked to register entries",
+      "Known gaps page from `docs/KNOWN_GAPS.md`; a test checks that every BUG/RISK id cited in the docs exists in the register"]),
+    ("S35", "E12", "M", "p2", "Gallery, Voice Demos, Latency & Release Pages",
+     "US-12.3", "As a reader, I want to see at a glance where the project is, what is planned and how quality is proven.",
+     "F12.6", "Showcase",
+     ["Gallery and tour pages from the S29 screenshot index",
+      "Short recorded voice demo clips (wake word → answer, barge-in) with full transcripts",
+      "Latency page charting time-to-first-token and time-to-first-audio per provider from a committed usage snapshot",
+      "Changelog and release pages generated from `CHANGELOG.md`; site linked from the GitHub Release"]),
 ]
 
 
@@ -284,7 +343,7 @@ def build() -> dict:
     wave_of = {eid: w for eid, w, _, _ in EPICS}
     slices = []
     for sid, eid, size, prio, title, usid, us, fid, feat, ac in SLICES:
-        w = wave_of[eid]
+        w = WAVE_OVERRIDE.get(sid, wave_of[eid])
         slices.append({
             "id": sid,
             "epic": eid,
@@ -297,22 +356,26 @@ def build() -> dict:
             "feature": f"{fid} {feat}",
             "user_story": us,
             "acceptance_criteria": ac,
-            "dod": DOD,
+            "dod": DOD_OVERRIDE.get(sid, DOD),
         })
     return {"milestones": milestones, "epics": epics, "slices": slices}
 
 
 def roadmap_markdown(data: dict) -> str:
     out: list[str] = []
-    slices = {s["id"]: s for s in data["slices"]}
     for wave in data["milestones"]:
         out.append(f"## {wave['title']}\n\n_{wave['description']}_\n")
-        for epic in [e for e in data["epics"] if e["wave"] == wave["title"]]:
-            out.append(f"### {epic['title'].replace('[EPIC ', 'Epic ').replace(']', ':')}\n*Goal: {epic['goal']}*\n")
+        for epic in data["epics"]:
+            in_wave = [s for s in data["slices"] if s["epic"] == epic["id"] and s["milestone"] == wave["title"]]
+            if not in_wave:
+                continue
+            heading = epic["title"].replace("[EPIC ", "Epic ").replace("]", ":")
+            if epic["wave"] != wave["title"]:
+                heading += " (continued)"
+            out.append(f"### {heading}\n*Goal: {epic['goal']}*\n")
             last_us = None
             last_feat = None
-            for sid in epic["slices"]:
-                s = slices[sid]
+            for s in in_wave:
                 if s["user_story_id"] != last_us:
                     out.append(f"* **User Story {s['user_story_id']}:** {s['user_story']}")
                     last_us = s["user_story_id"]

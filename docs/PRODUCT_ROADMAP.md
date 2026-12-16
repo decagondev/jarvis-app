@@ -1,6 +1,6 @@
 # Product Roadmap — Waves, Epics, User Stories, Features & Slices
 
-This document is the single source of truth for product scope and delivery sequencing. Every **Slice (`S01`–`S29`)** maps 1:1 to a GitHub Issue created by `scripts/github/bootstrap-github.py`, and every **Epic (`E1`–`E11`)** is a parent issue with its slices linked as native sub-issues.
+This document is the single source of truth for product scope and delivery sequencing. Every **Slice (`S01`–`S35`)** maps 1:1 to a GitHub Issue created by `scripts/github/bootstrap-github.py`, and every **Epic (`E1`–`E12`)** is a parent issue with its slices linked as native sub-issues.
 
 > The slice catalogue below is generated. Edit `scripts/github/roadmap_data.py`, then run `python scripts/github/roadmap_data.py` to refresh this file and `scripts/github/slices.json`.
 
@@ -37,12 +37,12 @@ Stage (delivery phase with an exit gate)
 
 | Wave | Name | Goal | Epics | Slices |
 | :--- | :--- | :--- | :--- | :--- |
-| **Wave 0** | Foundation | Deployable Hono + D1 + Vite React pipeline, CI, deploy, auth, app shell | E1, E2 | S01–S05 |
-| **Wave 1** | The Brain | Encrypted provider connections, model discovery, streaming text chat on every provider | E3, E4 | S06–S12 |
+| **Wave 0** | Foundation | Deployable Hono + D1 + Vite React pipeline, CI, deploy, auth, app shell, devlog site live from day one | E1, E2, E12 | S01–S05, S30–S32 |
+| **Wave 1** | The Brain | Encrypted provider connections, model discovery, streaming text chat on every provider; site status and engineering pages | E3, E4, E12 | S06–S12, S33–S34 |
 | **Wave 2** | Voice I/O | STT and TTS engines (browser + server), voice picker, streaming speech pipeline | E5, E6 | S13–S17 |
 | **Wave 3** | Hands-Free Assistant | Voice state machine and orb, VAD, barge-in, wake word, assistant profiles | E7, E8 | S18–S22 |
 | **Wave 4** | Skills & Memory | Tool calling, long-term memory, web skills, usage/latency dashboard | E9, E10 | S23–S26 |
-| **Wave 5** | Hardening & Release | Rate limits, provider fallback, PWA, a11y, docs and v0.1.0 | E11 | S27–S29 |
+| **Wave 5** | Hardening & Release | Rate limits, provider fallback, PWA, a11y, docs and v0.1.0; site gallery, voice demos and latency pages | E11, E12 | S27–S29, S35 |
 
 ## Delivery Stages & Exit Gates
 
@@ -50,13 +50,13 @@ The waves are grouped into stages. A stage ends only when its **exit gate** is m
 
 | Stage | Waves | What "done" looks like (exit gate) |
 | :--- | :--- | :--- |
-| **Stage 0 — Plan & Bootstrap** | — | This roadmap, architecture, methodology, living docs and ADRs committed; GitHub labels, milestones, epics, slices and the `Jarvis delivery` board created. |
-| **Stage 1 — Walking Skeleton** | Wave 0 | A signed-in user sees the shell on the live `*.workers.dev` URL; `pnpm eval:gate` and CI green; `pnpm smoke` passes against production. |
-| **Stage 2 — Text Assistant (MVP-1)** | Wave 1 | Same conversation streamed from at least OpenAI, Anthropic, Groq and Ollama (browser-direct); keys verified encrypted in D1; conversations persist. |
+| **Stage 0 — Plan & Bootstrap** | — | This roadmap, architecture, methodology, living docs and ADRs committed; GitHub labels, milestones, epics, slices and the `Jarvis delivery` board created; repo public with `main` protected. |
+| **Stage 1 — Walking Skeleton** | Wave 0 | A signed-in user sees the shell on the live `*.workers.dev` URL; `pnpm eval:gate` and CI green; `pnpm smoke` passes against production; the devlog site builds in CI, renders every devlog entry and the bugs register, and is published once the owner approves. |
+| **Stage 2 — Text Assistant (MVP-1)** | Wave 1 | Same conversation streamed from at least OpenAI, Anthropic, Groq and Ollama (browser-direct); keys verified encrypted in D1; conversations persist; the site shows the plan, quality, providers and engineering notes. |
 | **Stage 3 — Voice Assistant (MVP-2)** | Wave 2 | Push-to-talk → spoken reply works with browser engines and with server engines; time-to-first-audio logged and under target with a fast model. |
 | **Stage 4 — Hands-Free Jarvis (v0.1-beta)** | Wave 3 | "Hey Jarvis" → question → spoken answer → interrupt → follow-up, all without touching the keyboard; personas switchable. |
 | **Stage 5 — Capable Assistant** | Wave 4 | Jarvis uses tools and remembers facts across conversations; usage dashboard shows real numbers. |
-| **Stage 6 — Release v0.1.0** | Wave 5 | Hardening done, PWA installable, a11y audit clean, docs and screenshots published, `v0.1.0` tagged with a GitHub Release. |
+| **Stage 6 — Release v0.1.0** | Wave 5 | Hardening done, PWA installable, a11y audit clean, docs, screenshots, voice demos and latency pages on the site, `v0.1.0` tagged with a GitHub Release. |
 
 ## Critical Path & Dependencies
 
@@ -76,9 +76,13 @@ S01 ─► S02 ─► S03
                                            └──► S25
                              S11 + S17 ─► S26
                              all ─► S27 ─► S28 ─► S29
+
+Devlog site (E12):
+S02 + S05 ─► S30 ─► S31 ─► S32 ─► S33 ─► S34
+                                   S26 + S29 ─► S35
 ```
 
-Parallel-safe pairs (WIP limit 2): `S08 ∥ S09`, `S10 ∥ S11`, `S13 ∥ S15`, `S14 ∥ S16`, `S21 ∥ S22`, `S24 ∥ S25`.
+Parallel-safe pairs (WIP limit 2): `S31 ∥ S04` (if S05 tokens land first), `S33 ∥ S10`, `S34 ∥ S11`, `S08 ∥ S09`, `S10 ∥ S11`, `S13 ∥ S15`, `S14 ∥ S16`, `S21 ∥ S22`, `S24 ∥ S25`.
 
 ## Provider & Engine Matrix (target for v0.1.0)
 
@@ -103,7 +107,7 @@ Parallel-safe pairs (WIP limit 2): `S08 ∥ S09`, `S10 ∥ S11`, `S13 ∥ S15`, 
 
 ## Wave 0 — Foundation
 
-_Walking skeleton on Cloudflare (Hono + D1 + Vite React), CI and eval gate, deploy, auth and the app shell (S01–S05)._
+_Walking skeleton on Cloudflare (Hono + D1 + Vite React), CI and eval gate, deploy, auth, the app shell and the devlog site, published from day one (S01–S05, S30–S32)._
 
 ### Epic E1: Platform Foundation & CI/CD
 *Goal: A repeatable, type-safe Cloudflare Workers + Hono + D1 + Vite React pipeline with an eval gate, CI and a one-command deploy.*
@@ -150,11 +154,37 @@ _Walking skeleton on Cloudflare (Hono + D1 + Vite React), CI and eval gate, depl
       - [ ] Toast, dialog, empty-state and error-boundary primitives
       - [ ] Works at 360 px wide; keyboard navigable; axe test on the shell passes
 
+### Epic E12: Devlog Site & Project Story
+*Goal: A public project site generated from the repo's own living docs and data (devlog, bugs and mitigations, plan, quality, engineering notes, gallery), styled like the app and unable to drift from the repo.*
+
+* **User Story US-12.1:** As the owner, I want a public project site built from the repo itself, so anyone can follow how Jarvis is built and the site can never drift from the docs.
+  * **Feature F12.1:** Site generator & design system
+    * **S30 — Devlog Site Foundation & Design System** *(Size: M, Priority: P1)*
+      - [ ] Static site generated from repo files by a dependency-light Node script (`pnpm site:build` → `site-dist/`, Node built-ins plus `marked`), recorded as ADR-0006
+      - [ ] Design tokens shared with the app (the S05 tokens file) with a light/dark toggle; WCAG AA contrast verified by a test in both themes
+      - [ ] Shared layout: header nav, footer with the snapshot date, skip link, responsive at 360 px, axe-clean
+      - [ ] Build-time search index with a small client-side matcher; `pnpm site:dev` serves on localhost and rebuilds on change
+      - [ ] CI builds the site on every PR; tests crawl the output for dead links and anchors; `docs/SITE.md` explains how it works
+  * **Feature F12.2:** Living docs pages
+    * **S31 — Devlog & Bugs Pipeline from the Living Docs** *(Size: M, Priority: P1)*
+      - [ ] Every `## Entry #NNN` in `docs/DEVLOG.md` becomes a post page with an entry rail (entry number, date, Latest badge, slice/wave pills linking to issues) and sections for built, decisions, gotchas, metrics and next
+      - [ ] Parser handles the Jarvis meta line (`**Date:** | **Slice(s):** | **Wave:** | **Status:**`) and fails the build on a malformed entry (tested)
+      - [ ] Devlog index with a sticky "Where it is now" card (current stage, latest slice, slices done, waves done)
+      - [ ] Bugs & Mitigations page from `docs/BUGS_AND_MITIGATIONS.md`: risk and bug tables with severity, status and area filters that degrade to plain tables without JavaScript
+      - [ ] Atom feed of devlog entries
+* **User Story US-12.2:** As the owner, I want the site deployed to Cloudflare automatically, but only once I have approved publishing.
+  * **Feature F12.3:** Publishing
+    * **S32 — Publish the Devlog Site (Owner-Gated)** *(Size: S, Priority: P1)*
+      - [ ] `wrangler.site.jsonc` static-assets Worker (`jarvis-site`) with a 404 page; generated `_headers` with a strict Content-Security-Policy (theme script allowed by hash), applied by the dev server and the audit too
+      - [ ] `pnpm site:deploy` refuses without `--owner-approved`; `.github/workflows/site.yml` deploys on merge to main only when the repository variable `SITE_DEPLOY_ENABLED` is `true`
+      - [ ] `pnpm site:audit` real-Chrome check: axe in both themes, phone-width overflow, the CSP, theme toggle, search and filters
+      - [ ] Site address kept in `site/data/links.json` and linked from the README and the devlog; a custom domain is the owner's call
+
 ---
 
 ## Wave 1 — The Brain
 
-_Encrypted provider connections, model discovery and streaming text chat across OpenAI, Anthropic, OpenRouter, Groq, xAI Grok, Ollama and custom APIs (S06–S12)._
+_Encrypted provider connections, model discovery and streaming text chat across OpenAI, Anthropic, OpenRouter, Groq, xAI Grok, Ollama and custom APIs, plus the site's status and engineering pages (S06–S12, S33–S34)._
 
 ### Epic E3: Provider Connections & Secrets
 *Goal: Users connect any supported LLM provider with keys that are encrypted at rest and never returned to the browser.*
@@ -216,6 +246,23 @@ _Encrypted provider connections, model discovery and streaming text chat across 
       - [ ] Browser-direct connections store no key on the server; conversation still persisted via API
       - [ ] Settings help text and `docs/OLLAMA.md`: `OLLAMA_ORIGINS`, Cloudflare Tunnel setup, mixed-content caveats
       - [ ] Health indicator shows whether the local endpoint is reachable from the browser
+
+### Epic E12: Devlog Site & Project Story (continued)
+*Goal: A public project site generated from the repo's own living docs and data (devlog, bugs and mitigations, plan, quality, engineering notes, gallery), styled like the app and unable to drift from the repo.*
+
+* **User Story US-12.3:** As a reader, I want to see at a glance where the project is, what is planned and how quality is proven.
+  * **Feature F12.4:** Project status pages
+    * **S33 — Home, Plan, Quality & Providers Pages** *(Size: M, Priority: P2)*
+      - [ ] Home: stat cards (slices done, current stage, tests, bugs fixed), stage and wave cards with progress bars, latest devlog entry
+      - [ ] Plan pages: stages > waves > epics > slices with issue links, from a committed `site/data/plan.json` snapshot refreshed by `pnpm site:snapshot` (uses the owner's gh login)
+      - [ ] Quality page from `site/data/quality.json`: test counts by layer, the eval gate, contract suites per adapter, smoke scripts
+      - [ ] Providers & voices page showing the provider/engine capability matrix, kept in step with the roadmap matrix by a test
+  * **Feature F12.5:** Engineering notes
+    * **S34 — Engineering Notes: Architecture, ADRs, Testing & Known Gaps** *(Size: M, Priority: P2)*
+      - [ ] How-it-works pages rendered from `docs/ARCHITECTURE.md`, with diagrams of the streaming chat flow and the voice pipeline
+      - [ ] ADR index and one page per ADR
+      - [ ] Testing strategy page from `docs/TESTING.md`: each layer and the bugs it caught, linked to register entries
+      - [ ] Known gaps page from `docs/KNOWN_GAPS.md`; a test checks that every BUG/RISK id cited in the docs exists in the register
 
 ---
 
@@ -361,7 +408,7 @@ _Tool calling, long-term memory, web skills and a usage/latency dashboard (S23�
 
 ## Wave 5 — Hardening & Release
 
-_Rate limits, provider fallback, PWA and accessibility, screenshot docs and the v0.1.0 release (S27–S29)._
+_Rate limits, provider fallback, PWA and accessibility, screenshot docs the v0.1.0 release and the site's gallery and demo pages (S27–S29, S35)._
 
 ### Epic E11: Resilience, PWA & Release
 *Goal: Production hardening, installable app, accessibility and the first public release.*
@@ -387,6 +434,17 @@ _Rate limits, provider fallback, PWA and accessibility, screenshot docs and the 
       - [ ] `CHANGELOG.md` generated from conventional commits; `docs/RELEASE_CHECKLIST.md`
       - [ ] Live deployment updated, migrations applied, smoke test passing against production
       - [ ] Tag `v0.1.0` and a GitHub Release with notes (no attribution lines)
+
+### Epic E12: Devlog Site & Project Story (continued)
+*Goal: A public project site generated from the repo's own living docs and data (devlog, bugs and mitigations, plan, quality, engineering notes, gallery), styled like the app and unable to drift from the repo.*
+
+* **User Story US-12.3:** As a reader, I want to see at a glance where the project is, what is planned and how quality is proven.
+  * **Feature F12.6:** Showcase
+    * **S35 — Gallery, Voice Demos, Latency & Release Pages** *(Size: M, Priority: P2)*
+      - [ ] Gallery and tour pages from the S29 screenshot index
+      - [ ] Short recorded voice demo clips (wake word → answer, barge-in) with full transcripts
+      - [ ] Latency page charting time-to-first-token and time-to-first-audio per provider from a committed usage snapshot
+      - [ ] Changelog and release pages generated from `CHANGELOG.md`; site linked from the GitHub Release
 
 ---
 

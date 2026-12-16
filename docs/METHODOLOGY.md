@@ -1,7 +1,7 @@
 # Engineering Methodology & Workflow
 
 ## 1. Vertical Slice Delivery
-Every ticket (`S01`–`S29`) is a **vertical slice**: a thin, complete cut through D1, the Hono API, the React UI and tests that delivers something a user (or the owner) can verify. Horizontal-only tickets ("build all adapters", "build all tables") are not allowed outside Wave 0.
+Every ticket (`S01`–`S35`) is a **vertical slice**: a thin, complete cut through D1, the Hono API, the React UI and tests that delivers something a user (or the owner) can verify. Horizontal-only tickets ("build all adapters", "build all tables") are not allowed outside Wave 0.
 
 ## 2. Waves & Stages
 - Work flows one **wave** at a time. A wave is complete only when every slice in it is merged to `main`, deployed to Cloudflare and verified end to end on the live URL.

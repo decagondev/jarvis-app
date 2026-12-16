@@ -1,6 +1,6 @@
 # GitHub Issues & Projects v2 Setup Guide
 
-This project uses **GitHub Issues** as the ticket store (11 **Epic** issues + 29 **Vertical Slice** sub-issues) and **GitHub Projects v2** (`Jarvis delivery`) as the delivery board. All commands run from PowerShell with the owner's authenticated `gh`.
+This project uses **GitHub Issues** as the ticket store (12 **Epic** issues + 35 **Vertical Slice** sub-issues) and **GitHub Projects v2** (`Jarvis delivery`) as the delivery board. All commands run from PowerShell with the owner's authenticated `gh`.
 
 ## Step 1: Bootstrap labels, milestones, issues and sub-issues
 
@@ -11,9 +11,9 @@ python scripts/github/bootstrap-github.py
 ```
 
 Idempotently creates:
-- **Labels:** `wave:0`–`wave:5`, `epic:E1`–`epic:E11`, `type:epic`, `type:slice`, `type:bug`, `priority:p0`–`p3`, `size:S/M/L`
+- **Labels:** `wave:0`–`wave:5`, `epic:E1`–`epic:E12`, `type:epic`, `type:slice`, `type:bug`, `priority:p0`–`p3`, `size:S/M/L`
 - **Milestones:** `Wave 0 — Foundation`, `Wave 1 — The Brain`, `Wave 2 — Voice I/O`, `Wave 3 — Hands-Free Assistant`, `Wave 4 — Skills & Memory`, `Wave 5 — Hardening & Release`
-- **Issues:** 11 epics and 29 slices with user stories, acceptance criteria and the DoD checklist
+- **Issues:** 12 epics and 35 slices with user stories, acceptance criteria and the DoD checklist
 - **Native sub-issue links:** every slice is linked under its epic, so epics show progress automatically
 
 ## Step 2: Create and configure the project board
