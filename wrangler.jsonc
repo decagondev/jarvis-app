@@ -9,7 +9,7 @@
   // (`wrangler secret put BETTER_AUTH_SECRET`), never committed. See docs/DEPLOYMENT.md.
   "vars": {
     "BETTER_AUTH_URL": "https://jarvis.tomtarpeydev.workers.dev",
-    "SIGNUP_OPEN": "true"
+    "SIGNUP_OPEN": "false"
   },
   "assets": {
     "directory": "./dist/client",
