@@ -81,3 +81,33 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - Pull **S01 — Walking Skeleton & D1 Health Check (#12)**.
+
+---
+
+## Entry #004 — S01: Walking Skeleton & D1 Health Check (#12)
+**Date:** 2026-12-15 | **Slice(s):** `S01` | **Wave:** Wave 0 | **Status:** Completed
+
+### What Was Built
+- One Cloudflare Worker serving the Vite React SPA as static assets and Hono under `/api/*` (`wrangler.jsonc`: D1 binding `DB` → `jarvis-db`, SPA fallback, `run_worker_first` for `/api/*`).
+- Per-request Drizzle middleware (`src/worker/middleware/db.ts`); `GET /api/health` runs `SELECT 1` and returns `{ status: "ok", db: "connected", timestamp }` or **503** `{ status: "error", db: "disconnected" }`. The raw D1 error is logged, never returned. Unknown `/api` paths get a JSON 404 instead of the SPA.
+- Typed Hono RPC client (`createApiClient` / `api`) imported by type only, and a React page that shows connected, database-down and API-down states through TanStack Query.
+- `node:sqlite` D1 test harness (`src/worker/test-utils/d1-sqlite.ts`, adapted from Superboard) with foreign keys, batch rollback, positional `raw()` and a failing-D1 for fault injection.
+- 14 tests across harness, route, client and component layers.
+
+### Key Decisions & Trade-offs
+- **503, not 500, when D1 is down**, so monitors read it as "service unavailable" rather than a code bug; the error detail stays in the logs.
+- **Pinned the Cloudflare Vite plugin to 1.x** (BUG-001): 2.0 replaces `wrangler.jsonc` with `cloudflare.config.ts` (`cf/config`). Staying on `wrangler.jsonc` keeps one config for dev, D1 migrations and deploy, matching Superboard.
+- **Separate `vitest.config.ts`** so tests never start workerd; worker tests run in Node against real SQLite, client tests opt into jsdom per file.
+- **Typecheck per project** (BUG-003) instead of composite references.
+
+### Gotchas / Friction
+- Fresh installs resolved TypeScript 7, Vite 8, Vitest 5 and Hono 5, all newer than Superboard; logged as RISK-18.
+- pnpm runs via `corepack pnpm` here (BUG-002); jsdom wants Node ≥ 24.15 (RISK-19).
+
+### Verification
+- `pnpm typecheck`, `pnpm test` (14 passed) and `pnpm build` green. The gate script and CI arrive in S02.
+- Real runtime: `vite dev` on workerd with a local D1 returned 200 `connected` from `/api/health`, a JSON 404 for an unknown API path, and the SPA for client routes.
+- Checked that a misspelled route in the client fails typecheck (RISK-15), that the client bundle contains no Worker code, and mutation-checked that leaking the D1 error fails a test.
+
+### Next Up
+- **S02 — Schema Pipeline, CI & Eval Gate (#13).**

@@ -6,7 +6,7 @@ A voice-first AI assistant on Cloudflare's edge. Talk to it, and it answers out 
 
 **Stack:** Cloudflare Workers · Hono · D1 (Drizzle) · Vite + React 19 · Better Auth · Workers AI
 
-> Status: **Stage 0 — planning complete.** Implementation starts at S01.
+> Status: **Wave 0 in progress.** S01 walking skeleton done.
 >
 > A public devlog site, generated from this repo's living docs (devlog, bugs and mitigations, plan, quality, engineering notes), ships in Wave 0 (epic E12, S30–S32).
 
@@ -22,3 +22,15 @@ A voice-first AI assistant on Cloudflare's edge. Talk to it, and it answers out 
 | [Known gaps](docs/KNOWN_GAPS.md) | Deliberately deferred items |
 | [ADRs](docs/adr/) | Architecture decisions |
 | [GitHub setup](docs/GITHUB_PROJECT_SETUP.md) | Labels, milestones, issues and the `Jarvis delivery` board |
+
+## Local development
+
+Requires Node 24.15+ and pnpm (on Windows without a global pnpm, prefix commands with `corepack`, e.g. `corepack pnpm dev`).
+
+```powershell
+corepack pnpm install
+corepack pnpm dev         # Vite + the Worker in workerd with a local D1, http://localhost:5173
+corepack pnpm test        # Vitest (worker tests use an in-memory node:sqlite D1)
+corepack pnpm typecheck   # app, worker and test projects
+corepack pnpm build       # typecheck + production build into dist/
+```
