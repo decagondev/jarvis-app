@@ -37,5 +37,16 @@ python scripts/github/ticket.py done 14       # tick boxes, close, Done; closes 
 
 See `docs/METHODOLOGY.md` for the full slice loop.
 
+## Repository settings
+
+- **Visibility:** public (so GitHub Actions and branch protection are available on the free plan).
+- **Merges:** squash only; head branches are deleted automatically after merge.
+- **`main` protection:** pull request required (0 approvals, solo project), linear history, conversation resolution required, no force pushes, no deletion. Admins are not enforced, so the owner can recover in an emergency, but the loop always goes through a PR.
+- **Required status check:** added in S02 once the CI workflow exists:
+
+```powershell
+gh api -X PATCH repos/decagondev/jarvis-app/branches/main/protection/required_status_checks -f strict=true -f "contexts[]=eval-gate"
+```
+
 ## Built-in project workflows
 Keep the defaults (`Item closed`, `Pull request merged`, `Auto-add sub-issues to project`, …). Optionally enable **Auto-add to project** for `is:issue` so new bug tickets land on the board.

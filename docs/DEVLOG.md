@@ -47,3 +47,19 @@ A chronological engineering journal recording decisions, progress, surprises and
 ### Next Up
 - Bootstrap GitHub labels, milestones, epics, slices and the `Jarvis delivery` board.
 - Pull **S01 — Walking Skeleton & D1 Health Check**.
+
+---
+
+## Entry #002 — Public Repository & Branch Protection
+**Date:** 2026-12-15 | **Slice(s):** Pre-S01 (chore) | **Wave:** Stage 0 | **Status:** Completed
+
+### What Was Built
+- Made `decagondev/jarvis-app` public after scanning the tracked files and full history for secrets (none found; `.dev.vars.example` holds empty values only).
+- Protected `main`: PR required, linear history, conversation resolution, no force pushes or deletion. Squash-only merges with auto-deleted branches.
+
+### Key Decisions & Trade-offs
+- **Public over private:** branch protection on a free private repo is not available, and public Actions minutes are free. Nothing in the plan is sensitive; secrets live only in Worker secrets and `.dev.vars` (git-ignored).
+- **Required status check deferred to S02:** a required check that no workflow reports would block every merge, so S02 adds the CI job and then makes `eval-gate` required.
+
+### Next Up
+- Pull **S01 — Walking Skeleton & D1 Health Check (#12)**.

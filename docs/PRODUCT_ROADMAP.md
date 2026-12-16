@@ -120,7 +120,7 @@ _Walking skeleton on Cloudflare (Hono + D1 + Vite React), CI and eval gate, depl
     * **S02 — Schema Pipeline, CI & Eval Gate** *(Size: M, Priority: P0)*
       - [ ] Drizzle config and an initial migration; `pnpm db:generate`, `db:migrate:local`, `db:migrate:remote` scripts
       - [ ] `pnpm eval:gate` runs typecheck, the full test suite and a production build and exits non-zero on any failure
-      - [ ] GitHub Actions CI runs the eval gate on every pull request and on main
+      - [ ] GitHub Actions CI runs the eval gate on every pull request and on main, and the CI job is added as a required status check on the protected `main` branch
       - [ ] `src/` layout per ARCHITECTURE.md: `shared/` (ports, validators, utils), `worker/` (modules, adapters), `client/` (features)
       - [ ] ESLint or Biome with an import rule that stops `client/` from importing `worker/` runtime code (types only)
 * **User Story US-1.2:** As the owner, I want to deploy with one command and know the live app works.
