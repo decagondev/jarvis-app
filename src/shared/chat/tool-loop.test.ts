@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatEvent, ChatModel, ChatRequest } from "../ports/chat";
+import { TOOL_IDS } from "../tools/ids";
 import { createToolRegistry } from "../tools/registry";
 import { runToolLoop, TOOL_GUIDANCE, type ToolLoopEvent } from "./tool-loop";
 
@@ -96,12 +97,7 @@ describe("the tool loop (S23)", () => {
         content: "tea timer set for 1 min. It will chime on the user's device when it ends.",
       },
     ]);
-    expect(requests[0].tools?.map((t) => t.name)).toEqual([
-      "get_current_time",
-      "calculate",
-      "convert_units",
-      "set_timer",
-    ]);
+    expect(requests[0].tools?.map((t) => t.name)).toEqual([...TOOL_IDS]);
     expect(requests[0].system).toBe(`Be Jarvis.\n\n${TOOL_GUIDANCE}`);
   });
 

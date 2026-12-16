@@ -1,6 +1,5 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import { personaOf } from "../../../shared/assistant/overlay";
 import { chatRequestSchema } from "../../../shared/validators/chat";
 import {
   listConversationsQuery,
@@ -10,6 +9,7 @@ import {
 } from "../../../shared/validators/conversations";
 import type { AuthedEnv } from "../../types";
 import { turnAssistant } from "../assistants/turn-assistant";
+import { personaWithMemory } from "../memories/turn-memory";
 import { conversationsRepo, toStoredMessage } from "./conversations.repo";
 import { prepareTurn, trimLastReply } from "./conversations.service";
 
@@ -31,12 +31,15 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     if (!chosen) return c.json({ error: "not_found" as const, message: "That assistant no longer exists." }, 404);
     const turn = await prepareTurn(conversationsRepo(db), userId, body, chosen.assistant.id);
     if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
+    const { persona } = await personaWithMemory(db, userId, chosen.assistant, turn.history);
     return c.json(
       {
         conversation: turn.conversation,
         history: turn.history,
-        persona: personaOf(chosen.assistant),
+        persona,
         tools: chosen.assistant.tools,
+        // The page's memory tools use this assistant's memory scope (S24).
+        assistantId: chosen.assistant.id,
       },
       200,
     );

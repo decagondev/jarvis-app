@@ -3,6 +3,7 @@ import { DEFAULT_CONTEXT_WINDOW, recentMessagesStrategy, replyReserve } from "..
 import { runToolLoop, type ToolLoopEvent } from "../../../shared/chat/tool-loop";
 import type { ChatMessage, ChatModel, FinishReason } from "../../../shared/ports/chat";
 import type { ContextStrategy } from "../../../shared/ports/context";
+import type { MemoryStore } from "../../../shared/ports/memory";
 import type { ToolRun } from "../../../shared/ports/tools";
 import type { ProviderKind } from "../../../shared/providers/presets";
 import type { ToolRegistry } from "../../../shared/tools/registry";
@@ -68,6 +69,8 @@ export async function* runChat(
     tools?: ToolRegistry | null;
     /** The user's time zone, for the date and time tool. */
     timeZone?: string;
+    /** The memory scope the memory tools use (S24). */
+    memory?: MemoryStore;
   },
 ): AsyncGenerator<ToolLoopEvent | { type: "metrics"; ttftMs: number | null; totalMs: number }, TurnOutcome> {
   const now = opts.now ?? Date.now;
@@ -90,7 +93,7 @@ export async function* runChat(
     },
     {
       tools: opts.tools ?? null,
-      ctx: { timeZone: opts.timeZone ?? "UTC", now: () => new Date(now()), signal: opts.signal },
+      ctx: { timeZone: opts.timeZone ?? "UTC", now: () => new Date(now()), signal: opts.signal, memory: opts.memory },
       signal: opts.signal,
     },
   )) {

@@ -27,7 +27,8 @@ export function startFakeProvider(port) {
       const lastMessage = body.messages.at(-1);
       const last = lastMessage?.content ?? "";
       const slow = /slow/i.test(last);
-      // S23: with tools offered, "times" asks for the calculator and "timer" for a 3-second timer; the next
+      // S23: with tools offered, "times" asks for the calculator and "timer" for a 3-second timer (S24: "remember"
+      // saves a fact); the next
       // request (ending with the tool's result) answers with it.
       const tool =
         body.tools && lastMessage?.role === "user"
@@ -35,7 +36,9 @@ export function startFakeProvider(port) {
             ? { name: "calculate", arguments: JSON.stringify({ expression: "6*7" }) }
             : /\btimer\b/i.test(last)
               ? { name: "set_timer", arguments: JSON.stringify({ seconds: 3, label: "audit" }) }
-              : null
+              : /\bremember\b/i.test(last)
+                ? { name: "remember", arguments: JSON.stringify({ fact: "The auditor likes jazz" }) }
+                : null
           : null;
       if (tool) {
         state.chats++;

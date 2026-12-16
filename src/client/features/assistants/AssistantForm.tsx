@@ -24,6 +24,7 @@ export const blankAssistant = (): AssistantFormValues => ({
   ttsVoice: null,
   wakeWord: null,
   tools: null,
+  memoryScope: "shared",
 });
 
 export const valuesOf = (a: AssistantView): AssistantFormValues => ({
@@ -39,6 +40,7 @@ export const valuesOf = (a: AssistantView): AssistantFormValues => ({
   ttsVoice: a.ttsVoice,
   wakeWord: a.wakeWord,
   tools: a.tools,
+  memoryScope: a.memoryScope,
 });
 
 /** The first connection for an engine's provider, so choosing an engine just works. */
@@ -298,6 +300,25 @@ export function AssistantForm(props: {
           );
         })}
       </fieldset>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor={field("memoryScope")} className="text-sm font-medium">
+          Memory
+        </label>
+        <select
+          id={field("memoryScope")}
+          className="input"
+          value={v.memoryScope}
+          onChange={(e) => set({ memoryScope: e.target.value === "own" ? "own" : "shared" })}
+          aria-describedby={`${field("memoryScope")}-hint`}
+        >
+          <option value="shared">Shared with your other assistants</option>
+          <option value="own">Its own, kept apart</option>
+        </select>
+        <p id={`${field("memoryScope")}-hint`} className="m-0 text-sm text-muted">
+          What it remembers about you, and what it can recall. Its own memories are deleted with it.
+        </p>
+      </div>
 
       <div className="flex flex-col gap-1">
         <label htmlFor={field("wakeWord")} className="text-sm font-medium">

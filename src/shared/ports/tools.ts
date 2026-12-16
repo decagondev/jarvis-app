@@ -1,6 +1,7 @@
 // Tools a model can call (S23). A tool is plain code with a Zod schema for its arguments; the registry turns the
 // schema into JSON Schema for the provider and validates every call before it runs.
 import type { z } from "zod";
+import type { MemoryStore } from "./memory";
 
 /** What the provider is told about a tool. */
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
@@ -10,6 +11,8 @@ export type ToolContext = {
   timeZone: string;
   now: () => Date;
   signal: AbortSignal;
+  /** The turn's memory scope (S24); absent where memory isn't available. */
+  memory?: MemoryStore;
 };
 
 /** What a tool returns: `content` goes back to the model, `summary` is the short line shown in the transcript. */

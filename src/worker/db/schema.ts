@@ -197,10 +197,33 @@ export const assistants = sqliteTable(
     wakeWord: integer("wake_word", { mode: "boolean" }),
     /** The tools it may use (S23); null means every built-in tool. */
     tools: text("tools", { mode: "json" }).$type<ToolId[]>(),
+    /** "shared": it reads and writes the user's shared memories; "own": only its own (S24). */
+    memoryScope: text("memory_scope", { enum: ["shared", "own"] })
+      .notNull()
+      .default("shared"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [index("assistants_user_idx").on(t.userId)],
+);
+
+/**
+ * Facts the user asked Jarvis to remember (S24). `assistantId` is null for shared memories, or the assistant
+ * with its own memory; deleting that assistant deletes its private memories.
+ */
+export const memories = sqliteTable(
+  "memories",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    assistantId: text("assistant_id").references(() => assistants.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("memories_user_idx").on(t.userId, t.assistantId)],
 );
 
 // ---- Conversations (S11). Messages order by created_at then rowid; both cascade with their owner. ----

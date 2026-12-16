@@ -69,4 +69,6 @@ export type PreparedTurnView = {
   persona: { system: string; temperature?: number };
   /** The tools the assistant may use (S23); null means every built-in tool. */
   tools?: string[] | null;
+  /** The assistant the turn runs as, whose memory the page's memory tools use (S24). */
+  assistantId?: string;
 };
