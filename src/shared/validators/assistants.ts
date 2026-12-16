@@ -31,6 +31,8 @@ export const assistantFields = {
   wakeWord: z.boolean().nullable(),
   /** The tools it may use (S23); null means every built-in tool. */
   tools: z.array(z.enum(TOOL_IDS)).max(TOOL_IDS.length).nullable(),
+  /** "shared" memories, or only its "own" (S24). */
+  memoryScope: z.enum(["shared", "own"]),
 };
 
 const modelNeedsConnection = (v: { connectionId?: string | null; modelId?: string | null }) =>
@@ -65,6 +67,7 @@ export type AssistantView = {
   ttsVoice: string | null;
   wakeWord: boolean | null;
   tools: ToolId[] | null;
+  memoryScope: "shared" | "own";
   createdAt: number;
   updatedAt: number;
 };
@@ -102,6 +105,7 @@ export const assistantFileSchema = z.object({
     .default(null),
   wakeWord: assistantFields.wakeWord.optional().default(null),
   tools: assistantFields.tools.optional().default(null),
+  memoryScope: assistantFields.memoryScope.optional().default("shared"),
 });
 
 export type AssistantFile = z.infer<typeof assistantFileSchema>;

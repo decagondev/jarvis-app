@@ -100,14 +100,15 @@ describe("Settings → Assistants (S22)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Edit Coder" });
     const tools = within(dialog).getByRole("group", { name: "Tools" });
     const boxes = within(tools).getAllByRole("checkbox") as HTMLInputElement[];
-    expect(boxes.map((b) => b.checked)).toEqual([true, true, true, true]);
+    expect(boxes).toHaveLength(7);
+    expect(boxes.every((b) => b.checked)).toBe(true);
     fireEvent.click(within(tools).getByRole("checkbox", { name: /^Timers/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await screen.findByText("Coder saved.");
     expect(calls(fetchMock, "PATCH", "/api/assistants/coder")[0]).toMatchObject({
-      tools: ["get_current_time", "calculate", "convert_units"],
+      tools: ["get_current_time", "calculate", "convert_units", "remember", "recall", "forget"],
     });
-    expect(await screen.findByText(/3 of 4 tools/)).toBeTruthy();
+    expect(await screen.findByText(/6 of 7 tools/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Coder" }));
     const again = await screen.findByRole("dialog", { name: "Edit Coder" });

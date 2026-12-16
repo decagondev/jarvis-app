@@ -20,6 +20,7 @@ export const toAssistantView = (r: AssistantRow): AssistantView => ({
   ttsVoice: r.ttsVoice,
   wakeWord: r.wakeWord,
   tools: r.tools ? [...new Set(r.tools)] : null,
+  memoryScope: r.memoryScope,
   createdAt: r.createdAt.getTime(),
   updatedAt: r.updatedAt.getTime(),
 });
@@ -53,6 +54,7 @@ export function assistantsRepo(db: Db) {
         ttsVoice: input.ttsVoice ?? null,
         wakeWord: input.wakeWord ?? null,
         tools: input.tools ?? null,
+        memoryScope: input.memoryScope ?? "shared",
         createdAt: now,
         updatedAt: now,
       };

@@ -24,6 +24,7 @@ export function stubApi(
     ttsVoice: null,
     wakeWord: null,
     tools: null,
+    memoryScope: "shared",
     createdAt: 1,
     updatedAt: 1,
   };

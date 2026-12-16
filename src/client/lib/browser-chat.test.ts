@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { TOOL_IDS } from "../../shared/tools/ids";
 import type { ChatStreamEvent } from "../../shared/validators/chat";
 import type { ConnectionView } from "../../shared/validators/connections";
 import { streamBrowserChat } from "./browser-chat";
@@ -159,7 +160,7 @@ describe("tools in browser-direct turns (S23)", () => {
     );
     expect(events.map((e) => e.event)).toEqual(["meta", "tool", "delta", "done"]);
     expect(events[1].data).toMatchObject({ name: "convert_units", ok: true, summary: "5 km = 3.10685596119 mi" });
-    expect((bodies[0].tools as unknown[]).length).toBe(4);
+    expect((bodies[0].tools as unknown[]).length).toBe(TOOL_IDS.length);
     const saved = JSON.parse(String(calls.at(-1)?.init?.body));
     expect(saved).toMatchObject({ content: "About 3.1 miles.", tools: [events[1].data] });
   });
@@ -187,5 +188,66 @@ describe("tools in browser-direct turns (S23)", () => {
     const events = await collect(streamBrowserChat({ content: "Hi" }, new AbortController().signal, target, fn));
     expect(bodies.map((b) => "tools" in b)).toEqual([true, false]);
     expect(events.map((e) => e.event)).toEqual(["meta", "delta", "done"]);
+  });
+});
+
+describe("memory in browser-direct turns (S24)", () => {
+  it("runs the remember tool through the API, in the turn's assistant scope", async () => {
+    let round = 0;
+    const calls: Call[] = [];
+    const fn = vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url === "/api/conversations/turns") {
+        return Response.json({
+          conversation: { id: "conv1", title: "Hi", createdAt: 1, updatedAt: 1 },
+          history: [{ role: "user", content: "Remember I like jazz" }],
+          persona: { system: "Be Jarvis." },
+          tools: null,
+          assistantId: "diary",
+        });
+      }
+      if (url.startsWith("/api/memories/scope")) {
+        return Response.json({ id: "m1", content: "Likes jazz", createdAt: 1, updatedAt: 1 }, { status: 201 });
+      }
+      if (url.startsWith("/api/conversations/conv1/messages")) return Response.json({}, { status: 201 });
+      const body =
+        round++ === 0
+          ? new ReadableStream<Uint8Array>({
+              start(c) {
+                c.enqueue(
+                  frame({
+                    choices: [
+                      {
+                        delta: {
+                          tool_calls: [
+                            {
+                              index: 0,
+                              id: "call_1",
+                              function: { name: "remember", arguments: '{"fact":"Likes jazz"}' },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  }),
+                );
+                c.enqueue(frame({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }));
+                c.close();
+              },
+            })
+          : sse(["Noted."]);
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    });
+    const events = await collect(
+      streamBrowserChat({ content: "Remember I like jazz" }, new AbortController().signal, target, fn),
+    );
+    expect(events.find((e) => e.event === "tool")?.data).toMatchObject({
+      name: "remember",
+      ok: true,
+      summary: "Likes jazz",
+    });
+    const save = calls.find((c) => c.url.startsWith("/api/memories/scope"));
+    expect(save?.url).toBe("/api/memories/scope?assistantId=diary");
+    expect(JSON.parse(String(save?.init?.body))).toEqual({ content: "Likes jazz" });
   });
 });

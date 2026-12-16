@@ -10,6 +10,7 @@ import type { ConnectionView } from "../../shared/validators/connections";
 import type { PreparedTurnView, SaveReplyInput } from "../../shared/validators/conversations";
 import { browserChatModel, pageFetch, unreachableHint } from "./browser-llm";
 import { ChatStartFailure } from "./chat-client";
+import { httpMemoryStore } from "./memory-client";
 
 /** This page's IANA time zone, for the date and time tool (S23). */
 export const pageTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -90,7 +91,12 @@ export async function* streamBrowserChat(
       },
       {
         tools: target.supportsTools === false ? null : createToolRegistry(turn.tools ?? null),
-        ctx: { timeZone: pageTimeZone(), now: () => new Date(), signal },
+        ctx: {
+          timeZone: pageTimeZone(),
+          now: () => new Date(),
+          signal,
+          memory: httpMemoryStore(turn.assistantId, fetchImpl),
+        },
         signal,
       },
     )) {

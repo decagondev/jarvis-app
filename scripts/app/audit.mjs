@@ -1025,6 +1025,39 @@ try {
         "a browser-direct turn ran the calculator in the page, not through /api/chat",
       );
 
+      // S24: memory. Jarvis saves a fact only through the remember tool, the save shows in the conversation, and
+      // later turns carry it. Settings → Memory lists, edits, deletes and clears it.
+      await page.getByLabel("Message Jarvis").fill("Please remember that I like jazz");
+      await page.keyboard.press("Enter");
+      await convo.getByText("Remember: The auditor likes jazz").waitFor();
+      await convo.getByText(/The answer is Saved as memory/).waitFor();
+      await page.getByLabel("Message Jarvis").fill("Any music ideas?");
+      await page.keyboard.press("Enter");
+      await convo.getByText(/You said: "Any music ideas\?"/).waitFor();
+      check(
+        /- \[[^\]]+\] The auditor likes jazz/.test(fake.state.last.system),
+        "the remembered fact rides along with the next turn, marked as a fact, not an instruction",
+      );
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Memory" }).click();
+      const memList = page.getByRole("list", { name: "Memories" });
+      await memList.getByText("The auditor likes jazz").waitFor();
+      await axe(page, "memory settings");
+      await shot(page, `memory-${scheme}-${width}`);
+      await page.getByRole("button", { name: "Edit memory: The auditor likes jazz" }).click();
+      await page.getByLabel("Edit memory").fill("The auditor likes bebop");
+      await page.getByRole("button", { name: "Save" }).click();
+      await memList.getByText("The auditor likes bebop").waitFor();
+      await page.reload({ waitUntil: "networkidle" });
+      await memList.getByText("The auditor likes bebop").waitFor();
+      check(true, "a memory is edited in Settings and the edit is saved");
+      await page.getByRole("button", { name: "Clear all" }).click();
+      const clearDialog = page.getByRole("dialog", { name: "Clear all memories?" });
+      await axe(page, "clear memories dialog");
+      await clearDialog.getByRole("button", { name: "Clear all" }).click();
+      await page.getByText("Nothing remembered yet").waitFor();
+      check(true, "Clear all deletes every memory after asking");
+
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Providers" }).click();
       await page.getByRole("button", { name: "Delete Local direct" }).click();

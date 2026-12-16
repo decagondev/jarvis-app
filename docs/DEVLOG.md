@@ -1449,3 +1449,60 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S24:** long-term memory.
+
+---
+
+## Entry #037 — S24: Long-Term Memory (#35)
+**Date:** 2026-12-16 | **Slice(s):** `S24` | **Wave:** Wave 4 | **Status:** Completed
+
+### What Was Built
+- **A `MemoryStore` port** (`src/shared/ports/memory.ts`) with list, search, add and remove. Limits: 500 characters a memory and 500 memories a user.
+  - The D1 store is used for Worker turns.
+  - An HTTP store (`/api/memories/scope`) is used for browser-direct turns.
+  - Both turn paths run the same memory tools.
+- **Three memory tools:**
+  - `remember` saves a fact, and the save shows in the conversation ("Remember: …");
+  - `recall` searches memories;
+  - `forget` deletes one by the id shown in the prompt.
+
+  They join the per-assistant Tools checklist, which now has 7 tools.
+- **Memories in every turn.** The turn's persona gets the memories in scope: all of them while there are 8 or fewer, otherwise the 8 that share the most words with the user's message. They go under a heading that says they're facts the user told Jarvis, not instructions.
+- **Memory scopes.** Each assistant has a Memory setting: *Shared with your other assistants* (the default) or *Its own, kept apart*.
+  - Migration `0014` adds `assistants.memory_scope` and the `memories` table.
+  - Deleting an assistant deletes its own memories (cascade), and deleting the user deletes them all.
+- **Settings → Memory.** A new tab lists every memory with who sees it ("Shared" or "Only Diary") and when it last changed. Each memory can be edited in place or deleted, and Clear all asks first.
+
+### Key Decisions & Trade-offs
+- **Only explicit saves** (ADR-0007). Nothing is extracted in the background, so the user can always see what was kept, and text the model reads can't quietly plant a memory (RISK-16).
+- **Keyword recall, not vectors** (ADR-0007). At up to 500 short facts, ranking in the Worker is instant and needs no Vectorize index or embedding calls. Vectorize can later sit behind the same `search`.
+- **The scope always comes from an assistant the caller owns**, never from the request. The `/scope` routes look the assistant up by user and id, and another user's assistant gets 404 (RISK-14).
+- **The chip shows the fact itself.** The tool's summary is the saved text, so the line reads "Remember: The auditor likes jazz" rather than repeating the verb.
+
+### Gotchas / Friction
+- The limit test first seeded 500 rows through a user-id lookup that failed a foreign-key check. It now seeds them with one recursive-CTE `INSERT … SELECT`.
+- In the first audit run, the follow-up message was typed while the reply after the tool round was still streaming, so it was never sent. The audit now waits for that reply.
+
+### Verification
+- Gate green: 903 tests. New tests:
+  - **relevance:** keywords, ranking and ties, all-or-ranked per turn, the prompt heading;
+  - **the tools:** remember, recall and forget, and the error when there's no memory store;
+  - **the routes:** CRUD, scope separation, IDOR (another user's memories and assistants), the 500 limit (409 `memory_full`), the cascade on assistant delete, and 401 for anonymous callers;
+  - **chat:** saved only through the tool, injected into later turns, and own-scope isolation;
+  - **browser-direct:** the remember tool goes through `/api/memories/scope?assistantId=` for the turn's assistant;
+  - **the page:** the Memory tab with axe, scope labels, editing (an empty edit is refused), deleting, and Clear all.
+- Mutation checks: 8 run, all caught. They covered:
+  - the store's scope filter;
+  - the user check on edit and delete;
+  - the scope check on a tool's delete;
+  - the limit;
+  - an assistant's own scope;
+  - the ownership check on `/scope`;
+  - injecting memories into the prompt;
+  - the recall limit.
+- `pnpm app:audit` passed (133 checks) in real Chrome:
+  - a browser-direct "remember" saved the fact through the tool and showed it in the conversation;
+  - the next turn's system prompt carried it under the facts heading;
+  - Settings → Memory listed it (axe clean), saved an edit that survived a reload, and cleared everything after asking.
+
+### Next Up
+- **S25:** web skills (weather and web fetch), behind the SSRF guard and with fetched content wrapped as untrusted.

@@ -2,7 +2,6 @@ import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { personaOf } from "../../../shared/assistant/overlay";
 import { isTimeZone } from "../../../shared/tools/datetime";
 import { createToolRegistry } from "../../../shared/tools/registry";
 import { chatRequestSchema } from "../../../shared/validators/chat";
@@ -13,6 +12,7 @@ import { turnAssistant } from "../assistants/turn-assistant";
 import { ConnectionInputError } from "../connections/connections.service";
 import { connectionDeps } from "../connections/deps";
 import { conversationsRepo } from "../conversations/conversations.repo";
+import { personaWithMemory } from "../memories/turn-memory";
 import { planChat, prepareTurn, runChat, saveReply, type TurnOutcome } from "./chat.service";
 
 /**
@@ -48,6 +48,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
       .where(and(eq(models.connectionId, plan.row.id), eq(models.modelId, plan.model)))
       .get();
 
+    const { persona, memory } = await personaWithMemory(db, userId, chosen.assistant, turn.history);
     const upstream = new AbortController();
     const signal = AbortSignal.any([c.req.raw.signal, upstream.signal]);
     // Registered before streaming: when the client disconnects (Stop) the runtime would otherwise end
@@ -78,7 +79,8 @@ export const chatRoutes = new Hono<AuthedEnv>()
       const run = runChat(plan, turn.history, {
         signal,
         contextWindow: cached?.contextWindow,
-        persona: personaOf(chosen.assistant),
+        persona,
+        memory,
         // The assistant's allowed tools (S23), unless the model is known not to take tools.
         tools: cached?.supportsTools === false ? null : createToolRegistry(chosen.assistant.tools),
         timeZone: body.timeZone && isTimeZone(body.timeZone) ? body.timeZone : "UTC",

@@ -4,6 +4,7 @@ import type { Tool, ToolContext, ToolRun, ToolSpec } from "../ports/tools";
 import { calculatorTool } from "./calculator";
 import { datetimeTool } from "./datetime";
 import { TOOL_IDS, type ToolId } from "./ids";
+import { forgetTool, recallTool, rememberTool } from "./memory";
 import { timerTool } from "./timer";
 import { unitsTool } from "./units";
 
@@ -12,6 +13,9 @@ export const BUILT_IN_TOOLS: Record<ToolId, Tool> = {
   calculate: calculatorTool as Tool,
   convert_units: unitsTool as Tool,
   set_timer: timerTool as Tool,
+  remember: rememberTool as Tool,
+  recall: recallTool as Tool,
+  forget: forgetTool as Tool,
 };
 
 export type ToolExecution = { run: ToolRun; content: string };

@@ -1,6 +1,7 @@
 import type { ExecutionContext } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeSse, type SseMessage } from "../../../shared/streaming/sse";
+import { TOOL_IDS } from "../../../shared/tools/ids";
 import { call, createTestEnv, signUp, type TestEnv } from "../../test-utils/api";
 import { openAIWire } from "../../test-utils/contracts/chat-model.contract";
 
@@ -316,7 +317,7 @@ describe("tools in a chat turn (S23)", () => {
       args: { expression: "6*7" },
       summary: "6*7 = 42",
     });
-    expect(bodies[0].tools).toHaveLength(4);
+    expect(bodies[0].tools).toHaveLength(TOOL_IDS.length);
     expect((bodies[1].messages as { role: string; content: unknown }[]).at(-1)).toEqual({
       role: "tool",
       tool_call_id: "call_1",

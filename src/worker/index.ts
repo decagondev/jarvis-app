@@ -9,6 +9,7 @@ import { chatRoutes } from "./modules/chat/chat.routes";
 import { connectionsRoutes } from "./modules/connections/connections.routes";
 import { conversationsRoutes } from "./modules/conversations/conversations.routes";
 import { healthRoutes } from "./modules/health/health.routes";
+import { memoriesRoutes } from "./modules/memories/memories.routes";
 import { settingsRoutes } from "./modules/settings/settings.routes";
 import { sttRoutes } from "./modules/speech/stt.routes";
 import { ttsRoutes } from "./modules/speech/tts.routes";
@@ -33,6 +34,7 @@ const apiRoutes = app
   .route("/chat", chatRoutes)
   .route("/conversations", conversationsRoutes)
   .route("/assistants", assistantsRoutes)
+  .route("/memories", memoriesRoutes)
   .route("/stt", sttRoutes)
   .route("/tts", ttsRoutes);
 

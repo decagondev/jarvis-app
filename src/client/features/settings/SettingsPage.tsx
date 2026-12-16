@@ -2,6 +2,7 @@ import { type KeyboardEvent, useRef } from "react";
 import { navigate } from "../../lib/router";
 import { AssistantsSettings } from "../assistants/AssistantsSettings";
 import type { SessionUser } from "../auth/auth-service";
+import { MemorySettings } from "../memory/MemorySettings";
 import { ProvidersSettings } from "../providers/ProvidersSettings";
 import { VoiceSettings } from "../voice/VoiceSettings";
 import { AccountSettings } from "./AccountSettings";
@@ -10,6 +11,7 @@ export const SETTINGS_TABS = [
   { id: "providers", label: "Providers" },
   { id: "voice", label: "Voice" },
   { id: "assistants", label: "Assistants" },
+  { id: "memory", label: "Memory" },
   { id: "account", label: "Account" },
 ] as const;
 
@@ -72,6 +74,8 @@ export function SettingsPage({ tab, user, onSignOut }: { tab: SettingsTab; user:
           <ProvidersSettings />
         ) : tab === "voice" ? (
           <VoiceSettings />
+        ) : tab === "memory" ? (
+          <MemorySettings />
         ) : (
           <AssistantsSettings />
         )}
