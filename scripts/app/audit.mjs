@@ -169,7 +169,8 @@ try {
     );
     // S08: the default model. A fake key cannot list models, so the picker reports that and a hand-typed id works.
     await page.getByLabel("Connection", { exact: true }).selectOption({ label: `Audit ${scheme} (OpenAI)` });
-    await page.getByText(/Could not refresh the model list/).waitFor();
+    // Against a deployment this waits on the provider's real API, which can take longer than 15 s.
+    await page.getByText(/Could not refresh the model list/).waitFor({ timeout: 45_000 });
     check(true, "the model picker reports that a fake key cannot list models");
     await page.getByLabel("Or enter a model id").fill("gpt-audit-model");
     await page.getByRole("button", { name: "Use this model" }).click();

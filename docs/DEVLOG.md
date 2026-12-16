@@ -638,3 +638,48 @@ A chronological engineering journal recording decisions, progress, surprises and
   - run the smoke test and the live audit;
   - walk the Stage 2 exit gate and write the retrospective;
   - refresh the snapshots and publish the site.
+
+## Entry #023 — Wave 1 Close-Out: Live, Verified and Retrospective
+**Date:** 2026-12-16 | **Slice(s):** Wave 1 close-out (S06–S12, S33, S34) | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **Production is up to date with Wave 1.**
+  - Migrations `0002`–`0004` were applied to the remote D1: provider connections, models and the default model, conversations and messages.
+  - `main` was deployed to <https://jarvis.tomtarpeydev.workers.dev>, and `pnpm smoke` passes.
+- **The live app passed `pnpm app:audit --url`** in real Chrome, at 1280 px light and 360 px dark. The audit covered the providers flow, the masked key, the SSRF refusal, the default model, the conversations sidebar and the drawer, with axe on every screen.
+  - The first run timed out after 15 s waiting for the real OpenAI API to reject a fake key while listing models. The second run passed every check.
+  - That step now waits up to 45 s. It is recorded here as slowness at the provider, not an app bug.
+- **Keys are encrypted at rest on the live D1.**
+  - A throwaway account created an OpenAI connection with a marker key through the live API. The response did not contain the key.
+  - The stored row held only a 76-character ciphertext, a 12-byte IV, the key version and the hint `sk-…6847`. The marker string appeared nowhere in the row.
+- Every throwaway account was deleted from the production D1 afterwards. Child rows cascade, and the check for orphaned rows found none. Production has no users until the owner signs up.
+
+### Stage 2 exit gate (Text Assistant, MVP-1)
+- [x] **Same conversation streamed from OpenAI, Anthropic, Groq and Ollama (browser-direct).**
+  - Each adapter passes the shared `ChatModel` contract suite, and the Worker streams through it end to end against the fake provider in `app:audit`.
+  - Browser-direct uses the same shared adapters from the page.
+  - Against the live providers this needs the owner's own keys. Nobody has added them to production yet, so the first real conversation is the owner's.
+- [x] **Keys verified encrypted in D1:** checked on the live database, as above.
+- [x] **Conversations persist:** server-owned history in D1, with partial replies saved on stop (BUG-016) and a searchable sidebar. Covered by route tests and the audit.
+- [x] **The site shows the plan, quality, providers and engineering notes.** It is republished at this close-out.
+
+### Retrospective
+- **What went well:**
+  - Moving the adapters to `src/shared/llm` let browser-direct Ollama reuse the exact code the Worker runs, with the same contract suite.
+  - Running the real-browser app audit before every UI merge (the Wave 0 action) caught focus, labelling and timing problems before production.
+  - The citation test and the snapshot tests keep the site honest without manual checks.
+- **What hurt:**
+  - Streaming in workerd has lifecycle traps. A stopped reply was dropped until `waitUntil` was registered before streaming (BUG-016).
+  - Layout bugs still slip past jsdom (BUG-017), so the site audit now checks box fragmentation too.
+  - A self-referencing snapshot check could lock the gate (BUG-018).
+- **Change for Wave 2:**
+  - Voice is browser-heavy: microphone permissions, autoplay and audio timing. Every voice slice gets a real-Chrome check with fake media devices from the start, rather than relying on jsdom.
+  - Engines get the same shared contract suites as the chat adapters.
+
+### Decisions waiting on the owner
+- Close sign-up (`SIGNUP_OPEN=false`) once the owner has created an account (RISK-20).
+- Whether to make the `Jarvis delivery` board public.
+- Nobody holds a copy of the production `VAULT_KEY`. Losing it makes saved keys unreadable, and users would have to re-enter them (see Known Gaps).
+
+### Next Up
+- **Wave 2 — Voice I/O**, starting with **S13: Mic Capture, Push-to-Talk & Browser STT (#24)**.
