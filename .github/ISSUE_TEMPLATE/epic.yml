@@ -1,0 +1,20 @@
+name: Epic
+description: Track a parent capability composed of multiple Vertical Slices
+title: "[EPIC E#] Epic Name"
+labels: ["type:epic"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Epic Goal
+      placeholder: Describe the business/user outcome of this epic.
+    validations:
+      required: true
+  - type: textarea
+    id: slices
+    attributes:
+      label: Child Slices
+      value: |
+        - [ ] SXX — Slice title
+    validations:
+      required: true

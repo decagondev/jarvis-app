@@ -1,0 +1,223 @@
+# System Architecture
+
+## 1. Architectural Style: Modular Monolith, Ports & Adapters, on the Edge
+
+Jarvis is **one Cloudflare Worker** that serves the Vite React SPA as static assets and the Hono API under `/api/*`. Code is organised by **domain module** (connections, models, chat, conversations, speech, assistants, tools, memory, usage), and inside each module by **ports and adapters** (hexagonal architecture):
+
+- **Ports** are small TypeScript interfaces in `src/shared/ports/` that describe a capability (`ChatModel`, `SpeechToText`, `TextToSpeech`, `SecretVault`, …).
+- **Adapters** implement a port for one vendor or technology (`OpenAICompatibleChatModel`, `AnthropicChatModel`, `WorkersAiSpeechToText`, `BrowserTextToSpeech`, …).
+- **Services** (use cases) depend only on ports and receive adapters through injection.
+- **Registries** map a configuration key (provider kind, engine id, tool name) to a factory, so new vendors are added by registration, not by editing `switch` statements.
+
+```text
+Browser (React 19 + TanStack Query)
+ ├── features/chat, features/voice, features/settings, features/assistants …
+ ├── Voice pipeline (client side)
+ │    AudioRecorder ─► VAD / WakeWord ─► SpeechToText ─► (chat) ─► SentenceChunker ─► TextToSpeech ─► SpeechQueue
+ │    engines: Browser (Web Speech) │ Server (via /api/stt, /api/tts) │ Direct (Ollama/custom in browser)
+ │
+ │  Typed Hono RPC (hc<AppType>) + SSE over HTTPS
+ ▼
+Cloudflare Worker (single deployment)
+ ├── Static assets (SPA, VAD + wake-word ONNX models)
+ └── /api/* → Hono
+      ├── middleware: request id, db (Drizzle per request), auth (Better Auth per request), container (DI), rate limit
+      ├── modules/
+      │    connections  ─ CRUD, test-connection        ─ uses SecretVault, ProviderRegistry
+      │    models       ─ discovery + cache            ─ uses ModelCatalog adapters
+      │    chat         ─ POST /api/chat (SSE)         ─ uses ChatModel, ContextStrategy, ToolRegistry, MemoryStore
+      │    conversations─ history CRUD                 ─ D1
+      │    speech       ─ POST /api/stt, /api/tts      ─ uses SpeechToText / TextToSpeech adapters
+      │    assistants   ─ profiles CRUD                ─ D1
+      │    usage        ─ metrics + dashboard          ─ D1
+      ├── adapters/  openai-compatible, anthropic, ollama, elevenlabs, workers-ai, crypto (vault)
+      ├── Cloudflare D1 (SQLite) ─ users, sessions, provider_connections, models, assistants,
+      │                             conversations, messages, memories, usage_events, user_settings
+      └── Workers AI binding (AI) ─ keyless Whisper STT and Aura/MeloTTS TTS
+```
+
+## 2. SOLID, Applied
+
+| Principle | How Jarvis applies it | Where it is enforced |
+| :--- | :--- | :--- |
+| **S — Single Responsibility** | Routes only validate and translate HTTP ↔ service calls. Services hold use-case logic. Adapters only translate between our port and one vendor API. Pure helpers (`SentenceChunker`, `toSpeakable`, `voiceSession` reducer, SSE parser) have no I/O. | Code review checklist; file size kept small; pure helpers have unit tests with no mocks. |
+| **O — Open/Closed** | `ProviderRegistry`, `SpeechEngineRegistry` and `ToolRegistry` take registrations. Adding Mistral, Deepgram or a new tool is a new adapter file + one `register()` line; routes, services and UI read capabilities from the registry. | Registry tests; the connection form and model picker render from preset metadata. |
+| **L — Liskov Substitution** | Every `ChatModel` adapter passes the **same contract test suite** (streaming order, abort, error mapping, usage, tool calls). Same for STT and TTS adapters. A service never checks which adapter it has. | `src/shared/ports/__contracts__/*.contract.ts` run against each adapter with a fake HTTP server. |
+| **I — Interface Segregation** | Capabilities are separate ports: `ChatModel`, `ModelCatalog`, `SpeechToText`, `TextToSpeech`, `ConnectionTester`. ElevenLabs implements only `TextToSpeech`; Anthropic implements `ChatModel` + `ModelCatalog`. Presets declare `capabilities: ('chat' \| 'models' \| 'stt' \| 'tts')[]`. | Type system: a registry lookup returns `ChatModel \| undefined` per capability, never a god object. |
+| **D — Dependency Inversion** | Services depend on ports. A per-request `Container` (built in Hono middleware from `c.env`) wires adapters to ports. The client voice controller receives its engines through props/context, so tests inject fakes. | No `import` of an adapter from a service or a React feature component (lint rule `no-restricted-imports`). |
+
+## 3. Core Ports (shared contracts)
+
+```ts
+// src/shared/ports/chat.ts
+export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
+export interface ChatMessage { role: ChatRole; content: string; toolCallId?: string; toolCalls?: ToolCall[] }
+export interface ChatRequest {
+  model: string;
+  messages: ChatMessage[];
+  system?: string;
+  temperature?: number;
+  maxTokens?: number;
+  tools?: ToolSpec[];
+}
+export type ChatEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'tool_call'; call: ToolCall }
+  | { type: 'usage'; inputTokens: number; outputTokens: number }
+  | { type: 'done'; finishReason: 'stop' | 'length' | 'tool_calls' | 'aborted' }
+  | { type: 'error'; error: ProviderError };
+export interface ChatModel {
+  stream(req: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent>;
+}
+
+// src/shared/ports/models.ts
+export interface ModelInfo { id: string; label: string; contextWindow?: number; supportsTools?: boolean; supportsVision?: boolean; pricing?: { inputPerMTok: number; outputPerMTok: number } }
+export interface ModelCatalog { list(signal: AbortSignal): Promise<ModelInfo[]> }
+
+// src/shared/ports/speech.ts
+export interface SpeechToText {
+  transcribe(audio: Blob | ArrayBuffer, opts: { language?: string; mimeType: string }, signal: AbortSignal): Promise<{ text: string; language?: string; durationSec?: number }>;
+}
+export interface TextToSpeech {
+  voices(): Promise<VoiceInfo[]>;
+  synthesize(text: string, opts: { voice: string; speed?: number; format?: 'mp3' | 'opus' | 'wav' }, signal: AbortSignal): Promise<ReadableStream<Uint8Array>>;
+}
+
+// src/shared/ports/vault.ts
+export interface SecretVault {
+  seal(plaintext: string): Promise<{ ciphertext: string; iv: string; keyVersion: number }>;
+  open(sealed: { ciphertext: string; iv: string; keyVersion: number }): Promise<string>;
+}
+
+// src/shared/ports/tools.ts
+export interface Tool<A = unknown, R = unknown> {
+  name: string; description: string; parameters: ZodSchema<A>; runsOn: 'server' | 'client';
+  execute(ctx: ToolContext, args: A): Promise<R>;
+}
+```
+
+Client-only ports live in `src/client/voice/ports.ts`: `AudioRecorder`, `VoiceActivityDetector`, `WakeWordDetector`, `AudioPlayer`, plus client implementations of `SpeechToText`/`TextToSpeech`.
+
+## 4. Provider Registry & Presets
+
+```ts
+// src/worker/providers/registry.ts
+export interface ProviderPreset {
+  kind: 'openai' | 'anthropic' | 'openrouter' | 'groq' | 'xai' | 'ollama' | 'custom' | 'elevenlabs' | 'workers-ai';
+  label: string;
+  defaultBaseUrl?: string;
+  auth: 'bearer' | 'x-api-key' | 'xi-api-key' | 'none' | 'binding';
+  keyRequired: boolean;
+  transports: ('server' | 'browser')[];
+  capabilities: ('chat' | 'models' | 'stt' | 'tts')[];
+  create(conn: ResolvedConnection, deps: AdapterDeps): Partial<{ chat: ChatModel; models: ModelCatalog; stt: SpeechToText; tts: TextToSpeech }>;
+}
+```
+
+| Kind | Base URL | Auth header | Adapter family |
+| :--- | :--- | :--- | :--- |
+| `openai` | `https://api.openai.com/v1` | `Authorization: Bearer` | OpenAI-compatible |
+| `anthropic` | `https://api.anthropic.com/v1` | `x-api-key` + `anthropic-version` | Anthropic Messages |
+| `openrouter` | `https://openrouter.ai/api/v1` | `Authorization: Bearer` (+ `HTTP-Referer`, `X-Title`) | OpenAI-compatible |
+| `groq` | `https://api.groq.com/openai/v1` | `Authorization: Bearer` | OpenAI-compatible |
+| `xai` | `https://api.x.ai/v1` | `Authorization: Bearer` | OpenAI-compatible |
+| `ollama` | `http://localhost:11434/v1` (browser) or tunnel URL (server) | none / optional bearer | OpenAI-compatible + `/api/tags` for models |
+| `custom` | user supplied | bearer or custom headers | OpenAI-compatible |
+| `elevenlabs` | `https://api.elevenlabs.io/v1` | `xi-api-key` | ElevenLabs TTS |
+| `workers-ai` | binding `env.AI` | none | Workers AI |
+
+The **OpenAI-compatible family** is one adapter parameterised by preset (base URL, headers, quirks such as `stream_options.include_usage`). This keeps five providers on one well-tested code path; quirks live in the preset, not in `if (kind === …)` branches.
+
+## 5. Streaming Chat Flow
+
+1. Client `POST /api/chat` `{ conversationId?, assistantId, message }` and reads SSE.
+2. `chat` route validates (Zod) → `ChatService.run()`.
+3. Service loads the assistant, resolves the connection (vault `open()` happens here, in memory only), loads history through `ContextStrategy` (trim to the model's context window), injects relevant memories, builds `ChatRequest`.
+4. `container.chatModelFor(connection).stream(req, signal)` yields `ChatEvent`s; the route writes each as an SSE `event:`/`data:` frame.
+5. On `tool_call`, the service executes server tools (or emits a `client_tool` event for client tools and waits for the result post), appends results, and continues the loop (max N iterations).
+6. On `done`/abort, the assistant message and `usage_events` row are written in one `db.batch()`.
+7. Client abort (Stop button, barge-in) closes the SSE; the Worker sees `c.req.raw.signal` abort and cancels the upstream fetch.
+
+Browser-direct connections (Ollama on localhost, a LAN custom API) run steps 3–4 in the browser using the same shared OpenAI-compatible stream parser (`src/shared/streaming/openai-sse.ts`), then post the finished turn to `/api/conversations/:id/messages`.
+
+## 6. Voice Pipeline (client)
+
+```text
+             ┌──────────── wake word (optional, on-device) ───────────┐
+             ▼                                                        │
+ idle ──► listening ──(VAD end / PTT release)──► transcribing ──► thinking ──► speaking ──► idle / listening (hands-free)
+   ▲          │                                                       │            │
+   └── Esc ───┴────────────── error ◄─────────────────────────────────┘     barge-in (speech while speaking)
+                                                                                   └──► abort TTS + chat ──► listening
+```
+
+- `voiceSession` is a **pure reducer** (`(state, event) => state`) so every transition is unit tested without audio.
+- `VoiceSessionController` reacts to state changes and drives the injected ports (recorder, VAD, STT, chat client, chunker, TTS, queue).
+- **Latency strategy:** stream chat tokens → `SentenceChunker` emits the first sentence early → TTS for sentence 1 starts while the model is still writing → `SpeechQueue` pre-fetches sentence N+1 while N plays → gapless Web Audio playback.
+- **Engine choice per assistant:** STT and TTS each pick `browser` (free, varies by browser), `server` (Worker proxies to OpenAI/Groq/ElevenLabs/Workers AI with the user's key) or `direct` (a custom/local endpoint called from the browser).
+
+## 7. Data Model (D1, Drizzle)
+
+All ids are TEXT nanoids; timestamps are integer ms; every user-owned table has `user_id` with `ON DELETE CASCADE` and every query is scoped by it.
+
+| Table | Key columns |
+| :--- | :--- |
+| `user`, `session`, `account`, `verification` | Better Auth tables |
+| `user_settings` | `user_id` PK, `default_assistant_id`, `theme`, `push_to_talk_key`, `captions` |
+| `provider_connections` | `id`, `user_id`, `kind`, `label`, `base_url`, `transport` (`server`/`browser`), `key_ciphertext`, `key_iv`, `key_version`, `key_hint` (last 4), `extra_headers` (JSON, sealed if secret), `created_at`, `updated_at` |
+| `models` | `connection_id`, `model_id`, `label`, `context_window`, `supports_tools`, `supports_vision`, `pricing_json`, `fetched_at` (PK `connection_id, model_id`) |
+| `assistants` | `id`, `user_id`, `name`, `system_prompt`, `chat_connection_id`, `model_id`, `temperature`, `stt_engine`, `stt_connection_id`, `stt_language`, `tts_engine`, `tts_connection_id`, `voice_id`, `voice_speed`, `wake_word_enabled`, `tools_json`, `fallback_json` |
+| `conversations` | `id`, `user_id`, `assistant_id`, `title`, `created_at`, `updated_at` |
+| `messages` | `id`, `conversation_id`, `role`, `content`, `tool_calls_json`, `partial`, `provider_kind`, `model_id`, `input_tokens`, `output_tokens`, `ttft_ms`, `created_at` (order by `created_at`, `rowid`) |
+| `memories` | `id`, `user_id`, `assistant_id` (nullable = global), `content`, `source_message_id`, `created_at` |
+| `usage_events` | `id`, `user_id`, `conversation_id`, `kind` (`chat`/`stt`/`tts`), `provider_kind`, `model_id`, `units_in`, `units_out`, `latency_ms`, `ttft_ms`, `first_audio_ms`, `cost_estimate_usd`, `created_at` |
+
+## 8. Security Model
+
+- **Secrets:** API keys sealed with AES-256-GCM (WebCrypto) under `VAULT_KEY` (Worker secret, 32 random bytes, base64). Random IV per seal. `key_version` supports rotation. Plaintext keys exist only in Worker memory for the duration of a request and are never logged or returned; responses carry `key_hint` only. See ADR-0003.
+- **SSRF:** server-transport base URLs must be `https:` and must not resolve to private, loopback, link-local or metadata ranges; redirects are not followed to such hosts. Local endpoints must use the `browser` transport. See ADR-0005.
+- **Auth:** Better Auth per request; `requireUser` on every non-public route; route-table test asserts coverage. Ownership checks on every id (`WHERE id = ? AND user_id = ?`).
+- **Abuse/cost:** per-user rate limits on chat/STT/TTS; request size limits on audio and text; max tool-loop iterations.
+- **Privacy:** wake word and VAD run on-device; audio is only uploaded for server STT after speech is detected; audio is never stored.
+- **Headers:** strict CSP (connect-src includes the user's browser-direct origins at runtime via a permissive-but-explicit list), `Permissions-Policy: microphone=(self)`.
+
+## 9. Directory Layout
+
+```text
+src/
+  shared/                     # isomorphic: no DOM, no Workers globals
+    ports/                    # ChatModel, ModelCatalog, SpeechToText, TextToSpeech, SecretVault, Tool …
+      __contracts__/          # reusable contract test suites for adapters
+    streaming/                # SSE encoder/decoder, OpenAI-compatible stream parser
+    speech/                   # SentenceChunker, toSpeakable
+    validators/               # Zod schemas shared by routes and forms
+    errors.ts                 # ProviderError taxonomy
+  worker/
+    index.ts                  # Hono app, route chaining, export type AppType
+    container.ts              # per-request DI container
+    middleware/               # db, auth, container, rateLimit, requestId
+    providers/                # registry.ts, presets/*.ts
+    adapters/                 # openai-compatible/, anthropic/, ollama/, elevenlabs/, workers-ai/, vault/
+    modules/                  # connections/, models/, chat/, conversations/, speech/, assistants/, tools/, memory/, usage/
+      <module>/<module>.routes.ts | .service.ts | .repo.ts | *.test.ts
+    db/schema.ts
+    test-utils/               # node:sqlite D1 harness, fake provider HTTP server
+  client/
+    lib/api.ts                # hc<AppType>, SSE client
+    voice/                    # ports.ts, engines/ (browser, server, direct), session.ts (reducer), controller.ts, queue.ts, vad/, wakeword/
+    features/                 # chat/, voice-stage/, conversations/, settings/, assistants/, memory/, usage/
+    components/               # design-system primitives
+```
+
+## 10. Testing Strategy (summary)
+
+| Layer | Tooling | What it proves |
+| :--- | :--- | :--- |
+| Pure unit | Vitest | Reducer transitions, chunker, SSE parser, vault seal/open, cost maths |
+| Adapter contract | Vitest + fake HTTP server (recorded fixtures) | Every adapter satisfies its port identically (Liskov) |
+| API integration | Vitest + `node:sqlite` D1 harness + Hono `app.request` | Auth, ownership, validation, SSE framing, error mapping |
+| Component | Testing Library + axe | Forms, pickers, orb states, accessibility |
+| Runtime smoke | `wrangler dev` / live URL scripts | Real Workers runtime, D1, Workers AI binding |
+| Manual voice check | Real browser, mic, speakers | Echo, latency, barge-in feel — recorded in the devlog |
+
+`pnpm eval:gate` = typecheck + all automated layers + production build. CI runs it on every PR.

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Product Roadmap (Waves, Epics & Slices)
+    url: https://github.com/decagondev/jarvis-app/blob/main/docs/PRODUCT_ROADMAP.md
+    about: Check the full Wave/Epic/Slice plan before creating a new ticket.
+  - name: Bugs & Mitigations Register
+    url: https://github.com/decagondev/jarvis-app/blob/main/docs/BUGS_AND_MITIGATIONS.md
+    about: Review known Cloudflare/D1/provider/voice risks and past bugs.

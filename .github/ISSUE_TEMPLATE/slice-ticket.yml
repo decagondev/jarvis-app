@@ -1,0 +1,58 @@
+name: Vertical Slice Ticket
+description: End-to-end vertical slice (D1 + Hono API + React UI + tests)
+title: "[SXX] Short slice title"
+labels: ["type:slice"]
+body:
+  - type: input
+    id: slice_id
+    attributes:
+      label: Slice ID
+      placeholder: "S30"
+    validations:
+      required: true
+  - type: dropdown
+    id: wave
+    attributes:
+      label: Wave
+      options:
+        - Wave 0 — Foundation
+        - Wave 1 — The Brain
+        - Wave 2 — Voice I/O
+        - Wave 3 — Hands-Free Assistant
+        - Wave 4 — Skills & Memory
+        - Wave 5 — Hardening & Release
+    validations:
+      required: true
+  - type: input
+    id: epic
+    attributes:
+      label: Parent Epic
+      placeholder: "E4 — Streaming Chat & Conversations (#4)"
+    validations:
+      required: true
+  - type: textarea
+    id: user_story
+    attributes:
+      label: User Story
+      placeholder: "As a <user>, I want <capability> so that <benefit>."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - [ ] Criterion 1
+        - [ ] Criterion 2
+    validations:
+      required: true
+  - type: checkboxes
+    id: vertical_checklist
+    attributes:
+      label: Vertical Slice Checklist (DoD)
+      options:
+        - label: Checks pass (`pnpm eval:gate`) and CI is green
+        - label: Tests at the right layers; adapters pass their contract suite; guards mutation-checked
+        - label: UI checked in a real browser (axe + keyboard); voice checked with a real mic
+        - label: "`docs/DEVLOG.md` and `docs/BUGS_AND_MITIGATIONS.md` updated"
+        - label: Merged via PR with no attribution lines

@@ -1,0 +1,31 @@
+name: Bug Report
+description: Report a defect and track its root cause and mitigation
+title: "[BUG] Short description of the issue"
+labels: ["type:bug"]
+body:
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - P0 — Critical (Data loss / Outage / Auth bypass)
+        - P1 — High (Core workflow broken)
+        - P2 — Medium (UX glitch / Edge case)
+        - P3 — Low (Cosmetic)
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Go to '...'
+        2. Say '...' or click '...'
+        3. Observe error...
+    validations:
+      required: true
+  - type: textarea
+    id: mitigation
+    attributes:
+      label: Suspected Root Cause & Mitigation
+      placeholder: Also log P0/P1 bugs in docs/BUGS_AND_MITIGATIONS.md once diagnosed.
