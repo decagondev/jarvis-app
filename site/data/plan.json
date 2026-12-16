@@ -1,0 +1,537 @@
+{
+  "snapshot": "2026-12-16",
+  "stages": [
+    {
+      "name": "Stage 0 — Plan & Bootstrap",
+      "waves": [],
+      "gate": "This roadmap, architecture, methodology, living docs and ADRs committed; GitHub labels, milestones, epics, slices and the Jarvis delivery board created; repo public with main protected."
+    },
+    {
+      "name": "Stage 1 — Walking Skeleton",
+      "waves": [
+        0
+      ],
+      "gate": "A signed-in user sees the shell on the live *.workers.dev URL; pnpm eval:gate and CI green; pnpm smoke passes against production; the devlog site builds in CI, renders every devlog entry and the bugs register, and is published once the owner approves."
+    },
+    {
+      "name": "Stage 2 — Text Assistant (MVP-1)",
+      "waves": [
+        1
+      ],
+      "gate": "Same conversation streamed from at least OpenAI, Anthropic, Groq and Ollama (browser-direct); keys verified encrypted in D1; conversations persist; the site shows the plan, quality, providers and engineering notes."
+    },
+    {
+      "name": "Stage 3 — Voice Assistant (MVP-2)",
+      "waves": [
+        2
+      ],
+      "gate": "Push-to-talk → spoken reply works with browser engines and with server engines; time-to-first-audio logged and under target with a fast model."
+    },
+    {
+      "name": "Stage 4 — Hands-Free Jarvis (v0.1-beta)",
+      "waves": [
+        3
+      ],
+      "gate": "\"Hey Jarvis\" → question → spoken answer → interrupt → follow-up, all without touching the keyboard; personas switchable."
+    },
+    {
+      "name": "Stage 5 — Capable Assistant",
+      "waves": [
+        4
+      ],
+      "gate": "Jarvis uses tools and remembers facts across conversations; usage dashboard shows real numbers."
+    },
+    {
+      "name": "Stage 6 — Release v0.1.0",
+      "waves": [
+        5
+      ],
+      "gate": "Hardening done, PWA installable, a11y audit clean, docs, screenshots, voice demos and latency pages on the site, v0.1.0 tagged with a GitHub Release."
+    }
+  ],
+  "waves": [
+    {
+      "number": 0,
+      "name": "Foundation",
+      "description": "Walking skeleton on Cloudflare (Hono + D1 + Vite React), CI and eval gate, deploy, auth, the app shell and the devlog site, published from day one (S01–S05, S30–S32).",
+      "epics": [
+        {
+          "id": "E1",
+          "title": "Platform Foundation & CI/CD",
+          "goal": "A repeatable, type-safe Cloudflare Workers + Hono + D1 + Vite React pipeline with an eval gate, CI and a one-command deploy.",
+          "issue": 1,
+          "url": "https://github.com/decagondev/jarvis-app/issues/1",
+          "slices": [
+            {
+              "id": "S01",
+              "title": "Walking Skeleton & D1 Health Check",
+              "size": "S",
+              "priority": "p0",
+              "issue": 12,
+              "url": "https://github.com/decagondev/jarvis-app/issues/12",
+              "status": "Done"
+            },
+            {
+              "id": "S02",
+              "title": "Schema Pipeline, CI & Eval Gate",
+              "size": "M",
+              "priority": "p0",
+              "issue": 13,
+              "url": "https://github.com/decagondev/jarvis-app/issues/13",
+              "status": "Done"
+            },
+            {
+              "id": "S03",
+              "title": "One-Command Cloudflare Deploy & Smoke Test",
+              "size": "S",
+              "priority": "p1",
+              "issue": 14,
+              "url": "https://github.com/decagondev/jarvis-app/issues/14",
+              "status": "Done"
+            }
+          ]
+        },
+        {
+          "id": "E2",
+          "title": "Identity & App Shell",
+          "goal": "Secure accounts and a responsive, themed shell that every later feature plugs into.",
+          "issue": 2,
+          "url": "https://github.com/decagondev/jarvis-app/issues/2",
+          "slices": [
+            {
+              "id": "S04",
+              "title": "Accounts & Protected Routes (Better Auth)",
+              "size": "M",
+              "priority": "p0",
+              "issue": 15,
+              "url": "https://github.com/decagondev/jarvis-app/issues/15",
+              "status": "Done"
+            },
+            {
+              "id": "S05",
+              "title": "App Shell, Design Tokens & Settings Layout",
+              "size": "M",
+              "priority": "p1",
+              "issue": 16,
+              "url": "https://github.com/decagondev/jarvis-app/issues/16",
+              "status": "Done"
+            }
+          ]
+        },
+        {
+          "id": "E12",
+          "title": "Devlog Site & Project Story",
+          "goal": "A public project site generated from the repo's own living docs and data (devlog, bugs and mitigations, plan, quality, engineering notes, gallery), styled like the app and unable to drift from the repo.",
+          "issue": 43,
+          "url": "https://github.com/decagondev/jarvis-app/issues/43",
+          "slices": [
+            {
+              "id": "S30",
+              "title": "Devlog Site Foundation & Design System",
+              "size": "M",
+              "priority": "p1",
+              "issue": 44,
+              "url": "https://github.com/decagondev/jarvis-app/issues/44",
+              "status": "Done"
+            },
+            {
+              "id": "S31",
+              "title": "Devlog & Bugs Pipeline from the Living Docs",
+              "size": "M",
+              "priority": "p1",
+              "issue": 45,
+              "url": "https://github.com/decagondev/jarvis-app/issues/45",
+              "status": "Done"
+            },
+            {
+              "id": "S32",
+              "title": "Publish the Devlog Site (Owner-Gated)",
+              "size": "S",
+              "priority": "p1",
+              "issue": 46,
+              "url": "https://github.com/decagondev/jarvis-app/issues/46",
+              "status": "Done"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 1,
+      "name": "The Brain",
+      "description": "Encrypted provider connections, model discovery and streaming text chat across OpenAI, Anthropic, OpenRouter, Groq, xAI Grok, Ollama and custom APIs, plus the site's status and engineering pages (S06–S12, S33–S34).",
+      "epics": [
+        {
+          "id": "E3",
+          "title": "Provider Connections & Secrets",
+          "goal": "Users connect any supported LLM provider with keys that are encrypted at rest and never returned to the browser.",
+          "issue": 3,
+          "url": "https://github.com/decagondev/jarvis-app/issues/3",
+          "slices": [
+            {
+              "id": "S06",
+              "title": "Encrypted Secrets Vault & First Provider Connection (OpenAI)",
+              "size": "M",
+              "priority": "p0",
+              "issue": 17,
+              "url": "https://github.com/decagondev/jarvis-app/issues/17",
+              "status": "Done"
+            },
+            {
+              "id": "S07",
+              "title": "Provider Preset Registry & All Connection Kinds",
+              "size": "M",
+              "priority": "p0",
+              "issue": 18,
+              "url": "https://github.com/decagondev/jarvis-app/issues/18",
+              "status": "Done"
+            },
+            {
+              "id": "S08",
+              "title": "Model Discovery & Default Model",
+              "size": "M",
+              "priority": "p1",
+              "issue": 19,
+              "url": "https://github.com/decagondev/jarvis-app/issues/19",
+              "status": "Done"
+            }
+          ]
+        },
+        {
+          "id": "E4",
+          "title": "Streaming Chat & Conversations",
+          "goal": "One normalised streaming chat contract across every provider, with persisted conversations.",
+          "issue": 4,
+          "url": "https://github.com/decagondev/jarvis-app/issues/4",
+          "slices": [
+            {
+              "id": "S09",
+              "title": "Streaming Chat Contract, OpenAI-Compatible Adapter & Chat UI",
+              "size": "L",
+              "priority": "p0",
+              "issue": 20,
+              "url": "https://github.com/decagondev/jarvis-app/issues/20",
+              "status": "Done"
+            },
+            {
+              "id": "S10",
+              "title": "Anthropic Streaming Adapter",
+              "size": "M",
+              "priority": "p0",
+              "issue": 21,
+              "url": "https://github.com/decagondev/jarvis-app/issues/21",
+              "status": "Done"
+            },
+            {
+              "id": "S11",
+              "title": "Conversation Persistence & History",
+              "size": "M",
+              "priority": "p1",
+              "issue": 22,
+              "url": "https://github.com/decagondev/jarvis-app/issues/22",
+              "status": "Done"
+            },
+            {
+              "id": "S12",
+              "title": "Ollama Local Reachability (Browser-Direct & Tunnel)",
+              "size": "M",
+              "priority": "p1",
+              "issue": 23,
+              "url": "https://github.com/decagondev/jarvis-app/issues/23",
+              "status": "Done"
+            }
+          ]
+        },
+        {
+          "id": "E12",
+          "title": "Devlog Site & Project Story",
+          "goal": "A public project site generated from the repo's own living docs and data (devlog, bugs and mitigations, plan, quality, engineering notes, gallery), styled like the app and unable to drift from the repo.",
+          "issue": 43,
+          "url": "https://github.com/decagondev/jarvis-app/issues/43",
+          "slices": [
+            {
+              "id": "S33",
+              "title": "Home, Plan, Quality & Providers Pages",
+              "size": "M",
+              "priority": "p2",
+              "issue": 47,
+              "url": "https://github.com/decagondev/jarvis-app/issues/47",
+              "status": "In Progress"
+            },
+            {
+              "id": "S34",
+              "title": "Engineering Notes: Architecture, ADRs, Testing & Known Gaps",
+              "size": "M",
+              "priority": "p2",
+              "issue": 48,
+              "url": "https://github.com/decagondev/jarvis-app/issues/48",
+              "status": "Todo"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "name": "Voice I/O",
+      "description": "Speech-to-text and text-to-speech engines (browser and server), voice picker and a low-latency streaming speech pipeline (S13–S17).",
+      "epics": [
+        {
+          "id": "E5",
+          "title": "Speech-to-Text (Ears)",
+          "goal": "Turn the user's voice into text through interchangeable browser and server STT engines.",
+          "issue": 5,
+          "url": "https://github.com/decagondev/jarvis-app/issues/5",
+          "slices": [
+            {
+              "id": "S13",
+              "title": "Mic Capture, Push-to-Talk & Browser STT",
+              "size": "M",
+              "priority": "p0",
+              "issue": 24,
+              "url": "https://github.com/decagondev/jarvis-app/issues/24",
+              "status": "Todo"
+            },
+            {
+              "id": "S14",
+              "title": "Server STT Engines (OpenAI, Groq Whisper, Workers AI)",
+              "size": "M",
+              "priority": "p0",
+              "issue": 25,
+              "url": "https://github.com/decagondev/jarvis-app/issues/25",
+              "status": "Todo"
+            }
+          ]
+        },
+        {
+          "id": "E6",
+          "title": "Text-to-Speech (Mouth)",
+          "goal": "Speak replies through interchangeable TTS engines with selectable voices and low time-to-first-audio.",
+          "issue": 6,
+          "url": "https://github.com/decagondev/jarvis-app/issues/6",
+          "slices": [
+            {
+              "id": "S15",
+              "title": "Browser TTS & Spoken Replies",
+              "size": "S",
+              "priority": "p0",
+              "issue": 26,
+              "url": "https://github.com/decagondev/jarvis-app/issues/26",
+              "status": "Todo"
+            },
+            {
+              "id": "S16",
+              "title": "Server TTS Engines, Voice Picker & Preview",
+              "size": "M",
+              "priority": "p0",
+              "issue": 27,
+              "url": "https://github.com/decagondev/jarvis-app/issues/27",
+              "status": "Todo"
+            },
+            {
+              "id": "S17",
+              "title": "Streaming Speech Pipeline (Sentence Chunking & Queued Playback)",
+              "size": "L",
+              "priority": "p0",
+              "issue": 28,
+              "url": "https://github.com/decagondev/jarvis-app/issues/28",
+              "status": "Todo"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "name": "Hands-Free Assistant",
+      "description": "Voice session state machine and orb, VAD hands-free mode, barge-in, wake word and assistant profiles (S18–S22).",
+      "epics": [
+        {
+          "id": "E7",
+          "title": "Conversational Voice Loop",
+          "goal": "A natural, hands-free conversation: listen, think, speak, be interrupted, wake on a phrase.",
+          "issue": 7,
+          "url": "https://github.com/decagondev/jarvis-app/issues/7",
+          "slices": [
+            {
+              "id": "S18",
+              "title": "Voice Session State Machine & Orb UI",
+              "size": "M",
+              "priority": "p0",
+              "issue": 29,
+              "url": "https://github.com/decagondev/jarvis-app/issues/29",
+              "status": "Todo"
+            },
+            {
+              "id": "S19",
+              "title": "Hands-Free Mode with Voice Activity Detection",
+              "size": "M",
+              "priority": "p0",
+              "issue": 30,
+              "url": "https://github.com/decagondev/jarvis-app/issues/30",
+              "status": "Todo"
+            },
+            {
+              "id": "S20",
+              "title": "Barge-In (Interrupt Jarvis by Speaking)",
+              "size": "M",
+              "priority": "p1",
+              "issue": 31,
+              "url": "https://github.com/decagondev/jarvis-app/issues/31",
+              "status": "Todo"
+            },
+            {
+              "id": "S21",
+              "title": "Wake Word (\"Hey Jarvis\")",
+              "size": "L",
+              "priority": "p2",
+              "issue": 32,
+              "url": "https://github.com/decagondev/jarvis-app/issues/32",
+              "status": "Todo"
+            }
+          ]
+        },
+        {
+          "id": "E8",
+          "title": "Assistant Profiles",
+          "goal": "Named assistants that bundle persona, model and voice so the user can switch who they talk to.",
+          "issue": 8,
+          "url": "https://github.com/decagondev/jarvis-app/issues/8",
+          "slices": [
+            {
+              "id": "S22",
+              "title": "Assistant Profiles (Persona + Model + Voice)",
+              "size": "M",
+              "priority": "p1",
+              "issue": 33,
+              "url": "https://github.com/decagondev/jarvis-app/issues/33",
+              "status": "Todo"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "name": "Skills & Memory",
+      "description": "Tool calling, long-term memory, web skills and a usage/latency dashboard (S23–S26).",
+      "epics": [
+        {
+          "id": "E9",
+          "title": "Skills & Memory",
+          "goal": "Let the assistant act (tools) and remember (long-term memory) through a provider-agnostic tool contract.",
+          "issue": 9,
+          "url": "https://github.com/decagondev/jarvis-app/issues/9",
+          "slices": [
+            {
+              "id": "S23",
+              "title": "Tool-Calling Framework & Built-in Tools",
+              "size": "L",
+              "priority": "p1",
+              "issue": 34,
+              "url": "https://github.com/decagondev/jarvis-app/issues/34",
+              "status": "Todo"
+            },
+            {
+              "id": "S24",
+              "title": "Long-Term Memory",
+              "size": "M",
+              "priority": "p1",
+              "issue": 35,
+              "url": "https://github.com/decagondev/jarvis-app/issues/35",
+              "status": "Todo"
+            },
+            {
+              "id": "S25",
+              "title": "Web Skills (Weather & Web Fetch)",
+              "size": "M",
+              "priority": "p2",
+              "issue": 36,
+              "url": "https://github.com/decagondev/jarvis-app/issues/36",
+              "status": "Todo"
+            }
+          ]
+        },
+        {
+          "id": "E10",
+          "title": "Observability & Usage",
+          "goal": "Make cost, tokens and latency visible per provider, model and conversation.",
+          "issue": 10,
+          "url": "https://github.com/decagondev/jarvis-app/issues/10",
+          "slices": [
+            {
+              "id": "S26",
+              "title": "Usage, Cost & Latency Dashboard",
+              "size": "M",
+              "priority": "p2",
+              "issue": 37,
+              "url": "https://github.com/decagondev/jarvis-app/issues/37",
+              "status": "Todo"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "name": "Hardening & Release",
+      "description": "Rate limits, provider fallback, PWA and accessibility, screenshot docs the v0.1.0 release and the site's gallery and demo pages (S27–S29, S35).",
+      "epics": [
+        {
+          "id": "E11",
+          "title": "Resilience, PWA & Release",
+          "goal": "Production hardening, installable app, accessibility and the first public release.",
+          "issue": 11,
+          "url": "https://github.com/decagondev/jarvis-app/issues/11",
+          "slices": [
+            {
+              "id": "S27",
+              "title": "Rate Limits, Provider Fallback & Resilient Errors",
+              "size": "M",
+              "priority": "p1",
+              "issue": 38,
+              "url": "https://github.com/decagondev/jarvis-app/issues/38",
+              "status": "Todo"
+            },
+            {
+              "id": "S28",
+              "title": "PWA, Shortcuts & Accessibility Audit",
+              "size": "M",
+              "priority": "p2",
+              "issue": 39,
+              "url": "https://github.com/decagondev/jarvis-app/issues/39",
+              "status": "Todo"
+            },
+            {
+              "id": "S29",
+              "title": "Screenshot Docs, Changelog & v0.1.0 Release",
+              "size": "M",
+              "priority": "p1",
+              "issue": 40,
+              "url": "https://github.com/decagondev/jarvis-app/issues/40",
+              "status": "Todo"
+            }
+          ]
+        },
+        {
+          "id": "E12",
+          "title": "Devlog Site & Project Story",
+          "goal": "A public project site generated from the repo's own living docs and data (devlog, bugs and mitigations, plan, quality, engineering notes, gallery), styled like the app and unable to drift from the repo.",
+          "issue": 43,
+          "url": "https://github.com/decagondev/jarvis-app/issues/43",
+          "slices": [
+            {
+              "id": "S35",
+              "title": "Gallery, Voice Demos, Latency & Release Pages",
+              "size": "M",
+              "priority": "p2",
+              "issue": 49,
+              "url": "https://github.com/decagondev/jarvis-app/issues/49",
+              "status": "Todo"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ The project site presents this repository's own docs: the roadmap, the architect
 | `pnpm site:build` | Builds the site into `site-dist/` (git-ignored). |
 | `pnpm site:dev` | Builds, serves on <http://localhost:4321> and rebuilds when `docs/`, `site/`, `scripts/site/` or the design tokens change. |
 | `pnpm site:audit` | Real-browser check with the installed Chrome or Edge (playwright-core): axe on every page in both themes at 1280 px and 360 px, including colour contrast; no horizontal overflow; theme toggle, search and the 404 page. `-- --shots <dir>` saves a screenshot of every page for a human look. Not part of CI (it needs a browser); run it before merging site changes. |
+| `pnpm site:snapshot` | Refreshes `site/data/plan.json` (the plan joined with each slice's issue and its board status, read with your `gh` login) and `site/data/quality.json` (a full Vitest run grouped by layer and contract suite). Commit both. Run at each wave close-out; a test fails if the plan changes without a fresh snapshot. |
 | `pnpm site:diagrams` | Renders every ```` ```mermaid ```` block in `docs/` to light and dark SVGs in `site/diagrams/` with the installed Chrome or Edge, and deletes unused ones. Run it after editing a diagram and commit the SVGs; the build refuses to run with a missing one. |
 | `pnpm site:deploy -- --owner-approved` | Builds and publishes the site; refuses without the flag. See Publishing below. |
 | `pnpm eval:gate` | Includes the site build; the site tests run with the rest of Vitest. |
@@ -19,6 +20,7 @@ The project site presents this repository's own docs: the roadmap, the architect
 | :--- | :--- | :--- |
 | Build | `scripts/site/build.mjs` | Collects pages, renders each into the layout, copies assets, writes `search-index.json`. The footer date is the last commit's date, so the same commit always builds the same site. |
 | Pages | `scripts/site/pages.mjs`, `home.mjs` | Page definitions: home, roadmap, architecture, process, deployment, known gaps, decisions index and one page per ADR, plus a 404. |
+| Status pages | `scripts/site/status.mjs`, `snapshot.mjs` | Plan (stages with exit gates and progress, a page per wave with every slice, its status and issue), Quality (tests by layer, contract suites per adapter, the gate, the audits) and Providers (the roadmap's capability matrix, each capability marked shipped or planned by the slice that delivers it). The matrix is kept in step with `src/shared/providers/presets.ts` by `matrix.test.ts`. |
 | Markdown | `scripts/site/markdown.mjs` | `marked` with renderers for GitHub-style heading ids, keyboard-reachable code and table regions, and static checklists. |
 | Links | `scripts/site/links.mjs` | Maps relative links in the docs (`ARCHITECTURE.md#x`, `adr/0003-….md`) to site URLs; anything without a page renders as plain text. New ADRs are picked up from disk. |
 | Layout | `scripts/site/layout.mjs` | Skip link, header navigation, search dialog, theme toggle and footer with the snapshot date and version. |

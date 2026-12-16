@@ -168,7 +168,7 @@ export function waveProgress(entries, slicesJson) {
   });
 }
 
-/** Stages from the roadmap's "Delivery Stages & Exit Gates" table: [{ name, waves: number[] }]. */
+/** Stages from the roadmap's "Delivery Stages & Exit Gates" table: [{ name, waves: number[], gate }]. */
 export function parseStages(roadmapMarkdown) {
   const table = new Marked({ gfm: true })
     .lexer(roadmapMarkdown)
@@ -177,6 +177,7 @@ export function parseStages(roadmapMarkdown) {
   return table.rows.map((r) => ({
     name: stripHtml(renderInline(r[0].text)),
     waves: [...r[1].text.matchAll(/Wave (\d+)/g)].map((m) => Number(m[1])),
+    gate: r[2] ? stripHtml(renderInline(r[2].text)) : "",
   }));
 }
 
@@ -259,7 +260,8 @@ export function buildDevlogPages({
   const entries = parseDevlog(devlogMarkdown);
   const registers = parseRegisters(registerMarkdown);
   const waves = waveProgress(entries, slicesJson);
-  const stage = currentStage(parseStages(roadmapMarkdown), waves);
+  const stages = parseStages(roadmapMarkdown);
+  const stage = currentStage(stages, waves);
   const latest = entries[entries.length - 1];
   const ctx = { waves, repo: links.repo };
   const pages = [];
@@ -333,7 +335,7 @@ ${whereItIsNow({ entries, waves, stage })}
   ];
   pages.push(bugs);
 
-  return { pages, entries, registers, waves, stage };
+  return { pages, entries, registers, waves, stage, stages };
 }
 
 const SEVERITIES = ["P0", "P1", "P2", "P3"];

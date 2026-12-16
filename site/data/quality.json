@@ -1,0 +1,166 @@
+{
+  "snapshot": "2026-12-16",
+  "commit": "37295d1",
+  "total": 487,
+  "passed": 487,
+  "files": 49,
+  "layers": [
+    {
+      "id": "shared",
+      "name": "Shared logic",
+      "how": "Plain unit tests of code both runtimes use: parsers, validators, the SSRF guard, context and errors.",
+      "files": 7,
+      "tests": 66
+    },
+    {
+      "id": "contracts",
+      "name": "Adapters and contracts",
+      "how": "Every provider adapter runs the same contract suite against recorded wire formats, plus adapter-specific tests.",
+      "files": 6,
+      "tests": 134
+    },
+    {
+      "id": "api",
+      "name": "API routes",
+      "how": "Requests through the real Hono app with D1 simulated by node:sqlite: auth, ownership (IDOR), validation and streaming.",
+      "files": 11,
+      "tests": 88
+    },
+    {
+      "id": "ui",
+      "name": "UI components",
+      "how": "React components in jsdom with Testing Library and axe: behaviour, keyboard use and accessibility.",
+      "files": 16,
+      "tests": 105
+    },
+    {
+      "id": "architecture",
+      "name": "Architecture rules",
+      "how": "Import boundaries between client, worker and shared code, checked on every file.",
+      "files": 1,
+      "tests": 4
+    },
+    {
+      "id": "site",
+      "name": "Site generator",
+      "how": "Every page, link and anchor of this site, axe on every page, the devlog and register parsers and the diagrams.",
+      "files": 5,
+      "tests": 75
+    },
+    {
+      "id": "tooling",
+      "name": "Tooling",
+      "how": "Deploy, smoke and gate scripts.",
+      "files": 3,
+      "tests": 15
+    }
+  ],
+  "contracts": [
+    {
+      "port": "ModelCatalog",
+      "kinds": [
+        {
+          "kind": "anthropic",
+          "tests": 3
+        },
+        {
+          "kind": "custom",
+          "tests": 3
+        },
+        {
+          "kind": "groq",
+          "tests": 3
+        },
+        {
+          "kind": "ollama",
+          "tests": 3
+        },
+        {
+          "kind": "openai",
+          "tests": 3
+        },
+        {
+          "kind": "openrouter",
+          "tests": 3
+        },
+        {
+          "kind": "xai",
+          "tests": 3
+        }
+      ]
+    },
+    {
+      "port": "ChatModel",
+      "kinds": [
+        {
+          "kind": "anthropic",
+          "tests": 9
+        },
+        {
+          "kind": "custom",
+          "tests": 9
+        },
+        {
+          "kind": "groq",
+          "tests": 9
+        },
+        {
+          "kind": "ollama",
+          "tests": 9
+        },
+        {
+          "kind": "openai",
+          "tests": 9
+        },
+        {
+          "kind": "openrouter",
+          "tests": 9
+        },
+        {
+          "kind": "xai",
+          "tests": 9
+        }
+      ]
+    },
+    {
+      "port": "ConnectionTester",
+      "kinds": [
+        {
+          "kind": "anthropic",
+          "tests": 4
+        },
+        {
+          "kind": "custom",
+          "tests": 5
+        },
+        {
+          "kind": "groq",
+          "tests": 4
+        },
+        {
+          "kind": "ollama",
+          "tests": 5
+        },
+        {
+          "kind": "openai",
+          "tests": 4
+        },
+        {
+          "kind": "openrouter",
+          "tests": 4
+        },
+        {
+          "kind": "xai",
+          "tests": 4
+        }
+      ]
+    }
+  ],
+  "gate": [
+    "Lint & format (Biome)",
+    "Typecheck (app, worker, tests)",
+    "Tests (Vitest)",
+    "Production build",
+    "Site build"
+  ]
+}

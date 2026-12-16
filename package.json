@@ -25,7 +25,8 @@
     "site:audit": "node scripts/site/audit.mjs",
     "site:deploy": "node scripts/site/deploy.mjs",
     "smoke": "node scripts/smoke/health.mjs",
-    "site:diagrams": "node scripts/site/diagrams.mjs"
+    "site:diagrams": "node scripts/site/diagrams.mjs",
+    "site:snapshot": "node scripts/site/snapshot.mjs"
   },
   "dependencies": {
     "@hono/zod-validator": "^0.9.1",

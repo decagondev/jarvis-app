@@ -570,3 +570,33 @@ A chronological engineering journal recording decisions, progress, surprises and
 ### Next Up
 - **S33:** the plan, quality and providers pages and the home page's stage cards.
 
+---
+
+## Entry #021 — S33: Home, Plan, Quality & Providers Pages (#47)
+**Date:** 2026-12-16 | **Slice(s):** `S33` | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **`pnpm site:snapshot`** writes two committed snapshots:
+  - `site/data/plan.json`: the plan from `slices.json` and the roadmap, joined with each slice's issue and its status on the delivery board, read with the owner's `gh` login.
+  - `site/data/quality.json`: a full Vitest run grouped into layers (shared logic, adapters and contracts, API routes, UI, architecture, site, tooling), the contract suites per port and provider, and the gate's steps.
+- **Plan pages:** stages with exit gates and progress bars, then a page per wave listing each epic's slices with size, priority, a status pill and the issue link.
+- **Quality page:** tests by layer and how each layer is tested, a provider × port grid of contract suites, the gate, and the real-browser audits.
+- **Providers & voices page:** the roadmap's capability matrix. Each capability is marked *shipped* or *planned* by the slice that delivers it, read from the devlog.
+- **Home page:** stat cards for slices shipped, current stage, tests, bugs fixed and waves complete, plus stage cards with progress bars. The current stage is highlighted.
+
+### Key Decisions & Trade-offs
+- **Snapshots, not live calls.** The build stays offline and deterministic: the same commit builds the same site. Freshness is a close-out step in METHODOLOGY. A test fails if the plan changes without a new snapshot, and another fails if the quality snapshot recorded a failure.
+- **The matrix test runs on the code side** (`src/shared/providers/matrix.test.ts`). Every preset must have a roadmap row whose capabilities and transport match, so the page cannot promise what the code does not offer, or hide what it does.
+- **Shipped status comes from the devlog**, which defines "done" for the whole site, rather than from the board snapshot, so the home page and the providers page agree.
+
+### Gotchas / Friction
+- The real-browser audit caught `label-content-name-mismatch` on the epic issue links: the accessible name ("Epic E3 issue on GitHub") did not contain the visible text "#3". jsdom's axe run did not flag it. Fixed by naming the link "Epic E3, issue #3 on GitHub".
+- The first matrix rendering stripped inline code to plain text, which left stray spaces ("( /api/tags )"). Cells now keep the roadmap's inline HTML, and the shipped/planned pill replaces the tick.
+
+### Verification
+- Gate green. New tests cover the plan matching `slices.json` and the roadmap, the issue and board join, the wave pages, the layer and contract grouping, the committed quality snapshot, shipped marks and the matrix against every preset. Removing Groq's STT capability fails the matrix test (mutation check).
+- `pnpm site:audit` passed on all 46 pages in both themes at 1280 and 360 px. I also checked the home, plan, wave, providers and quality pages by eye in screenshots.
+
+### Next Up
+- **S34:** engineering notes: the testing strategy page, known gaps, the ADR index and the check that every cited BUG and RISK id exists.
+

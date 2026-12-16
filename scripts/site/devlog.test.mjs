@@ -155,8 +155,9 @@ describe("progress and stages", () => {
   const stages = parseStages(read("docs/PRODUCT_ROADMAP.md"));
 
   it("reads the stages and their waves from the roadmap", () => {
-    expect(stages[0]).toEqual({ name: "Stage 0 — Plan & Bootstrap", waves: [] });
-    expect(stages[1]).toEqual({ name: "Stage 1 — Walking Skeleton", waves: [0] });
+    expect(stages[0]).toMatchObject({ name: "Stage 0 — Plan & Bootstrap", waves: [] });
+    expect(stages[1]).toMatchObject({ name: "Stage 1 — Walking Skeleton", waves: [0] });
+    expect(stages[2].gate).toMatch(/^Same conversation streamed from at least OpenAI/);
     expect(stages.length).toBe(7);
   });
 
