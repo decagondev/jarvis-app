@@ -1,10 +1,12 @@
+import { checkServerBaseUrl } from "../../../shared/net/base-url";
 import type { ConnectionTestResult } from "../../../shared/ports/connection-tester";
-import type { SecretVault } from "../../../shared/ports/vault";
+import type { SealedSecret, SecretVault } from "../../../shared/ports/vault";
 import { PROVIDER_KINDS, type ProviderKind } from "../../../shared/providers/presets";
 import { maskKey } from "../../../shared/utils/mask";
 import type {
   ConnectionView,
   CreateConnectionInput,
+  ExtraHeaders,
   UpdateConnectionInput,
 } from "../../../shared/validators/connections";
 import { newId } from "../../lib/id";
@@ -17,58 +19,95 @@ export type ConnectionsDeps = {
   vault: () => SecretVault;
   providers: ProviderRegistry;
   adapterDeps: AdapterDeps;
+  /** Local development only: lets http:// and private hosts through the SSRF guard. */
+  allowPrivateBaseUrls: boolean;
 };
+
+/** A request the service refuses for a reason the user can fix (mapped to 400). */
+export class ConnectionInputError extends Error {
+  constructor(
+    readonly field: "apiKey" | "baseUrl" | "headers",
+    message: string,
+  ) {
+    super(message);
+    this.name = "ConnectionInputError";
+  }
+}
 
 /** Additional authenticated data for a sealed key: binds it to its owner and row. */
 export const keyContext = (userId: string, id: string) => `provider_connections:${userId}:${id}`;
+const headersContext = (userId: string, id: string) => `${keyContext(userId, id)}:headers`;
+
+/** `extra_headers` column: header names in the clear (for display), values sealed. */
+type StoredHeaders = { names: string[]; sealed: SealedSecret };
 
 const isKind = (k: string): k is ProviderKind => (PROVIDER_KINDS as readonly string[]).includes(k);
+const parseStoredHeaders = (raw: string | null): StoredHeaders | null =>
+  raw ? (JSON.parse(raw) as StoredHeaders) : null;
 
-/** The public shape of a row: a masked hint only, never ciphertext, IV or plaintext. */
+/** The public shape of a row: a masked hint and header names only, never ciphertext, IV or plaintext. */
 export function toView(row: ConnectionRow): ConnectionView {
   return {
     id: row.id,
     kind: row.kind as ProviderKind,
     label: row.label,
+    baseUrl: row.baseUrl,
     keyHint: row.keyHint,
+    headerNames: parseStoredHeaders(row.extraHeaders)?.names ?? [],
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
   };
 }
 
-async function sealKey(deps: ConnectionsDeps, userId: string, id: string, apiKey: string) {
-  const sealed = await deps.vault().seal(apiKey, keyContext(userId, id));
-  return {
-    keyCiphertext: sealed.ciphertext,
-    keyIv: sealed.iv,
-    keyVersion: sealed.keyVersion,
-    keyHint: maskKey(apiKey),
+export function connectionsService(deps: ConnectionsDeps) {
+  const guardBaseUrl = (raw: string) => {
+    const check = checkServerBaseUrl(raw, { allowPrivate: deps.allowPrivateBaseUrls });
+    if (!check.ok) throw new ConnectionInputError("baseUrl", check.reason);
+    return check.url;
   };
-}
 
-/** Opens the key in memory for the length of the request. The result must never be logged or returned. */
-export async function resolveConnection(deps: ConnectionsDeps, row: ConnectionRow): Promise<ResolvedConnection> {
-  if (!isKind(row.kind)) throw new Error(`Unknown provider kind: ${row.kind}`);
-  const preset = deps.providers.get(row.kind);
-  const apiKey =
-    row.keyCiphertext && row.keyIv && row.keyVersion
-      ? await deps
-          .vault()
-          .open(
+  const sealKey = async (userId: string, id: string, apiKey: string) => {
+    const sealed = await deps.vault().seal(apiKey, keyContext(userId, id));
+    return {
+      keyCiphertext: sealed.ciphertext,
+      keyIv: sealed.iv,
+      keyVersion: sealed.keyVersion,
+      keyHint: maskKey(apiKey),
+    };
+  };
+
+  const sealHeaders = async (userId: string, id: string, headers: ExtraHeaders) => {
+    const names = Object.keys(headers);
+    if (names.length === 0) return { extraHeaders: null };
+    const sealed = await deps.vault().seal(JSON.stringify(headers), headersContext(userId, id));
+    return { extraHeaders: JSON.stringify({ names, sealed } satisfies StoredHeaders) };
+  };
+
+  /** Opens the secrets in memory for this request. The result must never be logged or returned. */
+  const resolve = async (row: ConnectionRow): Promise<ResolvedConnection> => {
+    if (!isKind(row.kind)) throw new Error(`Unknown provider kind: ${row.kind}`);
+    const preset = deps.providers.get(row.kind);
+    // Checked again before every outbound call, not only when saved (defence in depth).
+    const baseUrl = guardBaseUrl(row.baseUrl ?? preset.defaultBaseUrl);
+    const vault = row.keyCiphertext || row.extraHeaders ? deps.vault() : null;
+    const apiKey =
+      vault && row.keyCiphertext && row.keyIv && row.keyVersion
+        ? await vault.open(
             { ciphertext: row.keyCiphertext, iv: row.keyIv, keyVersion: row.keyVersion },
             keyContext(row.userId, row.id),
           )
-      : null;
-  return {
-    kind: row.kind,
-    baseUrl: row.baseUrl ?? preset.defaultBaseUrl,
-    apiKey,
-    extraHeaders: row.extraHeaders ? (JSON.parse(row.extraHeaders) as Record<string, string>) : {},
+        : null;
+    const stored = parseStoredHeaders(row.extraHeaders);
+    const extraHeaders =
+      vault && stored
+        ? (JSON.parse(await vault.open(stored.sealed, headersContext(row.userId, row.id))) as Record<string, string>)
+        : {};
+    return { kind: row.kind, baseUrl, apiKey, extraHeaders };
   };
-}
 
-export function connectionsService(deps: ConnectionsDeps) {
   return {
+    resolve,
+
     async list(userId: string) {
       return (await deps.repo.list(userId)).map(toView);
     },
@@ -76,13 +115,15 @@ export function connectionsService(deps: ConnectionsDeps) {
     async create(userId: string, input: CreateConnectionInput) {
       const id = newId();
       const now = new Date();
-      const key = await sealKey(deps, userId, id, input.apiKey);
+      const baseUrl = input.baseUrl ? guardBaseUrl(input.baseUrl) : null;
       await deps.repo.insert({
         id,
         userId,
         kind: input.kind,
         label: input.label,
-        ...key,
+        baseUrl,
+        ...(input.apiKey ? await sealKey(userId, id, input.apiKey) : {}),
+        ...(input.headers ? await sealHeaders(userId, id, input.headers) : {}),
         createdAt: now,
         updatedAt: now,
       });
@@ -93,10 +134,23 @@ export function connectionsService(deps: ConnectionsDeps) {
 
     async update(userId: string, id: string, input: UpdateConnectionInput) {
       const existing = await deps.repo.get(userId, id);
-      if (!existing) return null;
+      if (!existing || !isKind(existing.kind)) return null;
+      const preset = deps.providers.get(existing.kind);
+      if (input.baseUrl !== undefined && preset.baseUrl === "fixed") {
+        throw new ConnectionInputError("baseUrl", `${preset.label}'s address cannot be changed`);
+      }
+      if (input.headers !== undefined && !preset.allowHeaders) {
+        throw new ConnectionInputError("headers", `${preset.label} does not take extra headers`);
+      }
+      if (input.clearKey && preset.keyRequired) {
+        throw new ConnectionInputError("apiKey", `${preset.label} needs an API key`);
+      }
       const patch = {
         ...(input.label !== undefined ? { label: input.label } : {}),
-        ...(input.apiKey !== undefined ? await sealKey(deps, userId, id, input.apiKey) : {}),
+        ...(input.baseUrl !== undefined ? { baseUrl: guardBaseUrl(input.baseUrl) } : {}),
+        ...(input.apiKey !== undefined ? await sealKey(userId, id, input.apiKey) : {}),
+        ...(input.clearKey ? { keyCiphertext: null, keyIv: null, keyVersion: null, keyHint: null } : {}),
+        ...(input.headers !== undefined ? await sealHeaders(userId, id, input.headers) : {}),
         updatedAt: new Date(),
       };
       const row = await deps.repo.update(userId, id, patch);
@@ -108,7 +162,7 @@ export function connectionsService(deps: ConnectionsDeps) {
     async test(userId: string, id: string, signal: AbortSignal): Promise<ConnectionTestResult | null> {
       const row = await deps.repo.get(userId, id);
       if (!row) return null;
-      const conn = await resolveConnection(deps, row);
+      const conn = await resolve(row);
       return deps.providers.get(conn.kind).createTester(conn, deps.adapterDeps).test(signal);
     },
   };

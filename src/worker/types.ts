@@ -15,6 +15,8 @@ export type Bindings = {
   VAULT_KEY?: string;
   /** Version number of VAULT_KEY, for rotation. Defaults to 1. */
   VAULT_KEY_VERSION?: string;
+  /** "true" lets http:// and private/local base URLs through the SSRF guard. Local development only. */
+  ALLOW_PRIVATE_BASE_URLS?: string;
 };
 
 export type AuthUser = { id: string; name: string; email: string; image: string | null };

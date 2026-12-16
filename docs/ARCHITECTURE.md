@@ -42,7 +42,7 @@ Cloudflare Worker (single deployment)
 | :--- | :--- | :--- |
 | **S — Single Responsibility** | Routes only validate and translate HTTP ↔ service calls. Services hold use-case logic. Adapters only translate between our port and one vendor API. Pure helpers (`SentenceChunker`, `toSpeakable`, `voiceSession` reducer, SSE parser) have no I/O. | Code review checklist; file size kept small; pure helpers have unit tests with no mocks. |
 | **O — Open/Closed** | `ProviderRegistry`, `SpeechEngineRegistry` and `ToolRegistry` take registrations. Adding Mistral, Deepgram or a new tool is a new adapter file + one `register()` line; routes, services and UI read capabilities from the registry. | Registry tests; the connection form and model picker render from preset metadata. |
-| **L — Liskov Substitution** | Every `ChatModel` adapter passes the **same contract test suite** (streaming order, abort, error mapping, usage, tool calls). Same for STT and TTS adapters. A service never checks which adapter it has. | `src/shared/ports/__contracts__/*.contract.ts` run against each adapter with a fake HTTP server. |
+| **L — Liskov Substitution** | Every `ChatModel` adapter passes the **same contract test suite** (streaming order, abort, error mapping, usage, tool calls). Same for STT and TTS adapters. A service never checks which adapter it has. | `src/worker/test-utils/contracts/*.contract.ts` run against each adapter (every provider kind) with an in-process fake HTTP server. |
 | **I — Interface Segregation** | Capabilities are separate ports: `ChatModel`, `ModelCatalog`, `SpeechToText`, `TextToSpeech`, `ConnectionTester`. ElevenLabs implements only `TextToSpeech`; Anthropic implements `ChatModel` + `ModelCatalog`. Presets declare `capabilities: ('chat' \| 'models' \| 'stt' \| 'tts')[]`. | Type system: a registry lookup returns `ChatModel \| undefined` per capability, never a god object. |
 | **D — Dependency Inversion** | Services depend on ports. A per-request `Container` (built in Hono middleware from `c.env`) wires adapters to ports. The client voice controller receives its engines through props/context, so tests inject fakes. | No `import` of an adapter from a service or a React feature component, enforced by the architecture test (`src/architecture.test.ts`) alongside the client/worker/shared boundaries. |
 
@@ -130,7 +130,9 @@ export interface ProviderPreset {
 | `groq` | `https://api.groq.com/openai/v1` | `Authorization: Bearer` | OpenAI-compatible |
 | `xai` | `https://api.x.ai/v1` | `Authorization: Bearer` | OpenAI-compatible |
 | `ollama` | `http://localhost:11434/v1` (browser) or tunnel URL (server) | none / optional bearer | OpenAI-compatible + `/api/tags` for models |
-| `custom` | user supplied | bearer or custom headers | OpenAI-compatible |
+| `custom` | user supplied | bearer and/or extra headers (sealed) | OpenAI-compatible |
+
+Quirks live in the registry, not in branches: OpenRouter's connection test calls `/key` (its model list needs no key) and sends `HTTP-Referer`/`X-Title`; Anthropic sends `anthropic-version`. Hosted presets have a fixed base URL; `ollama` (server transport) and `custom` require one, and every server-side base URL passes `checkServerBaseUrl` (`src/shared/net/base-url.ts`) when saved and again before each outbound call.
 | `elevenlabs` | `https://api.elevenlabs.io/v1` | `xi-api-key` | ElevenLabs TTS |
 | `workers-ai` | binding `env.AI` | none | Workers AI |
 
@@ -195,7 +197,6 @@ All ids are TEXT nanoids; timestamps are integer ms; every user-owned table has 
 src/
   shared/                     # isomorphic: no DOM, no Workers globals
     ports/                    # ChatModel, ModelCatalog, SpeechToText, TextToSpeech, SecretVault, Tool …
-      __contracts__/          # reusable contract test suites for adapters
     streaming/                # SSE encoder/decoder, OpenAI-compatible stream parser
     speech/                   # SentenceChunker, toSpeakable
     validators/               # Zod schemas shared by routes and forms
@@ -209,7 +210,7 @@ src/
     modules/                  # connections/, models/, chat/, conversations/, speech/, assistants/, tools/, memory/, usage/
       <module>/<module>.routes.ts | .service.ts | .repo.ts | *.test.ts
     db/schema.ts
-    test-utils/               # node:sqlite D1 harness, fake provider HTTP server
+    test-utils/               # node:sqlite D1 harness, contracts/ (shared adapter contract suites + fake HTTP server)
   client/
     lib/api.ts                # hc<AppType>, SSE client
     voice/                    # ports.ts, engines/ (browser, server, direct), session.ts (reducer), controller.ts, queue.ts, vad/, wakeword/

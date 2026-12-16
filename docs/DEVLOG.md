@@ -361,3 +361,37 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S07:** the remaining provider presets (Anthropic, OpenRouter, Groq, xAI, Ollama, custom), editable base URLs behind the SSRF guard, and a contract test per kind.
+
+## Entry #014 — S07: Provider Preset Registry & All Connection Kinds (#18)
+**Date:** 2026-12-16 | **Slice(s):** `S07` | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **All seven connection kinds:** OpenAI, Anthropic, OpenRouter, Groq, xAI Grok, Ollama and Custom (OpenAI-compatible). They are presets in shared data (label, base-URL mode, auth style, key required, headers allowed, help text, capabilities), with adapter factories attached in the Worker registry.
+- **One OpenAI-compatible tester for five kinds**, plus an Anthropic tester (`x-api-key`, `anthropic-version`). The quirks live in the registry: OpenRouter tests `/key`, because its model list answers without a key, and it sends attribution headers.
+- **The SSRF guard** (`src/shared/net/base-url.ts`) runs on save and again before every outbound call. A refusal comes back as `400 invalid_input` with the field and a message the form shows on that field.
+- **Extra headers for custom gateways.** The header values are sealed with the vault (bound to the row) and the API shows only their names. Edit can replace the headers, remove them, or remove an optional key.
+- **The form adapts to the preset:** the key is optional for Ollama and Custom, a base URL is required where the preset needs one, and Custom gets a headers box and help text. Ollama's help says plainly that the server needs a public or tunnel URL until S12.
+- **A shared `ConnectionTester` contract** (`src/worker/test-utils/contracts/`) runs for every kind against an in-process fake server that answers 200 only to correctly authenticated requests. It covers ok, wrong key, 5xx, a redirect to the metadata address, unreachable, aborted, and no key where that is allowed.
+
+### Key Decisions & Trade-offs
+- **Hosted providers have fixed URLs.** Letting users point "OpenAI" at an arbitrary host would make the preset meaningless and widen the SSRF surface. Proxies and gateways belong under Custom.
+- **Local-dev override, fenced in.** `ALLOW_PRIVATE_BASE_URLS=true` is useful with Ollama on the same machine, but it is ignored unless the app itself runs on localhost.
+- **Header names in the clear, values sealed.** The list can show what is configured without opening the vault.
+
+### Gotchas / Friction
+- **BUG-013.** A custom `Authorization` header and the stored key were both sent, merged by `fetch`, because a plain object treats header names case-sensitively. Testers now build a `Headers` object. The registry test caught it before merge.
+- Zod 4 replaces custom messages on record keys with "Invalid key in record", so header names are checked in a `superRefine`.
+- The app audit treats any console error as a failure. Chrome logs the deliberate 400 from the guard test, so the audit now allows a 400 during that one step only.
+
+### Verification
+- Gate green with 276 tests, including:
+  - the guard (23 rejected address forms, normalisation, the override);
+  - the validators;
+  - the contract × 7 kinds;
+  - routes: every kind saved, unsafe URLs refused on save and update, a stored unsafe URL never called, the override's localhost fence, fixed-preset rules, sealed headers sent on test and never shown, removing a key or headers, and OpenRouter's path and headers;
+  - the adaptive form and field errors.
+- Mutation checks: removing the re-check before calling, the save-time guard, the loopback range or the https rule each fails tests.
+- `pnpm app:audit` passed in real Chrome. Real OpenAI and Anthropic calls rejected fake keys, and the metadata-address URL was refused with the message on the field.
+
+### Next Up
+- **S08:** model discovery per kind (OpenAI-style `/models`, Anthropic `/models`, Ollama `/api/tags`, OpenRouter metadata), a 24 h cache, the model picker, and a default connection and model.

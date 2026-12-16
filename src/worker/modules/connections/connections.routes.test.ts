@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { call, createTestEnv, signUp, type TestEnv } from "../../test-utils/api";
+import { allowPrivateBaseUrls } from "./connections.routes";
 
 let env: TestEnv;
 afterEach(() => {
@@ -31,7 +32,16 @@ describe("provider connections (S06)", () => {
     const text = await res.text();
     const body = JSON.parse(text);
     expect(body).toMatchObject({ kind: "openai", label: "Work", keyHint: "sk-…abcd" });
-    expect(Object.keys(body).sort()).toEqual(["createdAt", "id", "keyHint", "kind", "label", "updatedAt"]);
+    expect(Object.keys(body).sort()).toEqual([
+      "baseUrl",
+      "createdAt",
+      "headerNames",
+      "id",
+      "keyHint",
+      "kind",
+      "label",
+      "updatedAt",
+    ]);
     const [row] = rawRows();
     expect(text).not.toContain("THISISTHESECRETPART");
     expect(text).not.toContain(String(row.key_ciphertext));
@@ -156,5 +166,120 @@ describe("provider connections (S06)", () => {
     const res = await create(cookie);
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "vault_not_configured" });
+  });
+});
+
+describe("all connection kinds and the SSRF guard (S07)", () => {
+  const custom = { kind: "custom", label: "Gateway", baseUrl: "https://llm.example.com/v1/" };
+
+  it("creates every kind with its preset rules", async () => {
+    const cookie = await setup();
+    for (const kind of ["anthropic", "openrouter", "groq", "xai"]) {
+      expect((await create(cookie, { kind, label: kind, apiKey: KEY })).status).toBe(201);
+    }
+    const ollama = await create(cookie, { kind: "ollama", label: "Tunnel", baseUrl: "https://ollama.example.com/v1" });
+    expect(await ollama.json()).toMatchObject({
+      kind: "ollama",
+      keyHint: null,
+      baseUrl: "https://ollama.example.com/v1",
+    });
+    const gw = await (await create(cookie, custom)).json();
+    expect(gw.baseUrl).toBe("https://llm.example.com/v1");
+    expect(rawRows()).toHaveLength(6);
+  });
+
+  it.each([
+    "https://localhost:11434/v1",
+    "https://127.0.0.1/v1",
+    "https://169.254.169.254/latest",
+    "https://192.168.1.20/v1",
+    "https://[::1]/v1",
+    "http://llm.example.com/v1",
+  ])("refuses to save the unsafe base URL %s", async (baseUrl) => {
+    const cookie = await setup();
+    const res = await create(cookie, { ...custom, baseUrl });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid_input", field: "baseUrl" });
+    expect(rawRows()).toHaveLength(0);
+  });
+
+  it("refuses an unsafe base URL on update and re-checks the stored URL before calling out", async () => {
+    const cookie = await setup();
+    const { id } = await (await create(cookie, custom)).json();
+    const patch = await call(env, `/api/connections/${id}`, {
+      method: "PATCH",
+      cookie,
+      json: { baseUrl: "https://10.0.0.1/v1" },
+    });
+    expect(patch.status).toBe(400);
+    // A row that became unsafe some other way (e.g. an old version) is still never called.
+    env.DB.sqlite.prepare("UPDATE provider_connections SET base_url = ? WHERE id = ?").run("https://127.0.0.1/v1", id);
+    const fetchMock = vi.fn(async () => Response.json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await call(env, `/api/connections/${id}/test`, { method: "POST", cookie });
+    expect(res.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("allows private URLs only with the local-development flag on a localhost app", async () => {
+    env = await createTestEnv({ ALLOW_PRIVATE_BASE_URLS: "true", BETTER_AUTH_URL: "https://jarvis.test" });
+    expect(allowPrivateBaseUrls(env)).toBe(false);
+    expect(allowPrivateBaseUrls({ ...env, BETTER_AUTH_URL: "http://localhost:5173" })).toBe(true);
+    expect(
+      allowPrivateBaseUrls({ ...env, ALLOW_PRIVATE_BASE_URLS: undefined, BETTER_AUTH_URL: "http://localhost:5173" }),
+    ).toBe(false);
+    const cookie = (await signUp(env, "ada@example.com")).cookie;
+    expect((await create(cookie, { ...custom, baseUrl: "http://localhost:11434/v1" })).status).toBe(400);
+  });
+
+  it("refuses to change a fixed provider's address or give it headers, or remove a required key", async () => {
+    const cookie = await setup();
+    const { id } = await (await create(cookie)).json();
+    for (const json of [{ baseUrl: "https://evil.example.com/v1" }, { headers: { "X-A": "1" } }, { clearKey: true }]) {
+      const res = await call(env, `/api/connections/${id}`, { method: "PATCH", cookie, json });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("seals custom headers, shows only their names, and sends them on test", async () => {
+    const cookie = await setup();
+    const res = await create(cookie, { ...custom, apiKey: KEY, headers: { "X-Gateway-Token": "HEADERSECRET-123" } });
+    const text = await res.text();
+    expect(JSON.parse(text).headerNames).toEqual(["X-Gateway-Token"]);
+    expect(text).not.toContain("HEADERSECRET");
+    expect(JSON.stringify(rawRows()[0])).not.toContain("HEADERSECRET");
+    const { id } = JSON.parse(text);
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    await call(env, `/api/connections/${id}/test`, { method: "POST", cookie });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://llm.example.com/v1/models");
+    const headers = new Headers(init?.headers);
+    expect(headers.get("x-gateway-token")).toBe("HEADERSECRET-123");
+    expect(headers.get("authorization")).toBe(`Bearer ${KEY}`);
+  });
+
+  it("removes an optional key and replaces headers", async () => {
+    const cookie = await setup();
+    const { id } = await (await create(cookie, { ...custom, apiKey: KEY, headers: { "X-A": "1" } })).json();
+    const res = await call(env, `/api/connections/${id}`, {
+      method: "PATCH",
+      cookie,
+      json: { clearKey: true, headers: {} },
+    });
+    expect(await res.json()).toMatchObject({ keyHint: null, headerNames: [] });
+    expect(rawRows()[0].key_ciphertext).toBeNull();
+    expect(rawRows()[0].extra_headers).toBeNull();
+  });
+
+  it("sends OpenRouter's attribution headers and tests its key endpoint", async () => {
+    const cookie = await setup();
+    const { id } = await (await create(cookie, { kind: "openrouter", label: "OR", apiKey: KEY })).json();
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    await call(env, `/api/connections/${id}/test`, { method: "POST", cookie });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://openrouter.ai/api/v1/key");
+    expect(new Headers(init?.headers).get("http-referer")).toBe("https://jarvis.test");
   });
 });

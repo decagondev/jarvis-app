@@ -1,0 +1,85 @@
+// SSRF guard for base URLs the Worker will call on a user's behalf (ADR-0005, RISK-04). Pure: no DNS.
+// A hostname that resolves to a private address is a documented known gap (Workers egress cannot reach
+// private networks); literal private addresses, local names and non-https schemes are rejected here.
+
+export type BaseUrlCheck = { ok: true; url: string } | { ok: false; reason: string };
+
+const LOCAL_SUFFIXES = [".localhost", ".local", ".internal", ".lan", ".home.arpa", ".intranet", ".corp"];
+
+function ipv4ToInt(host: string): number | null {
+  const parts = host.split(".");
+  if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p))) return null;
+  const nums = parts.map(Number);
+  if (nums.some((n) => n > 255)) return null;
+  return ((nums[0] << 24) >>> 0) + (nums[1] << 16) + (nums[2] << 8) + nums[3];
+}
+
+const cidr = (base: string, bits: number) => {
+  const start = ipv4ToInt(base) as number;
+  const size = 2 ** (32 - bits);
+  return (n: number) => n >= start && n < start + size;
+};
+
+/** Non-public IPv4 ranges (RFC 6890 and friends), including cloud metadata at 169.254.169.254. */
+const PRIVATE_V4 = [
+  cidr("0.0.0.0", 8),
+  cidr("10.0.0.0", 8),
+  cidr("100.64.0.0", 10),
+  cidr("127.0.0.0", 8),
+  cidr("169.254.0.0", 16),
+  cidr("172.16.0.0", 12),
+  cidr("192.0.0.0", 24),
+  cidr("192.0.2.0", 24),
+  cidr("192.168.0.0", 16),
+  cidr("198.18.0.0", 15),
+  cidr("198.51.100.0", 24),
+  cidr("203.0.113.0", 24),
+  cidr("224.0.0.0", 4),
+  cidr("240.0.0.0", 4),
+];
+
+export const isPrivateIpv4 = (host: string) => {
+  const n = ipv4ToInt(host);
+  return n !== null && PRIVATE_V4.some((inRange) => inRange(n));
+};
+
+/** IPv6 literals are allowed only in global unicast space (2000::/3), excluding documentation. */
+function isBlockedIpv6(bracketed: string): boolean {
+  const host = bracketed.slice(1, -1).toLowerCase();
+  const first = host.split(":")[0];
+  if (!first) return true; // ::, ::1, ::ffff:… (IPv4-mapped) and other compressed-leading forms
+  const hextet = Number.parseInt(first, 16);
+  if (Number.isNaN(hextet) || hextet < 0x2000 || hextet > 0x3fff) return true;
+  return host.startsWith("2001:db8:") || host.startsWith("2001:0db8:");
+}
+
+/** Validates and normalises a base URL for server-side calls. `allowPrivate` is for local development only. */
+export function checkServerBaseUrl(raw: string, opts: { allowPrivate?: boolean } = {}): BaseUrlCheck {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return { ok: false, reason: "Enter a full URL, like https://api.example.com/v1" };
+  }
+  if (url.username || url.password) return { ok: false, reason: "Put credentials in the key or headers, not the URL" };
+  if (url.search || url.hash) return { ok: false, reason: "The base URL cannot have a query string or fragment" };
+  const allowPrivate = opts.allowPrivate === true;
+  if (url.protocol !== "https:" && !(allowPrivate && url.protocol === "http:")) {
+    return { ok: false, reason: "The base URL must use https://" };
+  }
+  if (!allowPrivate) {
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
+    const blocked =
+      host === "localhost" ||
+      LOCAL_SUFFIXES.some((s) => host.endsWith(s)) ||
+      (host.startsWith("[") ? isBlockedIpv6(host) : isPrivateIpv4(host)) ||
+      (!host.startsWith("[") && !host.includes("."));
+    if (blocked) {
+      return {
+        ok: false,
+        reason: "Private, local and internal addresses cannot be reached from the server. Use a public or tunnel URL.",
+      };
+    }
+  }
+  return { ok: true, url: `${url.origin}${url.pathname.replace(/\/+$/, "")}` };
+}

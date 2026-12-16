@@ -28,12 +28,20 @@ function stubConnectionsApi(opts: { testStatus?: number; testBody?: unknown } = 
     const id = url.pathname.split("/")[3];
     if (url.pathname === "/api/connections" && method === "GET") return Response.json(rows);
     if (url.pathname === "/api/connections" && method === "POST") {
-      const key = String(body?.apiKey);
+      if (String(body?.baseUrl ?? "").includes("127.0.0.1")) {
+        return Response.json(
+          { error: "invalid_input", field: "baseUrl", message: "Private addresses cannot be reached." },
+          { status: 400 },
+        );
+      }
+      const key = body?.apiKey ? String(body.apiKey) : null;
       const row: ConnectionView = {
         id: `c${rows.length + 1}`,
-        kind: "openai",
+        kind: (body?.kind as ConnectionView["kind"]) ?? "openai",
         label: String(body?.label),
-        keyHint: `${key.slice(0, 3)}…${key.slice(-4)}`,
+        baseUrl: body?.baseUrl ? String(body.baseUrl) : null,
+        headerNames: Object.keys((body?.headers as object) ?? {}),
+        keyHint: key ? `${key.slice(0, 3)}…${key.slice(-4)}` : null,
         createdAt: 1,
         updatedAt: 1,
       };
@@ -123,7 +131,7 @@ describe("Providers settings (S06)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit Work" }));
     const edit = screen.getByRole("dialog", { name: "Edit Work" });
     expect((within(edit).getByLabelText("New API key") as HTMLInputElement).value).toBe("");
-    expect(within(edit).getByText("Current key: sk-…abcd")).toBeTruthy();
+    expect(within(edit).getByText("Current key: sk-…abcd. Leave blank to keep it.")).toBeTruthy();
     fireEvent.change(within(edit).getByLabelText("Name"), { target: { value: "Home" } });
     fireEvent.click(within(edit).getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
@@ -143,5 +151,50 @@ describe("Providers settings (S06)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it("offers every provider and adapts the form to a custom OpenAI-compatible server", async () => {
+    const calls = stubConnectionsApi();
+    renderProviders();
+    fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a connection" });
+    const select = within(dialog).getByLabelText("Provider") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.text)).toEqual([
+      "OpenAI",
+      "Anthropic",
+      "OpenRouter",
+      "Groq",
+      "xAI Grok",
+      "Ollama",
+      "Custom (OpenAI-compatible)",
+    ]);
+    expect(within(dialog).queryByLabelText("Base URL")).toBeNull();
+    fireEvent.change(select, { target: { value: "custom" } });
+    fireEvent.change(within(dialog).getByLabelText("Base URL"), { target: { value: "https://llm.example.com/v1" } });
+    fireEvent.change(within(dialog).getByLabelText("Extra headers (optional)"), {
+      target: { value: "X-Gateway-Token: abc" },
+    });
+    expect(within(dialog).getByLabelText("API key (optional)")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Custom (OpenAI-compatible) · https://llm.example.com/v1 · key none")).toBeTruthy();
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      kind: "custom",
+      label: "Custom (OpenAI-compatible)",
+      baseUrl: "https://llm.example.com/v1",
+      headers: { "X-Gateway-Token": "abc" },
+    });
+  });
+
+  it("shows the server's refusal of a private base URL on the field", async () => {
+    stubConnectionsApi();
+    renderProviders();
+    fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a connection" });
+    fireEvent.change(within(dialog).getByLabelText("Provider"), { target: { value: "ollama" } });
+    const baseUrl = within(dialog).getByLabelText("Base URL");
+    fireEvent.change(baseUrl, { target: { value: "https://127.0.0.1:11434/v1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText("Private addresses cannot be reached.")).toBeTruthy();
+    expect(baseUrl.getAttribute("aria-invalid")).toBe("true");
   });
 });

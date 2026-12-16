@@ -9,11 +9,23 @@ import { api } from "../../lib/api";
 
 export const CONNECTIONS_KEY = ["connections"] as const;
 
+/** An API failure with a message fit to show, and the form field it belongs to (if any). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function failure(res: Response, action: string): Promise<never> {
-  const body = (await res.json().catch(() => ({}))) as { error?: string };
-  if (body.error === "vault_not_configured") throw new Error("Key storage is not set up on the server yet.");
-  if (body.error === "key_unreadable") throw new Error("The stored key can no longer be read. Enter it again.");
-  throw new Error(`${action} failed (${res.status}).`);
+  const body = (await res.json().catch(() => ({}))) as { error?: string; field?: string; message?: string };
+  if (body.error === "invalid_input" && body.message) throw new ApiError(body.message, body.field);
+  if (body.error === "vault_not_configured") throw new ApiError("Key storage is not set up on the server yet.");
+  if (body.error === "key_unreadable") throw new ApiError("The stored key can no longer be read. Enter it again.");
+  throw new ApiError(`${action} failed (${res.status}).`);
 }
 
 export function useConnections() {
