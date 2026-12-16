@@ -85,6 +85,12 @@ export interface SpeakOptions {
   lang?: string;
 }
 
+/** Speech made ready ahead of its turn (fetched and decoded), played when the one before it ends. */
+export interface SpeechClip {
+  /** Plays the clip; resolves when it has (nearly) finished, or as soon as `signal` aborts (which stops it). */
+  play(signal: AbortSignal): Promise<void>;
+}
+
 /** Text-to-speech as the client uses it, whether it speaks in the browser or plays audio from a server. */
 export interface TextToSpeechEngine {
   readonly id: string;
@@ -96,6 +102,13 @@ export interface TextToSpeechEngine {
    * `signal` aborts (which stops it). Rejects with a VoiceError if speaking fails.
    */
   speak(text: string, opts: SpeakOptions, signal: AbortSignal): Promise<void>;
+  /**
+   * Gets one sentence ready without playing it, so it can start the moment the previous one ends. Engines
+   * without it are queued through `speak`.
+   */
+  prepare?(text: string, opts: SpeakOptions, signal: AbortSignal): Promise<SpeechClip>;
+  /** Called from a click or key press, so later playback isn't blocked by the browser's autoplay rules. */
+  unlock?(): void;
 }
 
 export interface VoiceEngines {

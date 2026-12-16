@@ -57,6 +57,11 @@
     overflow-wrap: anywhere;
     line-height: 1.6;
   }
+  /* The sentence being read aloud (S17), painted with the CSS Custom Highlight API. */
+  ::highlight(jarvis-spoken) {
+    background-color: var(--jv-accent-soft);
+    color: inherit;
+  }
   .md > :first-child {
     margin-top: 0;
   }

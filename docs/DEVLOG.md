@@ -899,3 +899,62 @@ A chronological engineering journal recording decisions, progress, surprises and
 ### Next Up
 - **S17:** the streaming speech pipeline. Sentences are spoken while the reply is still being written, through one playback queue with time-to-first-audio measured.
 
+## Entry #028 — S17: Streaming Speech Pipeline (#28)
+**Date:** 2026-12-16 | **Slice(s):** `S17` | **Wave:** Wave 2 | **Status:** Completed
+
+### What Was Built
+- **`SentenceChunker`** (`src/shared/speech/sentence-chunker.ts`) is pure and fed the reply's Markdown as it streams. It returns each sentence, already speakable, as soon as the whitespace after it arrives. It knows that:
+  - abbreviations (Dr., e.g., etc.), initials, decimals (3.14) and list numbers ("1. ") don't end a sentence;
+  - a line break ends a list item, heading or table row;
+  - a fenced code block becomes one "The code is on screen." note once the block closes, and dots inside it are ignored;
+  - inline code and link Markdown are never split;
+  - a sentence with no full stop is cut at a comma or space after 320 characters.
+- **`SpeechQueue`** (`src/client/voice/speech-queue.ts`) plays sentences in order as they arrive and gets the next two ready while one plays. It is cancellable and reports a failure once. Engines that can't prepare ahead are queued through `speak`.
+- **The client TTS port gains two optional methods:**
+  - `prepare(text)` returns a `SpeechClip` that has been fetched and decoded but not played;
+  - `unlock()` is called from a click or key press.
+- **Server voices play through Web Audio.** One `AudioContext` is resumed when you send, press the microphone or click Read aloud. Each clip is scheduled at the exact end time of the one before it, and the queue is handed the next clip 120 ms early so it can be scheduled on time. Sentences play back to back with no gap. Browsers without Web Audio fall back to an `<audio>` element.
+- **The speaker reads replies while they stream.** The chat panel feeds it the growing reply and ends it when the reply is done.
+  - Stopping the reply silences it at once.
+  - Talking (barge-in) and leaving the conversation also stop it.
+  - Read aloud goes through the same sentence pipeline.
+- **Time to first audio** is measured from sending to the first sentence starting. It is logged to the console per turn and shown with the reply ("first audio 531 ms").
+- **The sentence being spoken is highlighted** in the reply with the CSS Custom Highlight API. A pure finder matches the spoken text to the rendered text on letters and digits only, and moves forward through repeated sentences.
+
+### Key Decisions & Trade-offs
+- **The chunker runs on raw Markdown, then reuses `toSpeakable` on each complete piece.** Splitting the Markdown first keeps code fences, links and inline code whole, so the S15 cleaning rules apply unchanged.
+- **Hand over before a clip ends, not when it ends.** Waiting for `onended` and then starting the next buffer leaves an audible hop. Scheduling at the previous clip's end time needs the next clip in hand a moment before. The abort listener stays until the clip really ends, so stopping still silences its final moment.
+- **Highlight without touching the DOM.** The reply is sanitised HTML set with `dangerouslySetInnerHTML`. Wrapping a sentence in a `<mark>` would mean re-parsing or mutating it on every render. A `Highlight` range paints over it and goes away when cleared.
+- **The first sentence is not merged with the next.** A short opening ("Sure.") is the fastest possible first audio.
+- **Stop cancels speech in the panel itself,** without waiting for the stream to report that it stopped. A stalled stream could otherwise keep talking for seconds.
+
+### Gotchas / Friction
+- The jsdom test for "Stop" passed only once the stream ended, because a gated test stream didn't see the abort. That exposed a real delay: speech was cancelled only when the reply's status changed. Stop now cancels speech directly.
+- The first lookahead test expected sentence N+2 to be prepared with a lookahead of 1. The queue was right and the test was wrong.
+- In the chunker, "no." counts as an abbreviation ("No. 5"), which caught out a boundary test that used "no." as an ordinary word.
+
+### Verification
+- Gate green: 679 tests. New tests:
+  - the chunker, including the same output whatever the delta sizes, abbreviations, initials, decimals, list numbers, code blocks open and closed, inline code, links, long sentences and symbol-only input;
+  - the queue: lookahead, waiting for sentences that haven't arrived, cancel, failure, engines without prepare;
+  - Web Audio scheduling: the next clip starts at the previous clip's end, stop, unlock, the element fallback;
+  - the server engine's `prepare`;
+  - the highlight finder;
+  - through the real chat panel: speech starting mid-stream, Stop silencing speech, time to first audio shown, the highlight moving sentence to sentence.
+- Mutation checks:
+  - preparing only the current sentence (no lookahead) fails the queue tests;
+  - removing the immediate stop fails "stopping the reply stops the speech too";
+  - removing the abbreviation check fails the chunker tests.
+- `pnpm app:audit` passed in real Chrome:
+  - the reply is spoken sentence by sentence;
+  - Chrome's `CSS.highlights` held exactly the sentence being spoken;
+  - time to first audio was shown.
+  - A **real streaming round trip through Workers AI**: the first sentence went to Deepgram Aura on its own, and time to first audio was **531 ms**, against the 1.5 s target, which the audit now enforces.
+- Hearing it on real speakers is a manual check, as before.
+
+### Metrics (voice slices)
+- Time to first audio: 531 ms (local dev, fake fast model, Workers AI Aura voice, Chrome).
+
+### Next Up
+- **Wave 2 close-out:** production migrations 0005–0008, deploy, the live audit, the Stage 3 gate and retrospective, the snapshot and the site.
+
