@@ -7,10 +7,15 @@ import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
  * Drives the recorder (permission, level meter) and the speech-to-text engine from the push-to-talk reducer.
  * `onTranscript` receives each finished transcript once.
  */
-export function usePushToTalk(onTranscript: (text: string) => void, opts: { language?: string } = {}) {
+export function usePushToTalk(
+  onTranscript: (text: string) => void,
+  /** `prefer`: the engine id to use when this browser supports it; otherwise the first supported one. */
+  opts: { language?: string; prefer?: string } = {},
+) {
   const engines = useVoiceEngines();
   const language = opts.language;
-  const choice = useMemo(() => pickSpeechToText(engines), [engines]);
+  const prefer = opts.prefer;
+  const choice = useMemo(() => pickSpeechToText(engines, prefer), [engines, prefer]);
   const [state, dispatch] = useReducer(pushToTalk, IDLE);
   const [level, setLevel] = useState(0);
   // Pressing when voice is unavailable shows why, instead of doing nothing.
@@ -51,7 +56,7 @@ export function usePushToTalk(onTranscript: (text: string) => void, opts: { lang
       {
         onInterim: (text) => current(() => dispatch({ type: "interim", text }))(),
         onFinal: (text) => current(() => dispatch({ type: "final", text }))(),
-        onError: (e) => current(() => dispatch({ type: "error", code: e.code }))(),
+        onError: (e) => current(() => dispatch({ type: "error", code: e.code, message: e.message }))(),
         onEnd: current(() => {
           session.current = null;
           held.current = false;

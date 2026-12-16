@@ -4,7 +4,16 @@ import { call, createTestEnv, signUp, type TestEnv } from "../../test-utils/api"
 let env: TestEnv;
 afterEach(() => env?.DB.close());
 
-const DEFAULTS = { theme: "system", defaultConnectionId: null, defaultModelId: null, voiceAutoSend: true };
+const DEFAULTS = {
+  theme: "system",
+  defaultConnectionId: null,
+  defaultModelId: null,
+  voiceAutoSend: true,
+  sttEngine: "browser",
+  sttConnectionId: null,
+  sttModel: null,
+  sttLanguage: null,
+};
 
 async function addConnection(cookie: string) {
   const res = await call(env, "/api/connections", {

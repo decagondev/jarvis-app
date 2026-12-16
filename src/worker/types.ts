@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
+import type { AiLike } from "./adapters/workers-ai/stt";
 import type { Container } from "./container";
 import type * as schema from "./db/schema";
 
@@ -17,6 +18,8 @@ export type Bindings = {
   VAULT_KEY_VERSION?: string;
   /** "true" lets http:// and private/local base URLs through the SSRF guard. Local development only. */
   ALLOW_PRIVATE_BASE_URLS?: string;
+  /** Workers AI binding: keyless speech-to-text (S14). Absent in tests unless a fake is given. */
+  AI?: AiLike;
 };
 
 export type AuthUser = { id: string; name: string; email: string; image: string | null };

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Link } from "../../lib/router";
+import type { VoicePrefs } from "../voice/prefs";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
 import { type LoadFn, type StreamFn, useChat } from "./useChat";
@@ -11,14 +12,14 @@ export function ChatPanel({
   conversationId = null,
   stream,
   load,
-  voiceAutoSend = true,
+  voice,
 }: {
   empty: React.ReactNode;
   conversationId?: string | null;
   stream?: StreamFn;
   load?: LoadFn;
-  /** Send a spoken message as soon as its transcript is final (the user's setting). */
-  voiceAutoSend?: boolean;
+  /** The user's voice settings: auto-send, preferred engine and language. */
+  voice?: VoicePrefs;
 }) {
   const routed = useTurnStream();
   const chat = useChat(conversationId, stream ?? routed, load);
@@ -77,7 +78,7 @@ export function ChatPanel({
       <p className="sr-only" role="status">
         {lastStatus === "done" ? "Jarvis replied." : lastStatus === "error" ? "The reply failed." : ""}
       </p>
-      <Composer streaming={chat.streaming} onSend={chat.send} onStop={chat.stop} autoSend={voiceAutoSend} />
+      <Composer streaming={chat.streaming} onSend={chat.send} onStop={chat.stop} voice={voice} />
     </div>
   );
 }

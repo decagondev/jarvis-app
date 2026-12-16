@@ -8,6 +8,7 @@ export function stubApi(
     failPut?: boolean;
     conversations?: ConversationSummary[];
     voiceAutoSend?: boolean;
+    connections?: unknown[];
   } = {},
 ) {
   let conversations = [...(initial.conversations ?? [])];
@@ -16,6 +17,10 @@ export function stubApi(
     defaultConnectionId: null,
     defaultModelId: null,
     voiceAutoSend: initial.voiceAutoSend ?? true,
+    sttEngine: "browser",
+    sttConnectionId: null,
+    sttModel: null,
+    sttLanguage: null,
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), "http://localhost");
@@ -31,7 +36,7 @@ export function stubApi(
       settings = { ...settings, ...JSON.parse(String(body)) };
       return Response.json(settings);
     }
-    if (url.pathname === "/api/connections" && method === "GET") return Response.json([]);
+    if (url.pathname === "/api/connections" && method === "GET") return Response.json(initial.connections ?? []);
     if (url.pathname === "/api/conversations" && method === "GET") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       return Response.json(conversations.filter((c) => c.title.toLowerCase().includes(q)));

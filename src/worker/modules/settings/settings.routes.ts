@@ -1,6 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
+import { STT_ENGINES } from "../../../shared/speech/stt-engines";
 import { DEFAULT_SETTINGS, type Settings, settingsUpdateSchema } from "../../../shared/validators/settings";
 import { providerConnections, userSettings } from "../../db/schema";
 import type { AuthedEnv, Db } from "../../types";
@@ -10,7 +11,14 @@ const columns = {
   defaultConnectionId: userSettings.defaultConnectionId,
   defaultModelId: userSettings.defaultModelId,
   voiceAutoSend: userSettings.voiceAutoSend,
+  sttEngine: userSettings.sttEngine,
+  sttConnectionId: userSettings.sttConnectionId,
+  sttModel: userSettings.sttModel,
+  sttLanguage: userSettings.sttLanguage,
 };
+
+/** The settings columns, for other modules that read a user's settings. */
+export const settingsColumns = columns;
 
 async function read(db: Db, userId: string): Promise<Settings> {
   const row = await db.select(columns).from(userSettings).where(eq(userSettings.userId, userId)).get();
@@ -36,6 +44,27 @@ export const settingsRoutes = new Hono<AuthedEnv>()
       if (!owned) {
         return c.json(
           { error: "invalid_input" as const, field: "defaultConnectionId", message: "Choose one of your connections" },
+          400,
+        );
+      }
+    }
+    if (update.sttConnectionId) {
+      // Speech-to-text may only use one of the caller's own server connections, of the engine's provider.
+      const conn = await db
+        .select({ kind: providerConnections.kind, transport: providerConnections.transport })
+        .from(providerConnections)
+        .where(and(eq(providerConnections.id, update.sttConnectionId), eq(providerConnections.userId, userId)))
+        .get();
+      const engine = STT_ENGINES[update.sttEngine ?? (await read(db, userId)).sttEngine];
+      if (!conn || conn.transport !== "server" || conn.kind !== engine.provider) {
+        return c.json(
+          {
+            error: "invalid_input" as const,
+            field: "sttConnectionId",
+            message: engine.provider
+              ? `Choose one of your ${engine.label} connections`
+              : `${engine.label} needs no connection`,
+          },
           400,
         );
       }

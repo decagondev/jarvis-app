@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { pickSpeechToText, type SpeechToTextHandlers, type VoiceEngines, VoiceError } from "../ports";
 import { BrowserSpeechToText, browserRecognition, type RecognitionLike } from "./browser-stt";
 import { levelOf, type MediaDeps, MediaRecorderAudioRecorder, toVoiceError } from "./media-recorder";
+import { ServerSpeechToText } from "./server-stt";
 
 /** A scriptable stand-in for SpeechRecognition. */
 class FakeRecognition implements RecognitionLike {
@@ -216,5 +217,86 @@ describe("pickSpeechToText (S13)", () => {
     expect(pickSpeechToText({ recorder: recorder(false), speechToText: [engine("a", true)] }).reason).toMatch(
       /microphone/,
     );
+  });
+});
+
+describe("ServerSpeechToText (S14)", () => {
+  const recorderWith = (blob: Blob | null) => ({
+    isSupported: () => true,
+    start: vi.fn(),
+    stop: vi.fn(async () => blob),
+  });
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it("on stop, posts the recording and reports the transcript, then ends", async () => {
+    const blob = new Blob(["audio"], { type: "audio/webm;codecs=opus" });
+    const post = vi.fn(async (_audio: Blob, _signal: AbortSignal) => Response.json({ text: "Hello from the server" }));
+    const h = handlers();
+    new ServerSpeechToText(recorderWith(blob), post, () => true).start({}, h).stop();
+    await flush();
+    expect(post.mock.calls[0][0]).toBe(blob);
+    expect(h.onFinal).toHaveBeenCalledWith("Hello from the server");
+    expect(h.onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("shows the server's message when it cannot transcribe, and a general one for outages", async () => {
+    const blob = new Blob(["audio"]);
+    const h = handlers();
+    const post = vi.fn(async () => Response.json({ message: "Choose your OpenAI connection" }, { status: 400 }));
+    new ServerSpeechToText(recorderWith(blob), post, () => true).start({}, h).stop();
+    await flush();
+    expect(h.onError.mock.calls[0][0].message).toBe("Choose your OpenAI connection");
+    const h2 = handlers();
+    const down = vi.fn(async () => Response.json({ error: "vault_not_configured" }, { status: 503 }));
+    new ServerSpeechToText(recorderWith(blob), down, () => true).start({}, h2).stop();
+    await flush();
+    expect(h2.onError.mock.calls[0][0].message).toMatch(/isn't available right now/);
+    expect(h2.onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("reports a network failure, and sends nothing for an empty recording", async () => {
+    const h = handlers();
+    const failing = vi.fn(async () => {
+      throw new TypeError("offline");
+    });
+    new ServerSpeechToText(recorderWith(new Blob(["a"])), failing, () => true).start({}, h).stop();
+    await flush();
+    expect(h.onError.mock.calls[0][0].code).toBe("network");
+    const h2 = handlers();
+    const post = vi.fn();
+    new ServerSpeechToText(recorderWith(null), post, () => true).start({}, h2).stop();
+    await flush();
+    expect(post).not.toHaveBeenCalled();
+    expect(h2.onFinal).not.toHaveBeenCalled();
+    expect(h2.onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("abort discards the recording without posting or reporting an error", async () => {
+    const recorder = recorderWith(new Blob(["a"]));
+    const post = vi.fn();
+    const h = handlers();
+    new ServerSpeechToText(recorder, post, () => true).start({}, h).abort();
+    await flush();
+    expect(recorder.stop).toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(h.onError).not.toHaveBeenCalled();
+    expect(h.onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("is supported only where the browser can record", () => {
+    expect(new ServerSpeechToText(recorderWith(null), vi.fn(), () => false).isSupported()).toBe(false);
+    expect(
+      new ServerSpeechToText({ ...recorderWith(null), isSupported: () => false }, vi.fn(), () => true).isSupported(),
+    ).toBe(false);
+  });
+
+  it("pickSpeechToText honours the preference, falling back to what the browser supports", () => {
+    const recorder = recorderWith(null);
+    const browser = { id: "browser", label: "b", isSupported: () => false, start: vi.fn() };
+    const server = { id: "server", label: "s", isSupported: () => true, start: vi.fn() };
+    expect(pickSpeechToText({ recorder, speechToText: [browser, server] }, "browser").engine?.id).toBe("server");
+    const both = { recorder, speechToText: [{ ...browser, isSupported: () => true }, server] };
+    expect(pickSpeechToText(both, "server").engine?.id).toBe("server");
+    expect(pickSpeechToText(both, "browser").engine?.id).toBe("browser");
   });
 });

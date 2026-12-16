@@ -8,7 +8,7 @@ export type PushToTalkState =
   | { status: "listening"; final: string; interim: string }
   | { status: "finishing"; final: string; interim: string } // released; waiting for the last words
   | { status: "done"; text: string } // a transcript to deliver; the hook then resets
-  | { status: "error"; code: VoiceErrorCode };
+  | { status: "error"; code: VoiceErrorCode; message?: string };
 
 export type PushToTalkEvent =
   | { type: "press" }
@@ -18,7 +18,7 @@ export type PushToTalkEvent =
   | { type: "release" }
   | { type: "cancel" }
   | { type: "end" }
-  | { type: "error"; code: VoiceErrorCode }
+  | { type: "error"; code: VoiceErrorCode; message?: string }
   | { type: "reset" };
 
 export const IDLE: PushToTalkState = { status: "idle" };
@@ -52,7 +52,9 @@ export function pushToTalk(state: PushToTalkState, event: PushToTalkEvent): Push
     }
     case "error":
       // Aborting on purpose reports nothing; any other failure is shown until the next press or reset.
-      return state.status === "idle" || state.status === "done" ? state : { status: "error", code: event.code };
+      return state.status === "idle" || state.status === "done"
+        ? state
+        : { status: "error", code: event.code, ...(event.message ? { message: event.message } : {}) };
     case "reset":
       return IDLE;
   }

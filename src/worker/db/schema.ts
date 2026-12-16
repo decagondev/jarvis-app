@@ -85,6 +85,15 @@ export const userSettings = sqliteTable("user_settings", {
   defaultModelId: text("default_model_id"),
   /** Send a spoken message as soon as the transcript is final (S13), or leave it in the composer. */
   voiceAutoSend: integer("voice_auto_send", { mode: "boolean" }).notNull().default(true),
+  /** Speech-to-text (S14): the engine, its connection (engines that use a provider key), model and language. */
+  sttEngine: text("stt_engine", { enum: ["browser", "workers-ai", "openai", "groq"] })
+    .notNull()
+    .default("browser"),
+  sttConnectionId: text("stt_connection_id").references((): AnySQLiteColumn => providerConnections.id, {
+    onDelete: "set null",
+  }),
+  sttModel: text("stt_model"),
+  sttLanguage: text("stt_language"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 

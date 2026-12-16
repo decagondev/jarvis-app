@@ -413,6 +413,8 @@ try {
       await page.waitForFunction(() => window.__voice.liveTracks() === 0);
       check(true, "the microphone is released after letting go");
 
+      // The microphone is off while a reply streams; wait for the reply to finish.
+      await page.getByRole("button", { name: "Send" }).waitFor();
       await page.evaluate(() => document.activeElement?.blur());
       await page.keyboard.down("Space");
       await page.getByText("Listening. Let go to send.").waitFor();
@@ -422,7 +424,10 @@ try {
 
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Voice" }).click();
-      await page.getByText(/Using this browser's speech recognition/).waitFor();
+      check(
+        await page.getByRole("radio", { name: /This browser/ }).isChecked(),
+        "Voice settings start on this browser's recognition",
+      );
       const autoSend = page.getByRole("checkbox", { name: /Send what I say as soon as I let go/ });
       await autoSend.uncheck();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
@@ -443,6 +448,60 @@ try {
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Voice" }).click();
       await autoSend.check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+
+      // S14: server speech-to-text. The page records with the real MediaRecorder and uploads the audio.
+      await page.getByRole("radio", { name: /Workers AI/ }).check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await page.getByLabel("Language you speak").selectOption("en-GB");
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await axe(page, "voice settings with a server engine");
+      const uploads = [];
+      await page.route("**/api/stt", async (route) => {
+        const req = route.request();
+        uploads.push({ type: req.headers()["content-type"], bytes: req.postDataBuffer()?.length ?? 0 });
+        await route.fulfill({
+          json: { text: "Transcribed on the server", language: "en", durationSec: 1.2, engine: "workers-ai" },
+        });
+      });
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      await mic.hover();
+      await page.mouse.down();
+      await page.getByText("Listening. Let go to send.").waitFor();
+      await page.waitForTimeout(600);
+      await page.mouse.up();
+      await convo.getByText(/You said: "Transcribed on the server"/).waitFor();
+      check(
+        uploads.length === 1 && /^audio\//.test(uploads[0].type) && uploads[0].bytes > 0,
+        `the server engine uploads the recording (${uploads[0]?.type}, ${uploads[0]?.bytes} bytes) and sends the transcript`,
+      );
+      await page.unroute("**/api/stt");
+      // A real round trip: Workers AI must accept what this browser records (the fake device's tone has no
+      // words, so an empty transcript is the expected answer).
+      const real = await page.evaluate(async () => {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const rec = new MediaRecorder(stream);
+        const parts = [];
+        rec.ondataavailable = (e) => parts.push(e.data);
+        rec.start();
+        await new Promise((r) => setTimeout(r, 1200));
+        await new Promise((r) => {
+          rec.onstop = r;
+          rec.stop();
+        });
+        for (const t of stream.getTracks()) t.stop();
+        const blob = new Blob(parts, { type: rec.mimeType });
+        const res = await fetch("/api/stt", { method: "POST", body: blob, headers: { "content-type": blob.type } });
+        return { status: res.status, body: await res.text(), type: blob.type };
+      });
+      check(
+        real.status === 200,
+        `Workers AI transcribes the browser's ${real.type} recording (HTTP ${real.status} ${real.body.slice(0, 120)})`,
+      );
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Voice" }).click();
+      await page.getByRole("radio", { name: /This browser/ }).check();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
 
       // S12: a browser-direct connection. The page calls the local server itself; the server only saves.
