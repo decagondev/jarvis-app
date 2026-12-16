@@ -303,3 +303,32 @@ describe("barge-in setting (S20)", () => {
     await waitFor(() => expect(puts(fetchMock)).toContainEqual({ bargeIn: true }));
   });
 });
+
+describe("wake word setting (S21)", () => {
+  const WAKE = { id: "wake", label: "Hey Jarvis", isSupported: () => true, start: vi.fn() };
+
+  it("is off by default; turning it on saves, says it runs on this device, and shows the sensitivity slider", async () => {
+    const fetchMock = stubApi();
+    renderSettings({ ...engines(true), wakeWord: WAKE });
+    const wake = (await screen.findByRole("checkbox", { name: /Wait for “Hey Jarvis”/ })) as HTMLInputElement;
+    expect(wake.checked).toBe(false);
+    expect(screen.getByText(/recognised on this device: nothing is recorded or sent until it is heard/)).toBeTruthy();
+    expect(screen.queryByRole("slider", { name: /Wake word sensitivity/ })).toBeNull();
+    fireEvent.click(wake);
+    await waitFor(() => expect(puts(fetchMock)).toContainEqual({ wakeWord: true }));
+    const slider = (await screen.findByRole("slider", { name: /Wake word sensitivity/ })) as HTMLInputElement;
+    expect(slider.getAttribute("aria-valuetext")).toBe("0.5 (default)");
+    fireEvent.change(slider, { target: { value: "0.8" } });
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(puts(fetchMock)).toContainEqual({ wakeSensitivity: 0.8 }));
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+
+  it("can't be turned on where the detector can't run", async () => {
+    stubApi();
+    renderSettings({ ...engines(true), wakeWord: { ...WAKE, isSupported: () => false } });
+    const wake = (await screen.findByRole("checkbox", { name: /Wait for “Hey Jarvis”/ })) as HTMLInputElement;
+    expect(wake.disabled).toBe(true);
+    expect(screen.getByText("This browser can't run the wake word detector.")).toBeTruthy();
+  });
+});

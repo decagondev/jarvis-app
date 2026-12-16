@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { playEarcon } from "../../voice/earcon";
 import { pickSpeechToText } from "../../voice/ports";
 import { isActive } from "../../voice/push-to-talk";
 import { VoiceSessionController } from "../../voice/session-controller";
@@ -24,6 +25,9 @@ export function usePushToTalk(
     vadEngine?: "auto" | "energy";
     /** Barge-in (S20): while hands-free, talking over Jarvis interrupts it. */
     bargeIn?: boolean;
+    /** Wake word (S21): wait for "Hey Jarvis" before each hands-free turn. */
+    wakeWord?: boolean;
+    wakeSensitivity?: number;
   } = {},
 ) {
   const engines = useVoiceEngines();
@@ -44,6 +48,9 @@ export function usePushToTalk(
     vad,
     silenceMs: opts.silenceMs,
     bargeIn: opts.bargeIn,
+    wake: opts.wakeWord && engines.wakeWord?.isSupported() ? engines.wakeWord : null,
+    wakeSensitivity: opts.wakeSensitivity,
+    onWake: playEarcon,
   });
   const snap = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
 
@@ -78,6 +85,8 @@ export function usePushToTalk(
     handsFree: snap.handsFree,
     detector: snap.detector,
     hearing: snap.hearing,
+    waiting: snap.waiting,
+    monitoring: snap.monitoring,
     ...actions,
   };
 }

@@ -16,6 +16,9 @@ export type VoicePrefs = {
   vadEngine: Settings["vadEngine"];
   /** Barge-in (S20). */
   bargeIn: boolean;
+  /** Wake word (S21). */
+  wakeWord: boolean;
+  wakeSensitivity: number;
 };
 
 export function voicePrefs(settings: Settings | undefined): VoicePrefs {
@@ -32,6 +35,8 @@ export function voicePrefs(settings: Settings | undefined): VoicePrefs {
     silenceMs: s.voiceSilenceMs,
     vadEngine: s.vadEngine,
     bargeIn: s.bargeIn,
+    wakeWord: s.wakeWord,
+    wakeSensitivity: s.wakeSensitivity,
   };
 }
 

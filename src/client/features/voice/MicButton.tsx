@@ -14,7 +14,7 @@ const spaceIsFree = (target: EventTarget | null) => !(target instanceof Element 
  * Escape cancels. Described by the VoiceStatus line (`statusId`).
  */
 export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabled: boolean; statusId: string }) {
-  const { press, release, active, available } = ptt;
+  const { press, release, active, available, waiting } = ptt;
   const busy = ptt.session.phase === "thinking" || ptt.session.phase === "speaking";
   const start = () => {
     if (!disabled) void press();
@@ -23,7 +23,7 @@ export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabl
   useEffect(() => {
     if (!available) return;
     const down = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape" && active) {
+      if (e.key === "Escape" && (active || waiting)) {
         e.preventDefault();
         // Through cancelTurn, so Escape also leaves hands-free instead of it listening again.
         ptt.controller.cancelTurn();
@@ -47,7 +47,7 @@ export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabl
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", release);
     };
-  }, [available, active, busy, disabled, press, release, ptt.controller]);
+  }, [available, active, waiting, busy, disabled, press, release, ptt.controller]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape" && active) {
@@ -123,6 +123,8 @@ function statusText(ptt: PushToTalk, autoSend: boolean): string {
     case "error":
       return s.message ?? VOICE_ERROR_MESSAGES[s.code];
     case "idle":
+      if (ptt.handsFree && ptt.waiting)
+        return "Say “Hey Jarvis” to start. Heard on this device only; nothing is sent until then. Escape stops.";
       if (ptt.handsFree) return "Hands-free is on. Listening resumes when Jarvis has finished.";
       return s.hint === "hold" ? "Hold the button, or the Space bar, while you speak." : "";
     default:
@@ -156,8 +158,15 @@ export function VoiceStatus({
     [controller, outputLevel],
   );
   const said = session.phase === "thinking" || session.phase === "speaking" ? session.said : "";
+  // Shown whenever the microphone is open, however it is listening (the status line says how).
+  const micOn = ptt.active || ptt.waiting || ptt.monitoring;
   return (
     <div className="voice-status" data-error={isError || undefined} data-phase={session.phase}>
+      {micOn ? (
+        <span className="mic-on" aria-hidden="true">
+          Mic on
+        </span>
+      ) : null}
       {session.phase !== "idle" ? <VoiceOrb phase={session.phase} level={level} /> : null}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p id={id} role="status" className="m-0">

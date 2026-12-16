@@ -1,3 +1,7 @@
 # Voice activity detector assets (S19) live under a versioned path, so they never change once deployed.
 /vad/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Wake word models (S21), versioned the same way.
+/wake/*
+  Cache-Control: public, max-age=31536000, immutable

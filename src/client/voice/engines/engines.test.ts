@@ -212,6 +212,25 @@ describe("MediaRecorderAudioRecorder (S13)", () => {
     expect((deps.MediaRecorder as unknown as { last: unknown }).last).toBe(second);
   });
 
+  it("with record: false the microphone opens without recording until restart (S21: nothing kept before the wake word)", async () => {
+    const { deps } = fakeMedia();
+    const created = vi.fn();
+    const Base = deps.MediaRecorder as unknown as new (s: MediaStream) => MediaRecorder;
+    deps.MediaRecorder = class extends (Base as new (s: MediaStream) => object) {
+      constructor(s: MediaStream) {
+        super(s);
+        created();
+      }
+    } as unknown as MediaDeps["MediaRecorder"];
+    const rec = new MediaRecorderAudioRecorder(deps);
+    await rec.start({ record: false });
+    expect(rec.stream()).not.toBeNull();
+    expect(created).not.toHaveBeenCalled();
+    rec.restart();
+    expect(created).toHaveBeenCalledOnce();
+    expect(await (await rec.stop())?.text()).toBe("audio-bytes");
+  });
+
   it("levelOf is silent for a flat signal and full for a loud one", () => {
     expect(levelOf(new Uint8Array(64).fill(128))).toBe(0);
     expect(levelOf(new Uint8Array(64).fill(255))).toBe(1);

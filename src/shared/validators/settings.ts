@@ -40,6 +40,9 @@ export const settingsSchema = z.object({
   vadEngine: z.enum(VAD_ENGINES),
   /** Barge-in (S20): speaking while Jarvis talks (hands-free) cuts it off. Off by default: needs headphones. */
   bargeIn: z.boolean(),
+  /** Wake word (S21): hands-free waits for "Hey Jarvis", heard on this device, before each turn. */
+  wakeWord: z.boolean(),
+  wakeSensitivity: z.number().min(0.1).max(0.9),
 });
 
 /** PUT body: any subset of the settings; fields left out keep their value. */
@@ -73,4 +76,6 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceSilenceMs: 900,
   vadEngine: "auto",
   bargeIn: false,
+  wakeWord: false,
+  wakeSensitivity: 0.5,
 };

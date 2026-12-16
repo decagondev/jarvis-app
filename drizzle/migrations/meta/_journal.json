@@ -78,6 +78,13 @@
       "when": 1797446512811,
       "tag": "0010_barge_in",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797447763278,
+      "tag": "0011_wake_word",
+      "breakpoints": true
     }
   ]
 }

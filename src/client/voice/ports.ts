@@ -32,14 +32,33 @@ export const VOICE_ERROR_MESSAGES: Record<VoiceErrorCode, string> = {
 /** Microphone capture: asks for permission, reports a 0–1 input level while recording, returns the audio. */
 export interface AudioRecorder {
   isSupported(): boolean;
-  /** Starts capturing. Rejects with a VoiceError (not-allowed, no-microphone, unsupported). */
-  start(opts?: { onLevel?: (level: number) => void }): Promise<void>;
+  /**
+   * Starts capturing. Rejects with a VoiceError (not-allowed, no-microphone, unsupported). With `record: false`
+   * the microphone opens (for a detector) but nothing is recorded until `restart()`.
+   */
+  start(opts?: { onLevel?: (level: number) => void; record?: boolean }): Promise<void>;
   /** Stops capturing and releases the microphone. Resolves with the audio, or null if nothing was recorded. */
   stop(): Promise<Blob | null>;
   /** The live microphone stream while capturing, for a voice activity detector to listen to (S19). */
   stream?(): MediaStream | null;
   /** Drops what has been recorded and starts a fresh recording on the open microphone (S20 barge-in). */
   restart?(): void;
+}
+
+/** Hears "Hey Jarvis" on this device (S21). Nothing leaves the device while it listens. */
+export interface WakeWordDetector {
+  readonly id: string;
+  readonly label: string;
+  isSupported(): boolean;
+  /** Starts listening to the microphone stream; `sensitivity` is 0.1–0.9. Rejects if it can't start. */
+  start(
+    input: { stream: MediaStream | null; sensitivity: number },
+    handlers: { onWake(): void; onError?(error: VoiceError): void },
+  ): Promise<WakeWordSession>;
+}
+
+export interface WakeWordSession {
+  stop(): void;
 }
 
 export interface VoiceActivityHandlers {
@@ -155,6 +174,8 @@ export interface VoiceEngines {
   textToSpeech: TextToSpeechEngine[];
   /** Voice activity detectors for hands-free mode, best first; later ones are fallbacks (S19). */
   voiceActivity?: VoiceActivityDetector[];
+  /** The on-device wake word detector (S21). */
+  wakeWord?: WakeWordDetector;
 }
 
 /** The preferred text-to-speech engine if supported here, else the first that is, else none. */

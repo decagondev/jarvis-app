@@ -42,7 +42,10 @@ function fakeVoice(opts: { deny?: VoiceError; sttSupported?: boolean } = {}) {
   return { engines, recorder, engine, session, say };
 }
 
-function renderComposer(engines: VoiceEngines, props: { autoSend?: boolean; streaming?: boolean } = {}) {
+function renderComposer(
+  engines: VoiceEngines,
+  props: { autoSend?: boolean; streaming?: boolean; voice?: Partial<typeof DEFAULT_VOICE_PREFS> } = {},
+) {
   const onSend = vi.fn();
   render(
     <VoiceEnginesProvider engines={engines}>
@@ -51,7 +54,7 @@ function renderComposer(engines: VoiceEngines, props: { autoSend?: boolean; stre
           streaming={props.streaming ?? false}
           onSend={onSend}
           onStop={vi.fn()}
-          voice={{ ...DEFAULT_VOICE_PREFS, autoSend: props.autoSend ?? true }}
+          voice={{ ...DEFAULT_VOICE_PREFS, autoSend: props.autoSend ?? true, ...props.voice }}
         />
       </main>
     </VoiceEnginesProvider>,
@@ -259,5 +262,84 @@ describe("hands-free in the composer (S19)", () => {
     });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     expect(v.recorder.stop).toHaveBeenCalled();
+  });
+});
+
+describe("wake word in the composer (S21)", () => {
+  it("waits on this device with no network calls and no recognition, then chimes and sends what follows", async () => {
+    const v = fakeVoice();
+    let vad: import("../../voice/ports").VoiceActivityHandlers | null = null;
+    let wake: (() => void) | null = null;
+    const wakeStop = vi.fn();
+    const engines: VoiceEngines = {
+      ...v.engines,
+      voiceActivity: [
+        {
+          id: "energy",
+          label: "loudness",
+          isSupported: () => true,
+          start: async (_i, h) => {
+            vad = h;
+            return { level: () => {}, stop: () => {} };
+          },
+        },
+      ],
+      wakeWord: {
+        id: "wake",
+        label: "“Hey Jarvis”",
+        isSupported: () => true,
+        start: async (_i, h) => {
+          wake = h.onWake;
+          return { stop: wakeStop };
+        },
+      },
+    };
+    const fetchSpy = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const { onSend, status } = renderComposer(engines, { voice: { wakeWord: true } });
+      const toggle = screen.getByRole("button", { name: "Hands-free" });
+      await act(async () => {
+        fireEvent.click(toggle);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(status.textContent).toBe(
+        "Say “Hey Jarvis” to start. Heard on this device only; nothing is sent until then. Escape stops.",
+      );
+      expect(v.recorder.start).toHaveBeenCalledWith(expect.objectContaining({ record: false }));
+      expect(screen.getByText("Mic on")).toBeTruthy(); // the open microphone is always shown
+      // Privacy (RISK-12): while waiting, nothing is recognised and nothing goes over the network.
+      await act(async () => new Promise((r) => setTimeout(r, 50)));
+      expect(v.engine.start).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect((await axe.run(document.body)).violations).toEqual([]);
+
+      await act(async () => {
+        wake?.();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(wakeStop).toHaveBeenCalled();
+      expect(v.engine.start).toHaveBeenCalledTimes(1);
+      expect(status.textContent).toBe("Hands-free: just talk. Escape stops listening.");
+      await act(async () => vad?.onSpeechStart());
+      await v.say("", "Lights on");
+      await act(async () => {
+        vad?.onSpeechEnd();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(onSend).toHaveBeenCalledWith("Lights on", "voice");
+
+      // Back to waiting; Escape leaves hands-free and closes the microphone.
+      await act(async () => new Promise((r) => setTimeout(r, 0)));
+      expect(status.textContent).toMatch(/Say “Hey Jarvis”/);
+      await act(async () => {
+        fireEvent.keyDown(window, { key: "Escape" });
+      });
+      expect(toggle.getAttribute("aria-pressed")).toBe("false");
+      expect(wakeStop).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText("Mic on")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

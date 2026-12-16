@@ -202,6 +202,25 @@
   .voice-caption {
     overflow-wrap: anywhere;
   }
+  /* The microphone is open (S21): always shown, in hands-free, barge-in and while talking. */
+  .mic-on {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--jv-danger);
+    border-radius: 9999px;
+    color: var(--jv-danger);
+    font-weight: 600;
+  }
+  .mic-on::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: var(--jv-danger);
+  }
   /* The voice orb (S18): colour for the phase, size for the microphone or the voice. */
   .voice-orb {
     --orb-level: 0;

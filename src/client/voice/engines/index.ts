@@ -5,6 +5,7 @@ import { BrowserSpeechToText } from "./browser-stt";
 import { BrowserTextToSpeech } from "./browser-tts";
 import { EnergyVoiceActivityDetector } from "./energy-vad";
 import { MediaRecorderAudioRecorder } from "./media-recorder";
+import { OpenWakeWordDetector } from "./open-wake-word";
 import { ServerSpeechToText } from "./server-stt";
 import { ServerTextToSpeech } from "./server-tts";
 import { SileroVoiceActivityDetector } from "./silero-vad";
@@ -16,5 +17,6 @@ export function createVoiceEngines(): VoiceEngines {
     speechToText: [new BrowserSpeechToText(), new ServerSpeechToText(recorder)],
     textToSpeech: [new BrowserTextToSpeech(), new ServerTextToSpeech()],
     voiceActivity: [new SileroVoiceActivityDetector(), new EnergyVoiceActivityDetector()],
+    wakeWord: new OpenWakeWordDetector(),
   };
 }

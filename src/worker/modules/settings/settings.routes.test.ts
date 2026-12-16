@@ -23,6 +23,8 @@ const DEFAULTS = {
   voiceSilenceMs: 900,
   vadEngine: "auto",
   bargeIn: false,
+  wakeWord: false,
+  wakeSensitivity: 0.5,
 };
 
 async function addConnection(cookie: string) {

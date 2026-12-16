@@ -66,7 +66,7 @@ export class MediaRecorderAudioRecorder implements AudioRecorder {
     return this.media;
   }
 
-  async start(opts: { onLevel?: (level: number) => void } = {}) {
+  async start(opts: { onLevel?: (level: number) => void; record?: boolean } = {}) {
     if (!this.deps.getUserMedia) throw new VoiceError("unsupported");
     if (this.media) return;
     try {
@@ -76,7 +76,7 @@ export class MediaRecorderAudioRecorder implements AudioRecorder {
     } catch (error) {
       throw toVoiceError(error);
     }
-    this.record(this.media);
+    if (opts.record !== false) this.record(this.media);
     if (opts.onLevel) this.meter(this.media, opts.onLevel);
   }
 
@@ -97,10 +97,12 @@ export class MediaRecorderAudioRecorder implements AudioRecorder {
    */
   restart() {
     const old = this.recorder;
-    if (!this.media || !old) return;
-    old.ondataavailable = null;
-    old.onstop = null;
-    if (old.state !== "inactive") old.stop();
+    if (!this.media) return;
+    if (old) {
+      old.ondataavailable = null;
+      old.onstop = null;
+      if (old.state !== "inactive") old.stop();
+    }
     this.record(this.media);
   }
 
