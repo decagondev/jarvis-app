@@ -1,0 +1,10 @@
+{
+  // Editor entry point only. `pnpm typecheck` checks each project separately (app, worker, node/tests),
+  // because the client imports the Worker's API types and composite references would reject that.
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.worker.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}
