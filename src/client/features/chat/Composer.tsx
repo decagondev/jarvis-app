@@ -1,5 +1,6 @@
 import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 import { MicButton, VoiceStatus } from "../voice/MicButton";
+import { DEFAULT_VOICE_PREFS, type VoicePrefs } from "../voice/prefs";
 import { usePushToTalk } from "../voice/usePushToTalk";
 
 /**
@@ -11,9 +12,10 @@ export function Composer(props: {
   streaming: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
-  autoSend?: boolean;
+  voice?: VoicePrefs;
 }) {
-  const autoSend = props.autoSend ?? true;
+  const voice = props.voice ?? DEFAULT_VOICE_PREFS;
+  const autoSend = voice.autoSend;
   const [text, setText] = useState("");
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -26,7 +28,7 @@ export function Composer(props: {
     // Something is already typed (or auto-send is off): add to it and let the user finish.
     setText((t) => (t.trim() ? `${t.trimEnd()} ${heard}` : heard));
     ref.current?.focus();
-  });
+  }, voice);
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();

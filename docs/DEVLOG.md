@@ -738,3 +738,55 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S14:** server STT engines (OpenAI, Groq Whisper, Workers AI), the fallback for browsers without built-in recognition.
+
+## Entry #025 — S14: Server STT Engines (OpenAI, Groq Whisper, Workers AI) (#25)
+**Date:** 2026-12-16 | **Slice(s):** `S14` | **Wave:** Wave 2 | **Status:** Completed
+
+### What Was Built
+- **A Worker `SpeechToText` port** (`src/shared/ports/speech.ts`), with `SpeechError` for failures that are safe to show. Three adapters implement it:
+  - **OpenAI-compatible** (`/audio/transcriptions`): OpenAI's `gpt-4o-mini-transcribe`, `gpt-4o-transcribe` and `whisper-1`, and Groq's `whisper-large-v3-turbo` and `whisper-large-v3`. Whisper models are asked for `verbose_json`, so language and duration come back.
+  - **Workers AI** (`@cf/openai/whisper-large-v3-turbo`) through a new `AI` binding: no key.
+- **A `SpeechEngineRegistry`** over a shared engine list (`src/shared/speech/stt-engines.ts`). Voice settings render from the same list.
+- **`POST /api/stt`:**
+  - The body is the recording itself: webm, ogg, wav, mp4 (Safari) or mp3, up to 10 MB, read with a hard cap whatever `Content-Length` claims.
+  - It transcribes with the user's saved engine, connection, model and language, and returns `text`, `language`, `durationSec` and `engine`. Nothing is stored.
+  - With the browser engine chosen, the server falls back to Workers AI.
+- **New settings** (migration `0006`): `sttEngine`, `sttConnectionId`, `sttModel` and `sttLanguage`. Saving checks that the connection is the caller's own server connection, of the engine's provider. Deleting the connection clears the setting.
+- **Client `ServerSpeechToText` engine:** it records while you hold, then uploads when you let go. It's used when a server engine is chosen, and as the fallback in browsers with no recognition of their own (Firefox). Errors show the server's own message, for example "Choose your OpenAI connection…".
+- **Voice settings:**
+  - the engine as radio buttons, with descriptions; engines missing their connection are disabled, with a link to add one;
+  - the connection and model;
+  - the language, as a BCP 47 tag for browsers, sent to Whisper as ISO 639-1;
+  - auto-send.
+
+### Key Decisions & Trade-offs
+- **The server reads the engine from settings.** The client doesn't send it with each request, so one upload route covers every engine and a request can't choose someone else's connection.
+- **Raw body, not multipart.** One recording per request needs no form parsing, and the size cap is enforced while streaming.
+- **A browser preference falls back to the server, not to an error.** "Unsupported browsers fall back to server STT" now holds with no setup, because Workers AI needs no key.
+- **Fixtures follow each provider's documented response shape.** They aren't captured from live calls; the real Workers AI round trip below covers the live side for the keyless engine.
+
+### Gotchas / Friction
+- Drizzle generated the new `stt_connection_id` foreign key without `ON DELETE set null`, as it did for `0003`. It was added by hand, and a test deletes the connection and checks the setting clears.
+- BUG-019: Voice settings controls snapped back until the optimistic update landed. Fixed with a local draft. Real Chrome caught it; the jsdom tests now assert right after the click.
+- The audit's Space-bar step was flaky. It pressed Space while the previous reply was still streaming, and the microphone is off then. The audit now waits for the reply to finish.
+
+### Verification
+- Gate green. The shared `SpeechToText` contract runs against OpenAI (json and verbose), Groq and Workers AI. It checks:
+  - the transcript, with ISO language and duration;
+  - that the whole recording is sent, with the language only when set;
+  - that empty speech gives empty text;
+  - that failures map to safe errors that never contain the key;
+  - that aborting rejects with an AbortError.
+- Route tests cover sign-in, content types, the size cap, the Workers AI fallback, OpenAI with the user's key (never echoed), a rejected key mapping to 502, a missing or deleted connection, and IDOR, wrong-provider and browser-connection refusals.
+- Mutation checks:
+  - removing the owner condition from the connection check fails the IDOR test;
+  - removing the size cap fails both cap tests.
+- `pnpm app:audit` passed twice in a row in real Chrome:
+  - choosing Workers AI and a language;
+  - the recording uploaded from the real MediaRecorder (`audio/webm;codecs=opus`) and the transcript sent;
+  - a real, unstubbed round trip in which Workers AI accepted Chrome's recording and answered 200.
+
+  Whisper heard "You" in the fake device's tone; see Known Gaps.
+
+### Next Up
+- **S15:** browser TTS and spoken replies.

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STT_ENGINE_IDS } from "../speech/stt-engines";
 
 export const THEMES = ["system", "light", "dark"] as const;
 
@@ -9,6 +10,17 @@ export const settingsSchema = z.object({
   defaultModelId: z.string().trim().min(1, "Enter a model id").max(200, "That model id is too long").nullable(),
   /** Send a spoken message as soon as its transcript is final, or leave it in the composer to edit (S13). */
   voiceAutoSend: z.boolean(),
+  /** Speech-to-text engine (S14). Engines with a provider use `sttConnectionId`'s key. */
+  sttEngine: z.enum(STT_ENGINE_IDS),
+  sttConnectionId: z.string().min(1).max(100).nullable(),
+  /** Null means the engine's default model. */
+  sttModel: z.string().trim().min(1).max(100).nullable(),
+  /** A BCP 47 tag such as `en-GB`; null means detect (server) or the browser's language. */
+  sttLanguage: z
+    .string()
+    .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, "Use a language tag such as en-GB")
+    .max(35)
+    .nullable(),
 });
 
 /** PUT body: any subset of the settings; fields left out keep their value. */
@@ -28,4 +40,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultConnectionId: null,
   defaultModelId: null,
   voiceAutoSend: true,
+  sttEngine: "browser",
+  sttConnectionId: null,
+  sttModel: null,
+  sttLanguage: null,
 };

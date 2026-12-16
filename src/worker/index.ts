@@ -9,6 +9,7 @@ import { connectionsRoutes } from "./modules/connections/connections.routes";
 import { conversationsRoutes } from "./modules/conversations/conversations.routes";
 import { healthRoutes } from "./modules/health/health.routes";
 import { settingsRoutes } from "./modules/settings/settings.routes";
+import { sttRoutes } from "./modules/speech/stt.routes";
 import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>();
@@ -28,7 +29,8 @@ const apiRoutes = app
   .route("/settings", settingsRoutes)
   .route("/connections", connectionsRoutes)
   .route("/chat", chatRoutes)
-  .route("/conversations", conversationsRoutes);
+  .route("/conversations", conversationsRoutes)
+  .route("/stt", sttRoutes);
 
 // Unknown /api paths get JSON, not the SPA's index.html (after the guard, so only signed-in users see 404s).
 app.notFound((c) => c.json({ error: "not_found" as const }, 404));

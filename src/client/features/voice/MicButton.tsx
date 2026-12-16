@@ -107,7 +107,7 @@ function statusText(ptt: PushToTalk, autoSend: boolean): string {
     case "finishing":
       return "Finishing…";
     case "error":
-      return VOICE_ERROR_MESSAGES[s.code];
+      return s.message ?? VOICE_ERROR_MESSAGES[s.code];
     case "idle":
       return s.hint === "hold" ? "Hold the button, or the Space bar, while you speak." : "";
     default:

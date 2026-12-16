@@ -2,12 +2,16 @@ import type { SecretVault } from "../shared/ports/vault";
 import type { FetchLike } from "./adapters/openai-compatible/tester";
 import { vaultFromEnv } from "./adapters/vault/aes-gcm-vault";
 import { createProviderRegistry, type ProviderRegistry } from "./providers/registry";
+import { createSpeechEngineRegistry, type SpeechDeps, type SpeechEngineRegistry } from "./speech/registry";
 import type { Bindings } from "./types";
 
 export interface Container {
   /** The vault, built on first use (so routes that never touch secrets work without VAULT_KEY). */
   vault(): SecretVault;
   providers: ProviderRegistry;
+  speech: SpeechEngineRegistry;
+  /** What speech adapters need: fetch and, when bound, Workers AI. */
+  speechDeps: SpeechDeps;
   fetch: FetchLike;
 }
 
@@ -17,13 +21,16 @@ export interface Container {
  */
 export function createContainer(env: Bindings): Container {
   let vault: SecretVault | undefined;
+  const fetch: FetchLike = (input, init) => globalThis.fetch(input, init);
   return {
     vault: () => {
       vault ??= vaultFromEnv(env);
       return vault;
     },
     providers: createProviderRegistry(),
+    speech: createSpeechEngineRegistry(),
+    speechDeps: { fetch, ai: env.AI },
     // Resolved at call time so the platform fetch (or a test stub) is used.
-    fetch: (input, init) => globalThis.fetch(input, init),
+    fetch,
   };
 }

@@ -10,6 +10,7 @@ import type { AuthedEnv } from "../../types";
 import { ConnectionInputError } from "../connections/connections.service";
 import { connectionDeps } from "../connections/deps";
 import { conversationsRepo } from "../conversations/conversations.repo";
+import { settingsColumns } from "../settings/settings.routes";
 import { planChat, prepareTurn, runChat, saveReply, type TurnOutcome } from "./chat.service";
 
 /**
@@ -31,16 +32,8 @@ export const chatRoutes = new Hono<AuthedEnv>()
     const db = c.get("db");
     const userId = c.get("user").id;
     const settings =
-      (await db
-        .select({
-          theme: userSettings.theme,
-          defaultConnectionId: userSettings.defaultConnectionId,
-          defaultModelId: userSettings.defaultModelId,
-          voiceAutoSend: userSettings.voiceAutoSend,
-        })
-        .from(userSettings)
-        .where(eq(userSettings.userId, userId))
-        .get()) ?? DEFAULT_SETTINGS;
+      (await db.select(settingsColumns).from(userSettings).where(eq(userSettings.userId, userId)).get()) ??
+      DEFAULT_SETTINGS;
     const plan = await planChat(connectionDeps(c), userId, body, settings);
     if (!plan.ok) return c.json({ error: plan.error, message: plan.message }, plan.error === "not_found" ? 404 : 400);
 

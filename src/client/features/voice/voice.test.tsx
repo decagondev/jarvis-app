@@ -46,7 +46,12 @@ function renderComposer(engines: VoiceEngines, props: { autoSend?: boolean; stre
   render(
     <VoiceEnginesProvider engines={engines}>
       <main>
-        <Composer streaming={props.streaming ?? false} onSend={onSend} onStop={vi.fn()} autoSend={props.autoSend} />
+        <Composer
+          streaming={props.streaming ?? false}
+          onSend={onSend}
+          onStop={vi.fn()}
+          voice={{ autoSend: props.autoSend ?? true, prefer: "browser" }}
+        />
       </main>
     </VoiceEnginesProvider>,
   );

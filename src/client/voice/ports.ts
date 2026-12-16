@@ -72,15 +72,16 @@ export interface VoiceEngines {
 
 export type SpeechToTextChoice = { engine: SpeechToTextEngine; reason?: undefined } | { engine: null; reason: string };
 
-/** The first engine this browser supports, or why voice input is unavailable. */
-export function pickSpeechToText(engines: VoiceEngines): SpeechToTextChoice {
+/** The preferred engine if this browser supports it, else the first it supports, else why voice is unavailable. */
+export function pickSpeechToText(engines: VoiceEngines, prefer?: string): SpeechToTextChoice {
   if (!engines.recorder.isSupported()) {
     return {
       engine: null,
       reason: "This browser can't use a microphone here. Voice input needs a secure (https) page.",
     };
   }
-  const engine = engines.speechToText.find((e) => e.isSupported());
+  const supported = engines.speechToText.filter((e) => e.isSupported());
+  const engine = supported.find((e) => e.id === prefer) ?? supported[0];
   return engine
     ? { engine }
     : { engine: null, reason: "This browser has no built-in speech recognition. Try Chrome, Edge or Safari." };

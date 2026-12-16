@@ -3,4 +3,6 @@
 export type { ConnectionTester, ConnectionTestResult } from "./connection-tester";
 export type { CatalogErrorKind, ModelCatalog, ModelInfo } from "./models";
 export { CatalogError } from "./models";
+export type { SpeechToText, TranscribeOptions, Transcript } from "./speech";
+export { SpeechError } from "./speech";
 export type { SealedSecret, SecretVault } from "./vault";
