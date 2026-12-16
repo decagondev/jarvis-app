@@ -367,3 +367,74 @@ describe("voice session, orb and captions (S18)", () => {
     expect(document.querySelector(".voice-orb")).toBeNull();
   });
 });
+
+describe("barge-in (S20)", () => {
+  it("talking over Jarvis stops the speech and the reply, keeping only what was said, then sends the new words", async () => {
+    // The reply keeps streaming until it is stopped, as a real stream would.
+    const stream: StreamFn = async function* (body, signal) {
+      yield META;
+      if (body.content !== "Tell me a story") return;
+      yield { event: "delta", data: { text: "First sentence. Second sentence. Third sentence. " } };
+      await new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    };
+    const f = fakeEngines();
+    let vad: import("../../voice/ports").VoiceActivityHandlers | null = null;
+    const restart = vi.fn();
+    const engines: VoiceEngines = {
+      ...f.engines,
+      recorder: { ...f.engines.recorder, stream: () => ({}) as MediaStream, restart },
+      voiceActivity: [
+        {
+          id: "energy",
+          label: "loudness",
+          isSupported: () => true,
+          start: async (_i, h) => {
+            vad = h;
+            return { level: () => {}, stop: () => {} };
+          },
+        },
+      ],
+    };
+    const trim = vi.fn(async () => true);
+    renderWithProviders(
+      <VoiceEnginesProvider engines={engines}>
+        <main>
+          <ChatPanel
+            stream={stream}
+            trim={trim}
+            empty={<p>Say hello</p>}
+            voice={{ ...DEFAULT_VOICE_PREFS, bargeIn: true }}
+          />
+        </main>
+      </VoiceEnginesProvider>,
+    );
+    const phase = () => document.querySelector(".voice-status")?.getAttribute("data-phase");
+    const tick = () => act(async () => new Promise((r) => setTimeout(r, 0)));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Hands-free" })));
+    await tick();
+    await act(async () => vad?.onSpeechStart());
+    await f.say("Tell me a story");
+    await act(async () => vad?.onSpeechEnd());
+    await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual(["First sentence."]));
+    await f.finishSentence();
+    await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual(["First sentence.", "Second sentence."]));
+    await tick();
+    expect(phase()).toBe("speaking");
+
+    // The user talks over the second sentence, long enough to count.
+    await act(async () => vad?.onSpeechStart());
+    expect(restart).toHaveBeenCalled();
+    await waitFor(() => expect(phase()).toBe("listening"), { timeout: 2000 });
+    expect(f.spoken[1].signal.aborted).toBe(true);
+    const reply = screen.getAllByRole("listitem").at(-1) as HTMLElement;
+    expect(reply.textContent).toContain("First sentence. Second sentence.");
+    expect(reply.textContent).not.toContain("Third sentence.");
+    expect(trim).toHaveBeenCalledWith("c1", "First sentence. Second sentence.");
+    expect(screen.getByRole("button", { name: "Send" })).toBeTruthy(); // the stream was stopped
+
+    await f.say("Actually, a joke");
+    await act(async () => vad?.onSpeechEnd());
+    await waitFor(() => expect(screen.getByText("Actually, a joke")).toBeTruthy());
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+});

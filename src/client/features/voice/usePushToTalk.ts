@@ -22,6 +22,8 @@ export function usePushToTalk(
     /** Hands-free (S19): the pause that ends a turn, and which detectors to use. */
     silenceMs?: number;
     vadEngine?: "auto" | "energy";
+    /** Barge-in (S20): while hands-free, talking over Jarvis interrupts it. */
+    bargeIn?: boolean;
   } = {},
 ) {
   const engines = useVoiceEngines();
@@ -41,6 +43,7 @@ export function usePushToTalk(
     onPress: opts.onPress,
     vad,
     silenceMs: opts.silenceMs,
+    bargeIn: opts.bargeIn,
   });
   const snap = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
 

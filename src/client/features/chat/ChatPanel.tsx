@@ -8,6 +8,7 @@ import { type LiveSpeech, SpeakerProvider, useSpeaker } from "../voice/Speaker";
 import { VoiceSessionContext } from "../voice/usePushToTalk";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
+import type { TrimReplyFn } from "./trim-reply";
 import { type LoadFn, type StreamFn, useChat } from "./useChat";
 import { useTurnStream } from "./useTurnStream";
 
@@ -18,6 +19,8 @@ type ChatPanelProps = {
   load?: LoadFn;
   /** The user's voice settings: auto-send, engines, language and spoken replies. */
   voice?: VoicePrefs;
+  /** Saves an interrupted reply as only what was said (S20); the API by default. */
+  trim?: TrimReplyFn;
 };
 
 /** The conversation: transcript and composer. `empty` is shown until the first message. */
@@ -41,9 +44,10 @@ function Conversation({
   load,
   voice = DEFAULT_VOICE_PREFS,
   session,
+  trim,
 }: ChatPanelProps & { session: VoiceSessionController }) {
   const routed = useTurnStream();
-  const chat = useChat(conversationId, stream ?? routed, load);
+  const chat = useChat(conversationId, stream ?? routed, load, trim);
   const speaker = useSpeaker();
   // Whether the message that started the current reply was spoken, for "speak replies after I speak".
   const spoken = useRef(false);
@@ -51,6 +55,8 @@ function Conversation({
   const wantsSpeech = useRef(false);
   const sentAt = useRef(0);
   const liveSpeech = useRef<{ id: string; speech: LiveSpeech } | null>(null);
+  // The reply of the current turn while it is being read (not one read again with Read aloud), for barge-in.
+  const turnReply = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const last = chat.messages.at(-1);
   const lastText = last?.content.length ?? 0;
@@ -69,6 +75,7 @@ function Conversation({
     if (!speech && wantsSpeech.current && last.content && (!settled || last.status === "done")) {
       speech = live(last.id, sentAt.current);
       liveSpeech.current = { id: last.id, speech };
+      turnReply.current = last.id;
     }
     if (!speech) return;
     if (!settled) return speech.update(last.content);
@@ -95,7 +102,10 @@ function Conversation({
   const speakingNow = speaker.speakingId !== null;
   const wasSpeaking = useRef(false);
   useEffect(() => {
-    if (wasSpeaking.current && !speakingNow) session.speechEnded();
+    if (wasSpeaking.current && !speakingNow) {
+      turnReply.current = null;
+      session.speechEnded();
+    }
     wasSpeaking.current = speakingNow;
   }, [speakingNow, session]);
 
@@ -130,8 +140,22 @@ function Conversation({
     chat.stop();
   };
 
+  // S20 barge-in: the user talked over the reply. Silence it, stop it if it is still coming, and keep only the
+  // part that was said, so the next turn's history matches what the user heard.
+  const bargeIn = () => {
+    const said = speaker.spokenUpTo();
+    const reply = turnReply.current;
+    turnReply.current = null;
+    wantsSpeech.current = false;
+    liveSpeech.current?.speech.cancel();
+    liveSpeech.current = null;
+    speaker.stop();
+    if (said && said.id === reply) chat.interrupt(said.id, said.end);
+    else if (chat.streaming) chat.stop();
+  };
+
   // Escape while Jarvis is thinking or speaking: stop the reply if it is still coming, else just the speech.
-  session.configure({ stopReply: () => (chat.streaming ? stopReply() : speaker.stop()) });
+  session.configure({ stopReply: () => (chat.streaming ? stopReply() : speaker.stop()), onBargeIn: bargeIn });
 
   const voiceStart = () => {
     speaker.stop();

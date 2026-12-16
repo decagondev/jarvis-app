@@ -184,7 +184,7 @@ export function VoiceSettings() {
         <legend className="mb-1 text-base font-semibold">Hands-free</legend>
         <p className="m-0 text-sm text-muted">
           Turn on Hands-free next to the message box to talk without holding anything. Jarvis listens, sends what you
-          say when you pause, and listens again after answering. The microphone is closed while Jarvis speaks.
+          say when you pause, and listens again after answering.
         </p>
         <label className="flex flex-col gap-1 sm:max-w-xs">
           <span className="font-semibold">Pause that ends what you say</span>
@@ -219,6 +219,23 @@ export function VoiceSettings() {
             </span>
           </label>
         ))}
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={s?.bargeIn ?? false}
+            aria-describedby={`${id}-barge-in`}
+            onChange={(e) => update({ bargeIn: e.target.checked })}
+          />
+          <span>
+            Interrupt Jarvis by speaking
+            <span id={`${id}-barge-in`} className="block text-sm text-muted">
+              While hands-free, start talking and Jarvis stops mid-sentence to listen; the reply keeps only what was
+              said. Use headphones, or Jarvis may hear itself. When this is off, the microphone is closed while Jarvis
+              speaks.
+            </span>
+          </span>
+        </label>
       </fieldset>
 
       {s ? (

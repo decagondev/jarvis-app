@@ -22,6 +22,7 @@ const DEFAULTS = {
   ttsModel: null,
   voiceSilenceMs: 900,
   vadEngine: "auto",
+  bargeIn: false,
 };
 
 async function addConnection(cookie: string) {

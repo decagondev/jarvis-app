@@ -38,6 +38,8 @@ export interface AudioRecorder {
   stop(): Promise<Blob | null>;
   /** The live microphone stream while capturing, for a voice activity detector to listen to (S19). */
   stream?(): MediaStream | null;
+  /** Drops what has been recorded and starts a fresh recording on the open microphone (S20 barge-in). */
+  restart?(): void;
 }
 
 export interface VoiceActivityHandlers {

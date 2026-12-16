@@ -38,6 +38,8 @@ export const settingsSchema = z.object({
   /** Hands-free (S19): how long a pause ends what you're saying, in milliseconds. */
   voiceSilenceMs: z.number().int().min(400).max(3000),
   vadEngine: z.enum(VAD_ENGINES),
+  /** Barge-in (S20): speaking while Jarvis talks (hands-free) cuts it off. Off by default: needs headphones. */
+  bargeIn: z.boolean(),
 });
 
 /** PUT body: any subset of the settings; fields left out keep their value. */
@@ -70,4 +72,5 @@ export const DEFAULT_SETTINGS: Settings = {
   ttsModel: null,
   voiceSilenceMs: 900,
   vadEngine: "auto",
+  bargeIn: false,
 };

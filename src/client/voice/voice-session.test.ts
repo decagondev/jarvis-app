@@ -122,3 +122,41 @@ describe("voiceSession reducer (S18)", () => {
     for (const s of ALL) expect(voiceSession(s, { type: "dismiss" })).toEqual(s === error ? SESSION_IDLE : s);
   });
 });
+
+describe("barge-in (S20)", () => {
+  it("interrupt from every state: only thinking or speaking hands the floor to the user", () => {
+    const after = ALL.map((s) => voiceSession(s, { type: "interrupt" }));
+    expect(after.map((s) => s.phase)).toEqual([
+      "idle", // nothing to interrupt
+      "listening",
+      "transcribing",
+      "listening",
+      "listening",
+      "listening",
+      "error",
+    ]);
+    // States with nothing to interrupt are returned unchanged (no re-render).
+    expect(after[0]).toBe(SESSION_IDLE);
+    expect(after[1]).toBe(listening);
+    expect(after[2]).toBe(transcribing);
+    expect(after[6]).toBe(error);
+  });
+
+  it("speech still playing after the interrupt can't take the floor back, and the next turn runs normally", () => {
+    const s = run(
+      [
+        { type: "interrupt" },
+        { type: "speech", sentence: "Late sentence." },
+        { type: "quiet" },
+        { type: "reply-end", speaking: false },
+      ],
+      speaking,
+    );
+    expect(s).toEqual({ phase: "listening" });
+    expect(run([{ type: "release" }, { type: "transcribed" }, { type: "turn", text: "Stop" }], s)).toEqual({
+      phase: "thinking",
+      said: "Stop",
+      replyDone: false,
+    });
+  });
+});

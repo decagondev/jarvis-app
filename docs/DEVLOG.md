@@ -1110,3 +1110,70 @@ A chronological engineering journal recording decisions, progress, surprises and
 ### Next Up
 - **S20:** barge-in, so you can interrupt Jarvis by speaking.
 
+## Entry #032 — S20: Barge-In (Interrupt Jarvis by Speaking) (#31)
+**Date:** 2026-12-16 | **Slice(s):** `S20` | **Wave:** Wave 3 | **Status:** Completed
+
+### What Was Built
+- **A listening-only microphone while Jarvis speaks.** With hands-free and barge-in on, `VoiceSessionController` opens the microphone and the speech detector, but not speech-to-text, when the first sentence starts playing. It closes again when Jarvis finishes, and normal hands-free listening takes over.
+- **A false-trigger guard.** Speech must last `BARGE_IN_MIN_MS` (400 ms) to interrupt. If speech ends sooner it was a click, a cough or an echo of Jarvis, and nothing happens.
+- **Interrupting:** once the guard passes:
+  1. the chat stream is aborted (end to end, as with Stop);
+  2. the speech queue is cancelled;
+  3. the session moves to listening through a new `interrupt` event;
+  4. speech-to-text joins the microphone that is already open.
+
+  The pause after the user's words sends them as the next turn.
+- **The recording starts with the user.** A new `AudioRecorder.restart()` drops what was recorded so far and records afresh on the same open microphone the moment speech starts. Server speech-to-text never hears Jarvis's voice and keeps the user's first words.
+- **Only what was said is kept.**
+  - `SentenceChunker` now reports where each sentence ends in the reply's Markdown (`pushSpans`, `flushSpans`).
+  - The speaker tracks how far the reply had been spoken (`spokenUpTo`): to the end of the sentence that was playing.
+  - `useChat.interrupt` shortens the reply on screen and marks it stopped.
+  - `PATCH /api/conversations/:id/last-reply` saves the shorter text, so the next turn's history matches what the user heard.
+- **Voice settings → Hands-free → "Interrupt Jarvis by speaking"**, off by default, with a headphones warning. Migration `0010` adds `barge_in`.
+
+### Key Decisions & Trade-offs
+- **Off by default, and only in hands-free.** Without headphones, Jarvis can hear itself. Push-to-talk already interrupts: pressing the button stops the speech.
+- **Detector only until the guard passes.** While Jarvis speaks, nothing goes to a speech service. This keeps the privacy rule from S19 (RISK-12): no recognition before speech.
+- **The reply keeps the sentence that was playing.** Cutting mid-sentence would need word timings that browser voices don't give. The sentence the user heard begin is what they would expect to see.
+- **The server only lets a reply get shorter.** The trim endpoint accepts only the start of the stored reply. A page can cut what Jarvis said but can't put words in its mouth.
+- **Retry rather than reorder.** The page retries the trim while the reply is still being saved (BUG-021). This is simpler than handing message ids to the page before the reply exists.
+
+### Gotchas / Friction
+- S19's merge command marked #30 Done even though CI had failed. It is now logged as BUG-020, and the success-gated merge is part of the loop.
+- A redundant phase check in `barge()` survived its mutation test, because cancelling the listening-only microphone already invalidates the timer. The check was removed rather than kept untested.
+- The audit's new step reused the names `said` and `cancelsBefore` from S15's step in the same scope, which Biome caught.
+
+### Verification
+- Gate green: 740 tests. New tests:
+  - the reducer: `interrupt` from every state, and speech after an interrupt can't take the floor back;
+  - the controller:
+    - no speech-to-text while monitoring;
+    - interrupting after exactly 400 ms, but not at 399;
+    - a short sound ignored;
+    - Jarvis finishing uninterrupted;
+    - speech that began as Jarvis went quiet;
+    - barge-in off, and hands-free off;
+    - the button taking over;
+  - the recorder restart;
+  - chunker spans, including code blocks, links and long text;
+  - the trim client's retries;
+  - the trim route: shortening, refusing non-prefixes, `no_reply` before the save, IDOR, validation;
+  - the settings checkbox;
+  - through the real chat panel: talking over the second sentence stops the stream and the speech, keeps two of three sentences, saves them, then sends the new words, with axe passing.
+- Mutation checks:
+  - removing the guard's timer reset fails the short-sound test;
+  - dropping the prefix check, or the ownership check, fails the route tests;
+  - keeping the whole reply, or tracking the last queued sentence instead of the playing one, fails the chat panel test;
+  - skipping the recorder restart fails the controller test.
+- `pnpm app:audit` passed in real Chrome, with Silero on real speech fed to the listening microphone:
+  - the microphone is live while Jarvis speaks;
+  - Jarvis is cut off within its first sentence;
+  - the trim request carries exactly `Hello from the **fake** provider.`;
+  - the pause sends the new words;
+  - axe passes;
+  - turning hands-free off closes the microphone;
+  - after a reload the reply holds only what was said, marked stopped.
+- Real speakers in a real room (the echo case) are the owner's manual check.
+
+### Next Up
+- **S21:** wake word ("Hey Jarvis") on-device.

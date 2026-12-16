@@ -12,28 +12,61 @@ const MAX_PENDING = 320;
 
 const FENCE_OPEN = /(^|\n)[ \t]{0,3}(```|~~~)/;
 
+/** A sentence to speak and where it ends in the reply's Markdown (S20: what was said before an interruption). */
+export interface SpokenSpan {
+  text: string;
+  /** Characters of the reply (line endings counted as one) up to the end of this sentence. */
+  end: number;
+}
+
 export class SentenceChunker {
   private buf = "";
   private fence: string | null = null;
+  /** Characters of the reply already taken out of `buf`. */
+  private consumed = 0;
 
   /** Adds the next piece of the reply; returns the sentences it completed, ready to speak. */
   push(delta: string): string[] {
-    this.buf += delta.replace(/\r\n?/g, "\n");
-    return this.drain(false);
+    return this.pushSpans(delta).map((s) => s.text);
   }
 
   /** The reply has ended: returns whatever is left. */
   flush(): string[] {
+    return this.flushSpans().map((s) => s.text);
+  }
+
+  /** Like push, with where each sentence ends in the reply. */
+  pushSpans(delta: string): SpokenSpan[] {
+    this.buf += delta.replace(/\r\n?/g, "\n");
+    return this.drain(false);
+  }
+
+  /** Like flush, with where each sentence ends in the reply. */
+  flushSpans(): SpokenSpan[] {
     const out = this.drain(true);
-    if (this.fence) out.push(CODE_NOTE);
-    else out.push(...speakable(this.buf));
+    const end = this.consumed + this.buf.length;
+    if (this.fence) out.push({ text: CODE_NOTE, end });
+    else for (const text of speakable(this.buf)) out.push({ text, end });
+    this.consumed = end;
     this.buf = "";
     this.fence = null;
     return out;
   }
 
-  private drain(final: boolean): string[] {
-    const out: string[] = [];
+  /** Takes `n` characters off the front of the buffer, returning them. */
+  private take(n: number): string {
+    const head = this.buf.slice(0, n);
+    this.buf = this.buf.slice(n);
+    this.consumed += n;
+    return head;
+  }
+
+  private emit(out: SpokenSpan[], markdown: string) {
+    for (const text of speakable(markdown)) out.push({ text, end: this.consumed });
+  }
+
+  private drain(final: boolean): SpokenSpan[] {
+    const out: SpokenSpan[] = [];
     for (;;) {
       if (this.fence) {
         // Inside a code block: wait for its closing fence, then say one short note for the whole block.
@@ -43,8 +76,8 @@ export class SentenceChunker {
           this.buf.slice(firstLine),
         );
         if (!close || (!close[1] && !final)) break;
-        out.push(CODE_NOTE);
-        this.buf = this.buf.slice(firstLine + close.index + close[0].length);
+        this.take(firstLine + close.index + close[0].length);
+        out.push({ text: CODE_NOTE, end: this.consumed });
         this.fence = null;
         continue;
       }
@@ -52,21 +85,18 @@ export class SentenceChunker {
       const fenceAt = fence ? fence.index + fence[1].length : -1;
       const end = boundary(fenceAt >= 0 ? this.buf.slice(0, fenceAt) : this.buf);
       if (end > 0) {
-        out.push(...speakable(this.buf.slice(0, end)));
-        this.buf = this.buf.slice(end);
+        this.emit(out, this.take(end));
         continue;
       }
       if (fence) {
-        out.push(...speakable(this.buf.slice(0, fenceAt)));
+        this.emit(out, this.take(fenceAt));
         this.fence = fence[2];
-        this.buf = this.buf.slice(fenceAt);
         continue;
       }
       if (!final && this.buf.length > MAX_PENDING) {
         const cut = Math.max(this.buf.lastIndexOf(", ", MAX_PENDING), this.buf.lastIndexOf(" ", MAX_PENDING));
         if (cut > 0) {
-          out.push(...speakable(this.buf.slice(0, cut + 1)));
-          this.buf = this.buf.slice(cut + 1);
+          this.emit(out, this.take(cut + 1));
           continue;
         }
       }

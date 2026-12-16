@@ -194,6 +194,24 @@ describe("MediaRecorderAudioRecorder (S13)", () => {
     expect(await rec.stop()).toBeNull();
   });
 
+  it("restart drops what was recorded and records afresh without closing the microphone (S20)", async () => {
+    const { deps, tracks } = fakeMedia();
+    const rec = new MediaRecorderAudioRecorder(deps);
+    await rec.start();
+    const first = (deps.MediaRecorder as unknown as { last: { state: string } }).last;
+    rec.restart();
+    const second = (deps.MediaRecorder as unknown as { last: { state: string } }).last;
+    expect(first.state).toBe("inactive");
+    expect(second).not.toBe(first);
+    expect(second.state).toBe("recording");
+    expect(tracks[0].stop).not.toHaveBeenCalled();
+    expect(deps.getUserMedia).toHaveBeenCalledOnce();
+    // Only the new recording comes back: the first one's audio was dropped.
+    expect(await (await rec.stop())?.text()).toBe("audio-bytes");
+    rec.restart(); // after stop: nothing to restart
+    expect((deps.MediaRecorder as unknown as { last: unknown }).last).toBe(second);
+  });
+
   it("levelOf is silent for a flat signal and full for a loud one", () => {
     expect(levelOf(new Uint8Array(64).fill(128))).toBe(0);
     expect(levelOf(new Uint8Array(64).fill(255))).toBe(1);

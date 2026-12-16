@@ -41,6 +41,15 @@ export const saveReplySchema = z.object({
 });
 export type SaveReplyInput = z.infer<typeof saveReplySchema>;
 
+/** PATCH /api/conversations/:id/last-reply (S20): what was spoken of the last reply before an interruption. */
+export const trimReplySchema = z.object({
+  content: z
+    .string()
+    .max(MAX_MESSAGE_CHARS * 2)
+    .refine((v) => v.trim().length > 0, "Nothing was spoken"),
+});
+export type TrimReplyInput = z.infer<typeof trimReplySchema>;
+
 export type PreparedTurnView = {
   conversation: ConversationSummary;
   history: { role: "user" | "assistant"; content: string }[];
