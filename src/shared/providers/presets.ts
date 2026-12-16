@@ -2,7 +2,16 @@
 // client (forms and pickers render from this list, so a new provider needs no UI edits).
 // See docs/ARCHITECTURE.md §4.
 
-export const PROVIDER_KINDS = ["openai", "anthropic", "openrouter", "groq", "xai", "ollama", "custom"] as const;
+export const PROVIDER_KINDS = [
+  "openai",
+  "anthropic",
+  "openrouter",
+  "groq",
+  "xai",
+  "ollama",
+  "custom",
+  "elevenlabs",
+] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 
 export type ProviderCapability = "chat" | "models" | "stt" | "tts";
@@ -135,5 +144,19 @@ export const PROVIDER_PRESETS: Record<ProviderKind, ProviderPresetInfo> = {
     browserBaseUrl: "http://localhost:8080/v1",
     browserHelp:
       "This browser calls the server directly (for example LM Studio or llama.cpp on this computer). It must allow this site in its CORS settings. No key is stored.",
+  },
+  elevenlabs: {
+    kind: "elevenlabs",
+    label: "ElevenLabs",
+    defaultBaseUrl: "https://api.elevenlabs.io/v1",
+    baseUrl: "fixed",
+    auth: "xi-api-key",
+    keyRequired: true,
+    allowHeaders: false,
+    keyHelpUrl: "https://elevenlabs.io/app/settings/api-keys",
+    keyPlaceholder: "sk_…",
+    help: "Voices only: ElevenLabs speaks Jarvis's replies but cannot chat.",
+    capabilities: ["tts"],
+    transports: ["server"],
   },
 };

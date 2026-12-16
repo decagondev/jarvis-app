@@ -8,7 +8,10 @@ import { createProviderRegistry } from "./registry";
 const registry = createProviderRegistry();
 
 // Trimmed recordings of each provider's real response shape.
-const FIXTURES: Record<ProviderKind, { path: string; fixture: unknown; expected: ModelInfo[] }> = {
+const FIXTURES: Record<
+  Exclude<ProviderKind, "elevenlabs">,
+  { path: string; fixture: unknown; expected: ModelInfo[] }
+> = {
   openai: {
     path: "/v1/models",
     fixture: {
@@ -77,11 +80,20 @@ const FIXTURES: Record<ProviderKind, { path: string; fixture: unknown; expected:
   },
 };
 
-for (const kind of PROVIDER_KINDS) {
+// Every kind that lists models runs the contract; kinds without the capability have no catalogue (S16).
+const CATALOG_KINDS = PROVIDER_KINDS.filter((k) => PROVIDER_PRESETS[k].capabilities.includes("models"));
+
+it("every kind with the models capability has a catalogue, and no other kind does", () => {
+  for (const kind of PROVIDER_KINDS) {
+    expect(Boolean(registry.get(kind).createCatalog), kind).toBe(CATALOG_KINDS.includes(kind));
+  }
+});
+
+for (const kind of CATALOG_KINDS) {
   describe(`ModelCatalog contract: ${kind}`, () => {
     const preset = registry.get(kind);
     modelCatalogContract({
-      ...FIXTURES[kind],
+      ...FIXTURES[kind as keyof typeof FIXTURES],
       make: (fetch) => {
         const catalog = preset.createCatalog?.(
           { kind, baseUrl: PROVIDER_PRESETS[kind].defaultBaseUrl, apiKey: "k", extraHeaders: {} },

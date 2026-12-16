@@ -167,7 +167,14 @@ export function VoiceSettings() {
         </span>
       </label>
 
-      {s ? <SpokenReplies settings={s} update={update} /> : null}
+      {s ? (
+        <SpokenReplies
+          settings={s}
+          update={update}
+          connections={serverConnections}
+          pending={"ttsEngine" in draft || "ttsConnectionId" in draft}
+        />
+      ) : null}
     </div>
   );
 }

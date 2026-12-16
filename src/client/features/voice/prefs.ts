@@ -6,6 +6,8 @@ export type VoicePrefs = {
   prefer: "browser" | "server";
   language?: string;
   autoSpeak: Settings["ttsAutoSpeak"];
+  /** Which text-to-speech engine speaks replies: the browser's voices or the server's. */
+  ttsPrefer: "browser" | "server";
   voice: string | null;
   rate: number;
   pitch: number;
@@ -18,6 +20,7 @@ export function voicePrefs(settings: Settings | undefined): VoicePrefs {
     prefer: s.sttEngine === "browser" ? "browser" : "server",
     language: s.sttLanguage ?? undefined,
     autoSpeak: s.ttsAutoSpeak,
+    ttsPrefer: s.ttsEngine === "browser" ? "browser" : "server",
     voice: s.ttsVoice,
     rate: s.ttsRate,
     pitch: s.ttsPitch,

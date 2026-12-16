@@ -8,6 +8,7 @@ import { PROVIDER_PRESETS, type ProviderKind, type ProviderPresetInfo } from "..
 import { createAnthropicCatalog } from "../adapters/anthropic/catalog";
 import { createAnthropicChatModel } from "../adapters/anthropic/chat";
 import { createAnthropicTester } from "../adapters/anthropic/tester";
+import { createElevenLabsTester } from "../adapters/elevenlabs/tts";
 import type { FetchLike } from "../adapters/http/test-request";
 import { createOpenAICompatibleTester } from "../adapters/openai-compatible/tester";
 import { createOpenRouterCatalog } from "../adapters/openrouter/catalog";
@@ -113,6 +114,12 @@ export function createProviderRegistry(): ProviderRegistry {
     }),
     // Unknown servers may reject `stream_options`; they simply report no usage.
     custom: openAICompatible(p.custom, { includeUsage: false }),
+    // Voices only (interface segregation): a tester, no catalog, no chat. Speech lives in the speech registry.
+    elevenlabs: {
+      ...p.elevenlabs,
+      createTester: (conn, deps) =>
+        createElevenLabsTester({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, fetch: deps.fetch }),
+    },
   };
   return {
     get(kind) {

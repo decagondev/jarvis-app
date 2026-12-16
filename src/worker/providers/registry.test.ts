@@ -17,9 +17,17 @@ const EXPECT: Record<ProviderKind, (url: URL, h: Headers, key: string) => boolea
   xai: (u, h, k) => u.pathname === "/v1/models" && h.get("authorization") === `Bearer ${k}`,
   ollama: (u, h, k) => u.pathname === "/v1/models" && h.get("authorization") === `Bearer ${k}`,
   custom: (u, h, k) => u.pathname === "/v1/models" && h.get("authorization") === `Bearer ${k}`,
+  elevenlabs: (u, h, k) => u.pathname === "/v1/voices" && h.get("xi-api-key") === k && !h.has("authorization"),
 };
 
 describe("provider registry (S07)", () => {
+  it("ElevenLabs is voices only: a tester, but no chat and no model catalogue (S16)", () => {
+    const eleven = registry.get("elevenlabs");
+    expect(eleven.capabilities).toEqual(["tts"]);
+    expect(eleven.createChat).toBeUndefined();
+    expect(eleven.createCatalog).toBeUndefined();
+  });
+
   it("has a preset with a tester for every shared provider kind", () => {
     expect(registry.list().map((p) => p.kind)).toEqual([...PROVIDER_KINDS]);
   });

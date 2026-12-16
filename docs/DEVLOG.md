@@ -843,3 +843,59 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S16:** server TTS engines (OpenAI, ElevenLabs, Workers AI), the voice picker and preview.
+
+## Entry #027 — S16: Server TTS Engines (OpenAI, ElevenLabs, Workers AI) (#27)
+**Date:** 2026-12-16 | **Slice(s):** `S16` | **Wave:** Wave 2 | **Status:** Completed
+
+### What Was Built
+- **A shared `TextToSpeech` port** (`src/shared/ports/speech.ts`): `synthesize(text, {model, voice, speed}, signal)` returns an audio stream and its content type. There is also a `VoiceCatalog` port for providers whose voices are per account.
+- **Three server adapters**, registered in the speech engine registry next to the S14 speech-to-text engines:
+  - **OpenAI** (`/audio/speech`): models `gpt-4o-mini-tts`, `tts-1` and `tts-1-hd`, nine voices, speed 0.5–2×.
+  - **ElevenLabs** (`/text-to-speech/{voice}/stream`): Flash, Multilingual and Turbo models, the account's own voices (cloned ones included) fetched from `/voices`, speed 0.7–1.2×.
+  - **Workers AI** (`@cf/deepgram/aura-1`): twelve Aura voices with no API key. It is also the fallback when the browser can't speak.
+  - All three stream the provider's MP3 straight back through the Worker, refuse redirects, time out after 30 s and map failures to the shared provider error kinds.
+- **ElevenLabs as a connection kind.** It is voice-only (capability `tts`), with the `xi-api-key` header and a key test against `/voices`. It never appears as a chat choice.
+- **Routes:**
+  - `POST /api/tts` takes `{ text, voice? }` (1–4000 characters) and streams audio with `cache-control: no-store`. `voice` previews a voice without saving it.
+  - `GET /api/tts/voices` lists the chosen engine's voices.
+- **Settings** `ttsEngine`, `ttsConnectionId` and `ttsModel` (migration `0008`). Deleting the connection clears it.
+- **A client `ServerTextToSpeech` engine.** It cuts a reply into 600-character pieces, fetches the next piece while the current one plays, and plays each through an `<audio>` element. Stopping aborts both the playback and the fetch.
+- **Voice settings → Spoken replies** gains a **Voice engine** choice:
+  - Engines that need a key are disabled until a connection exists, with an "add one" link.
+  - Connection and model selects appear where they apply.
+  - The voice list comes from the chosen engine.
+  - The speed slider follows the engine's range and is hidden for Workers AI. Pitch is shown for browser voices only.
+- **The speaker** reads replies with the engine chosen in settings, falling back to whichever one this browser supports.
+
+### Key Decisions & Trade-offs
+- **The server reads the voice and speed from the saved settings,** so a reply needs only its text. The optional `voice` exists for the preview, so trying a voice doesn't save it.
+- **The ElevenLabs voice id is validated before it goes into the URL path** (`^[A-Za-z0-9]{8,64}$`). Voices from a fixed list must be one of that list, otherwise the engine's first voice is used. A browser voice name left over from another engine can't reach a provider.
+- **Changing engine clears the saved voice and clamps the speed** to the new engine's range, because voices belong to one engine.
+- **The voice list waits for the engine change to save.** The server lists the voices of the saved engine, so Voice settings fetch the list only once no engine or connection change is pending.
+- **Pieces of 600 characters, fetched one ahead.** The first audio arrives sooner than it would for the whole reply, and there are no gaps between pieces. Real sentence-by-sentence streaming while the model writes is S17.
+
+### Gotchas / Friction
+- Adding a voice-only provider kind broke the chat and model-catalogue contract loops, which assumed every kind can chat. They now loop over the kinds with that capability, and a test pins which kinds have factories.
+- Biome couldn't read a file that a Python edit had written in the Windows code page (an ellipsis became byte `0x85`). Files are now written as UTF-8 explicitly.
+- `new Response(uint8Array)` fails the worker typecheck with TypeScript's `ArrayBufferLike` typing; the test helpers narrow it.
+- Both radio groups now say "This browser" and "Workers AI", so the tests and the audit find radios within their group ("Speech-to-text" or "Voice engine").
+
+### Verification
+- Gate green: 655 tests. New tests:
+  - a shared text-to-speech contract suite run against OpenAI, ElevenLabs and Workers AI (request shape, key header, audio passthrough, error kinds, no redirects, abort);
+  - the ElevenLabs voice-id refusal and voice catalogue, and Workers AI's stream, bytes and base64 outputs;
+  - the routes: sign-in, text length, the keyless default, OpenAI with the saved voice, speed and model, the preview override, `no_voice`, `no_connection`, a rejected key as a 502 without the key;
+  - settings: IDOR, the wrong provider, and clearing when the connection is deleted;
+  - the client engine: pieces in order fetched one ahead, the saved voice by default, abort, error messages, voices;
+  - Voice settings: engines, connection, model, voices, speed range, pitch only for the browser, preview, fallback;
+  - the speaker choosing the preferred engine.
+- Mutation checks:
+  - disabling the ElevenLabs voice-id check fails the injection test;
+  - dropping the owner condition from the connection check fails the IDOR test;
+  - ignoring the engine preference fails the speaker test.
+- `pnpm app:audit` passed in real Chrome. It includes a **real Workers AI round trip**: choosing Aura's Athena voice and pressing Preview returned 24,921 bytes of `audio/mpeg` from Deepgram Aura through the Worker. axe passes with a server voice engine chosen.
+- OpenAI and ElevenLabs are covered by the contract suite against faked providers. With a real key they are tried by hand.
+
+### Next Up
+- **S17:** the streaming speech pipeline. Sentences are spoken while the reply is still being written, through one playback queue with time-to-first-audio measured.
+

@@ -5,12 +5,13 @@ import { BrowserSpeechToText } from "./browser-stt";
 import { BrowserTextToSpeech } from "./browser-tts";
 import { MediaRecorderAudioRecorder } from "./media-recorder";
 import { ServerSpeechToText } from "./server-stt";
+import { ServerTextToSpeech } from "./server-tts";
 
 export function createVoiceEngines(): VoiceEngines {
   const recorder = new MediaRecorderAudioRecorder();
   return {
     recorder,
     speechToText: [new BrowserSpeechToText(), new ServerSpeechToText(recorder)],
-    textToSpeech: [new BrowserTextToSpeech()],
+    textToSpeech: [new BrowserTextToSpeech(), new ServerTextToSpeech()],
   };
 }

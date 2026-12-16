@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toSpeakable } from "../../../shared/speech/speakable";
 import { useOptionalToast } from "../../components/Toast";
-import { VoiceError } from "../../voice/ports";
+import { pickTextToSpeech, VoiceError } from "../../voice/ports";
 import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
 import type { VoicePrefs } from "./prefs";
 
@@ -17,11 +17,11 @@ export interface Speaker {
 const NONE: Speaker = { available: false, speakingId: null, speak: () => {}, stop: () => {} };
 const SpeakerContext = createContext<Speaker>(NONE);
 
-/** One reply is read aloud at a time, with the user's voice, rate and pitch. Stops when unmounted. */
+/** One reply is read aloud at a time, with the user's engine, voice, rate and pitch. Stops when unmounted. */
 export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; children: ReactNode }) {
   const engines = useVoiceEngines();
   const toast = useOptionalToast();
-  const engine = useMemo(() => engines.textToSpeech.find((e) => e.isSupported()) ?? null, [engines]);
+  const engine = useMemo(() => pickTextToSpeech(engines, prefs.ttsPrefer), [engines, prefs.ttsPrefer]);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const current = useRef<AbortController | null>(null);
   const opts = useRef(prefs);
