@@ -11,9 +11,19 @@
   padding: 0 1rem;
   line-height: 1.5;
 }
-[data-state="connected"] { color: #15803d; }
-[data-state="db-down"], [data-state="api-down"] { color: #b91c1c; }
+[data-state="connected"] {
+  color: #15803d;
+}
+[data-state="db-down"],
+[data-state="api-down"] {
+  color: #b91c1c;
+}
 @media (prefers-color-scheme: dark) {
-  [data-state="connected"] { color: #4ade80; }
-  [data-state="db-down"], [data-state="api-down"] { color: #f87171; }
+  [data-state="connected"] {
+    color: #4ade80;
+  }
+  [data-state="db-down"],
+  [data-state="api-down"] {
+    color: #f87171;
+  }
 }

@@ -6,6 +6,7 @@
     "moduleResolution": "bundler",
     "types": ["@cloudflare/workers-types"],
     "isolatedModules": true,
+    "verbatimModuleSyntax": true,
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,

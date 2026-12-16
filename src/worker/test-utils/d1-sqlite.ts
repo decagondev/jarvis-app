@@ -11,7 +11,12 @@ function normalizeParam(value: unknown): SqlValue {
   if (value instanceof Date) return value.getTime();
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
   if (typeof value === "boolean") return value ? 1 : 0;
-  if (typeof value === "string" || typeof value === "number" || typeof value === "bigint" || value instanceof Uint8Array) {
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    value instanceof Uint8Array
+  ) {
     return value;
   }
   return JSON.stringify(value);
@@ -54,7 +59,13 @@ class SqliteStatement {
     return {
       results: [],
       success: true,
-      meta: { ...emptyMeta, rows_written: changes, changes, changed_db: changes > 0, last_row_id: Number(info.lastInsertRowid) },
+      meta: {
+        ...emptyMeta,
+        rows_written: changes,
+        changes,
+        changed_db: changes > 0,
+        last_row_id: Number(info.lastInsertRowid),
+      },
     };
   }
 

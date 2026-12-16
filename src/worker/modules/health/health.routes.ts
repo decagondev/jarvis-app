@@ -1,5 +1,5 @@
-import { Hono } from "hono";
 import { sql } from "drizzle-orm";
+import { Hono } from "hono";
 import type { AppEnv } from "../../types";
 
 /** Liveness plus a D1 round trip, so a deploy with a broken database binding is caught by the smoke test. */
