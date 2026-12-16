@@ -327,3 +327,37 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **Wave 1 — The Brain**, starting with **S06: Encrypted Provider Connections (#17)**.
+
+## Entry #013 — S06: Encrypted Secrets Vault & First Provider Connection (OpenAI) (#17)
+**Date:** 2026-12-16 | **Slice(s):** `S06` | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **`SecretVault` port and an AES-256-GCM adapter** on WebCrypto. It takes its key from the `VAULT_KEY` Worker secret, uses a fresh 12-byte IV for every seal and stores the key version for rotation. Each seal binds the owner and row (`provider_connections:<user>:<id>`) as additional authenticated data.
+- **The `provider_connections` table** (migration `0002`). The key is stored only as ciphertext, IV and version, plus a masked hint (`sk-…abcd`).
+- **A per-request `Container`** built by middleware. It holds a lazily built vault, the provider registry and the platform `fetch`, so routes that never touch secrets work without a vault key, and tests inject fakes.
+- **A provider registry over shared preset data** (`src/shared/providers/presets.ts`). For now it has OpenAI only; S07 adds the rest. The settings form renders from the same data.
+- **`/api/connections`:** list, create, rename, replace the key, delete, and `POST /:id/test`. A test lists models with the opened key and reports one of ok (with latency), auth error, upstream error or network error. Responses never carry the key.
+- **Providers settings tab:** an empty state, add and edit dialogs (the key field is write-only, and an existing key shows as its hint), test results announced in a status region, and delete after confirming.
+- **`pnpm app:audit`,** a committed real-Chrome check of the app. It applies local D1 migrations, starts the dev server (local workerd and D1), signs up a throwaway account, and at 1280 px light and 360 px dark runs axe, checks overflow, the drawer, the tabs, the provider flow, the theme save and sign-out. `--url` points it at a deployment. This closes the Wave 0 retrospective action and its known-gaps row.
+
+### Key Decisions & Trade-offs
+- **Context binding beyond the ADR.** Binding owner and row as additional data costs nothing and turns a database-level swap of ciphertexts into a refusal (`409 key_unreadable`) instead of using someone else's key. ADR-0003 is updated.
+- **No base URL yet.** The OpenAI connection always uses the preset URL. User-editable base URLs arrive in S07 together with the SSRF guard, so no unguarded server-side URL ever existed.
+- **Test by listing models.** It is authenticated, spends no tokens, and is the same call S08 needs for model discovery. Redirects are not followed.
+- **A missing vault key answers `503 vault_not_configured`**, without crashing the API: listing still works.
+
+### Gotchas / Friction
+- None of note. The default-deny route-table test picked up all five new routes with no edits, as designed.
+
+### Verification
+- Gate green. New tests:
+  - the vault's round trip, fresh IV, wrong context, tampering, wrong key, rotation and bad keys;
+  - the tester's ok, 401/403, 5xx, network failure and no-key cases;
+  - routes: masked responses, ciphertext at rest, rename keeps the ciphertext, a new key reseals, validation, IDOR on every route, a swapped ciphertext refused without any outbound call, and the missing vault key;
+  - the UI flows plus axe.
+- Mutation checks: dropping the `user_id` scope fails the IDOR test, adding `keyIv` to the view fails both masking tests, and sealing with a fixed context fails the open tests.
+- `pnpm app:audit` passed every check in real Chrome against local workerd and D1. That included a real call to OpenAI with a fake key, which reported "Key rejected", and a check that the key never appears in the page.
+- The project site was published for the first time with the owner's approval (`pnpm site:deploy -- --owner-approved`). It is live at https://jarvis-site.tomtarpeydev.workers.dev: pages answer 200, unknown paths 404, and the strict CSP header is served. The owner chose manual publishing, so the site is re-published at each wave close-out and the deploy workflow's repository variable stays unset.
+
+### Next Up
+- **S07:** the remaining provider presets (Anthropic, OpenRouter, Groq, xAI, Ollama, custom), editable base URLs behind the SSRF guard, and a contract test per kind.
