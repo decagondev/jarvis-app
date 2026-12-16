@@ -7,4 +7,5 @@ export const settingsSchema = z.object({
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
+export type Theme = Settings["theme"];
 export const DEFAULT_SETTINGS: Settings = { theme: "system" };
