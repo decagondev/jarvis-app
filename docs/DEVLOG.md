@@ -1573,3 +1573,69 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S26:** usage, cost and latency dashboard.
+
+---
+
+## Entry #039 — S26: Usage, Cost & Latency Dashboard (#37)
+**Date:** 2026-12-16 | **Slice(s):** `S26` | **Wave:** Wave 4 | **Status:** Completed
+
+### What Was Built
+- **`usage_events`** (migration `0015`): one row for every chat turn, server transcription and server spoken reply. Each row records:
+  - tokens in and out, audio seconds and characters;
+  - time to first token, whole-reply time and time to first audio;
+  - an estimated cost.
+
+  Deleting a conversation keeps its usage; deleting the user deletes it.
+- **Recorded where it happens:**
+  - Worker chat turns, stopped ones included, because the tokens were still used;
+  - browser-direct turns, as the page measured them, when the reply is saved;
+  - `/api/stt` and `/api/tts`.
+
+  The page reports the time to first audio for a spoken reply, which is added to that turn's row. Writing usage never fails the turn or the speech it describes.
+- **Cost estimates** (`src/shared/usage/prices.ts`). Chat costs come from the provider's own published price (OpenRouter, from the model cache), then a list-price table for OpenAI, Anthropic, Groq and xAI. Speech costs come from per-minute and per-character rates.
+  - Local models and browser voices cost nothing.
+  - An unknown model is counted as unpriced, never guessed.
+  - The estimate is fixed when the event is recorded, so later price changes don't rewrite history.
+- **Settings → Usage**, a new tab:
+  - a period picker (7, 30 or 90 days, or a year);
+  - tiles for turns, tokens, estimated cost, and median and p95 first-token and first-audio times;
+  - tables by provider and model (tokens, cost, and p50/p95 first token, whole reply and first audio), by speech engine and by day, with days in the page's time zone;
+  - CSV export.
+
+  Every cost is labelled as an estimate, and a partial sum says how many events had no price.
+
+### Key Decisions & Trade-offs
+- **Summaries are computed in the Worker from raw events** (`summarizeUsage`, shared and pure). Percentiles and time-zone days are simpler and testable in TypeScript, and a person's usage is small. Reads are capped at the newest 20,000 events, and the page says when the cap was reached.
+- **Tables and tiles, no chart.** The numbers people check here are exact amounts per model and day, which a table shows better. Tables are accessible without a separate table view.
+- **The CSV defuses spreadsheet formulas.** A model name starting with `=`, `+`, `-` or `@` gets a leading `'`, so opening the export can't run anything.
+- **Time to first audio is reported after the reply is saved, with retries.** The turn's row is written as its reply is saved, which can land just after the first sound, so the page tries again twice on a 404.
+
+### Gotchas / Friction
+- **BUG-030:** a turn finishing within a millisecond had a 0 ms total, which `|| null` turned into "unknown". A flaky CSV test caught it.
+- The first screenshot showed a lone tile stretched across the row, and "$0.00 + 17 unpriced" for a provider with no prices at all. The tiles now sit in a grid, and a row with no prices says "No price known".
+
+### Verification
+- Gate green: 971 tests. New tests:
+  - **prices:** published price first, the table, local models free, unknown models unpriced; chat and speech costs;
+  - **summary:** nearest-rank percentiles, grouping, partial cost sums, days by time zone, CSV quoting and formula defusing;
+  - **routes:**
+    - each source is recorded (server turn with cost, browser-direct turn, server speech);
+    - time to first audio is added once, by its owner only;
+    - signed-in users only, scoped to the caller, the period checked;
+    - CSV download;
+    - usage is kept when a conversation is deleted and removed with the user;
+    - a failed usage write never fails the turn;
+  - **the page:** tiles, tables, unpriced labels, axe, the period changing the query and export link, the empty state, and first-audio retries.
+- Mutation checks: 7 run, all caught. They covered:
+  - scoping the summary and the first-audio update by user;
+  - first audio added only once;
+  - CSV formula defusing;
+  - swallowing usage write errors;
+  - published prices first;
+  - the period check.
+- `pnpm app:audit` passed (143 checks) in real Chrome:
+  - Settings → Usage listed both models the audit used, with totals, and passed axe;
+  - Export CSV downloaded 28 events.
+
+### Next Up
+- **S27:** rate limits, provider fallback and resilient errors.

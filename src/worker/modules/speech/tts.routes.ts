@@ -7,6 +7,7 @@ import type { AuthedEnv } from "../../types";
 import { settingsFor } from "../assistants/assistants.service";
 import { ConnectionInputError } from "../connections/connections.service";
 import { connectionDeps } from "../connections/deps";
+import { recordTtsUsage } from "../usage/record";
 import { speakForUser, type TtsFailure, voicesForUser } from "./tts.service";
 
 export const ttsRequestSchema = z.object({
@@ -57,6 +58,7 @@ export const ttsRoutes = new Hono<AuthedEnv>()
     const { deps, userId, settings } = await context(c, { assistantId: input.assistantId });
     const result = await speakForUser(deps, userId, settings, input, c.req.raw.signal);
     if (!result.ok) return failure(c, result);
+    await recordTtsUsage(c.get("db"), userId, result.engine, settings.ttsModel, input.text.length);
     return new Response(result.audio.stream, {
       headers: { "content-type": result.audio.contentType, "cache-control": "no-store", "x-tts-engine": result.engine },
     });

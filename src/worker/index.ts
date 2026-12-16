@@ -13,6 +13,7 @@ import { memoriesRoutes } from "./modules/memories/memories.routes";
 import { settingsRoutes } from "./modules/settings/settings.routes";
 import { sttRoutes } from "./modules/speech/stt.routes";
 import { ttsRoutes } from "./modules/speech/tts.routes";
+import { usageRoutes } from "./modules/usage/usage.routes";
 import { webRoutes } from "./modules/web/web.routes";
 import type { AppEnv } from "./types";
 
@@ -37,6 +38,7 @@ const apiRoutes = app
   .route("/assistants", assistantsRoutes)
   .route("/memories", memoriesRoutes)
   .route("/web", webRoutes)
+  .route("/usage", usageRoutes)
   .route("/stt", sttRoutes)
   .route("/tts", ttsRoutes);
 

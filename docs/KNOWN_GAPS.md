@@ -43,6 +43,10 @@ Things deliberately deferred or accepted. Each links to the risk or decision tha
 | The web fetch reads a page's HTML only | Pages that build their text with JavaScript come back thin, and PDFs and images are refused. Text extraction is tag-based, not a full reader view | If it misses in use |
 | A host name that resolves to a private address isn't caught by the page fetch | As for base URLs ([RISK-04](BUGS_AND_MITIGATIONS.md#risk-04)): the guard has no DNS, and Workers egress can't reach private networks anyway | — |
 | Web tools have no per-user rate limit | Only signed-in users can call them, each page is capped at 1 MB and 8 s, and a turn runs at most 32 tool calls | Before opening sign-up |
+| Usage costs are estimates from a fixed price table | List prices as of December 2026 in `src/shared/usage/prices.ts`, or OpenRouter's own prices. Discounts, caching, batch rates and free tiers aren't modelled, and unknown models count as unpriced rather than guessed | Update the table when prices change |
+| Speech-to-text seconds are counted only when the engine reports them | OpenAI and Groq report the audio length. Where an engine doesn't, the request is counted with no seconds and no cost | If it matters |
+| Workers AI text-to-speech has no price estimate | Its price is per audio minute, which isn't known from the text alone | If it matters |
+| Usage events are kept until the account is deleted | They're small, and deleting a conversation keeps them on purpose. There's no automatic expiry or clear button yet | If wanted |
 | No realtime speech-to-speech model | Chunked pipeline meets the latency target; see [ADR-0004](adr/0004-hybrid-speech-engines.md) | Post v0.1.0 backlog |
 | Email addresses are not verified | Accounts are isolated and nothing trusts an email address yet ([RISK-20](BUGS_AND_MITIGATIONS.md#risk-20)); the owner can close sign-up | Before sharing, invites or email features |
 | The site's plan and quality numbers are snapshots | The build stays offline and deterministic; `pnpm site:snapshot` refreshes them at each wave close-out | — |

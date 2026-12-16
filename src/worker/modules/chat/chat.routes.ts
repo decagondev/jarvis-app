@@ -15,6 +15,7 @@ import { ConnectionInputError } from "../connections/connections.service";
 import { connectionDeps } from "../connections/deps";
 import { conversationsRepo } from "../conversations/conversations.repo";
 import { personaWithMemory } from "../memories/turn-memory";
+import { recordChatUsage } from "../usage/record";
 import { planChat, prepareTurn, runChat, saveReply, type TurnOutcome } from "./chat.service";
 
 /**
@@ -137,6 +138,20 @@ export const chatRoutes = new Hono<AuthedEnv>()
       } finally {
         try {
           await saveReply(repo, turn.conversation.id, plan, outcome);
+          // Every turn that produced something is counted (S26), stopped ones included: the tokens were used.
+          if (outcome.text.trim() || outcome.tools.length || outcome.usage) {
+            await recordChatUsage(db, userId, {
+              transport: "server",
+              provider: plan.row.kind,
+              model: plan.model,
+              connectionId: plan.row.id,
+              conversationId: turn.conversation.id,
+              inputTokens: outcome.usage?.inputTokens ?? null,
+              outputTokens: outcome.usage?.outputTokens ?? null,
+              ttftMs: outcome.ttftMs,
+              totalMs: outcome.totalMs,
+            });
+          }
         } finally {
           settle();
         }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "../../lib/router";
+import { reportFirstAudio } from "../../lib/usage-client";
 import { VoiceSessionController } from "../../voice/session-controller";
 import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
 import { TimerList, useTimers } from "../tools/timers";
@@ -97,6 +98,17 @@ function Conversation({
       speech.end();
     } else speech.cancel(); // stopped or failed: say no more
   }, [last, live]);
+
+  // S26: once the reply is saved and has started speaking, add its time to first audio to the usage record.
+  const reported = useRef<Set<string>>(new Set());
+  const firstAudio = turnReply.current ? speaker.firstAudioMs[turnReply.current] : undefined;
+  useEffect(() => {
+    const id = turnReply.current;
+    if (!id || firstAudio === undefined || lastStatus !== "done" || last?.id !== id) return;
+    if (!chat.conversationId || reported.current.has(id)) return;
+    reported.current.add(id);
+    void reportFirstAudio(chat.conversationId, firstAudio);
+  }, [firstAudio, lastStatus, last?.id, chat.conversationId]);
 
   // S18: tell the voice session what the reply and the speaker are doing, for the orb and captions.
   const replyStatus = useRef<string | undefined>(undefined);

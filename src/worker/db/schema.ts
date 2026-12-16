@@ -266,3 +266,35 @@ export const messages = sqliteTable(
   },
   (t) => [index("messages_conversation_idx").on(t.conversationId, t.createdAt)],
 );
+
+// ---- Usage (S26): one row per chat turn, transcription or spoken reply, kept when conversations are deleted. ----
+
+export const usageEvents = sqliteTable(
+  "usage_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["chat", "stt", "tts"] }).notNull(),
+    /** Where the call ran: through the Worker, or from the page (browser-direct chat). */
+    transport: text("transport", { enum: ["server", "browser"] }).notNull(),
+    /** The provider kind (chat) or speech engine id (stt, tts). */
+    provider: text("provider").notNull(),
+    model: text("model"),
+    /** Plain ids, so deleting a connection or conversation keeps the usage history. */
+    connectionId: text("connection_id"),
+    conversationId: text("conversation_id"),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    audioSeconds: real("audio_seconds"),
+    characters: integer("characters"),
+    ttftMs: integer("ttft_ms"),
+    totalMs: integer("total_ms"),
+    firstAudioMs: integer("first_audio_ms"),
+    /** Estimated cost in USD at the time of use; null when no price is known. */
+    costUsd: real("cost_usd"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("usage_events_user_created_idx").on(t.userId, t.createdAt)],
+);
