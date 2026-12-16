@@ -958,3 +958,44 @@ A chronological engineering journal recording decisions, progress, surprises and
 ### Next Up
 - **Wave 2 close-out:** production migrations 0005–0008, deploy, the live audit, the Stage 3 gate and retrospective, the snapshot and the site.
 
+## Entry #029 — Wave 2 Close-Out: Voice Live, Verified and Retrospective
+**Date:** 2026-12-16 | **Slice(s):** Wave 2 close-out (S13–S17) | **Wave:** Wave 2 | **Status:** Completed
+
+### What Was Built
+- **Production is up to date with Wave 2.**
+  - Migrations `0005`–`0008` were applied to the remote D1: voice auto-send, speech-to-text settings, spoken replies and server voices.
+  - `main` was deployed to <https://jarvis.tomtarpeydev.workers.dev> with the Workers AI binding, and `pnpm smoke --url` passes.
+- **The live app passed `pnpm app:audit --url`** in real Chrome (39 checks, axe on every screen). The voice part of the audit needs the local fake chat provider, which a deployed Worker cannot reach, so it ran against local dev in each slice.
+- **Speech checked on production through the API with a throwaway account:**
+  - saving every new voice setting returned them intact, which shows the new columns exist;
+  - `GET /api/tts/voices` listed the 12 Aura voices;
+  - `POST /api/tts` returned 7,210 bytes of `audio/mpeg` from Workers AI in 576 ms for a full sentence;
+  - an anonymous call got 401.
+- Every throwaway account was deleted from the production D1. Child rows cascade, and users, sessions, settings, connections and conversations all count zero.
+
+### Stage 3 exit gate (Voice Assistant, MVP-2)
+- [x] **Push-to-talk to a spoken reply works with browser engines.** In real Chrome (`app:audit`), the browser's recognition is scripted (headless Chrome has no speech service) and speech is a recording `speechSynthesis`. Holding the button or Space, letting go, getting the reply and hearing it read sentence by sentence all pass, along with barge-in.
+- [x] **The same with server engines.** Whisper on Workers AI transcribed Chrome's real `audio/webm;codecs=opus` recording (S14). Deepgram Aura on Workers AI spoke replies (S16), and spoke them while they streamed (S17). Both were real calls, locally and on production. OpenAI, Groq and ElevenLabs pass the shared engine contract suites, and are tried by hand with the owner's own keys.
+- [x] **Time to first audio is logged and under target with a fast model:** 531 ms with Workers AI voices against the 1.5 s target, measured per turn, shown with the reply and enforced by the audit.
+- [ ] **Real microphone and speakers.** Not possible from automation. This is the owner's first manual check: hold the mic, ask something, hear the answer.
+
+### Retrospective
+- **What went well:**
+  - The Wave 1 action paid off. A real-Chrome check with fake media devices on every voice slice caught the role-name clash between the two radio groups, the Space-key timing and the barge-in wiring before merge.
+  - The shared engine contract suites made adding OpenAI, ElevenLabs and Workers AI speech mechanical.
+  - Keyless Workers AI made a real round trip possible in every audit.
+- **What hurt:**
+  - Controlled settings inputs lagged behind optimistic updates (BUG-019).
+  - A gated test stream exposed that Stop only silenced speech after the stream wound down.
+  - A Python edit wrote a file in the Windows code page.
+  - Each of these was a timing or tooling detail that jsdom alone wouldn't show.
+- **Change for Wave 3:** the conversational loop (state machine, VAD, barge-in, wake word) is all timing. Each slice should get a pure state machine or reducer with exhaustive transition tests first, then the real-Chrome check, and measure CPU where audio runs continuously (RISK-17).
+
+### Decisions waiting on the owner
+- Close sign-up (`SIGNUP_OPEN=false`) once the owner has created an account (RISK-20). Production currently has no users.
+- Whether to make the `Jarvis delivery` board public.
+- Nobody holds a copy of the production `VAULT_KEY` (see Known Gaps).
+
+### Next Up
+- **Wave 3 — Conversational Voice Loop**, starting with **S18: Voice Session State Machine & Orb UI (#29)**.
+

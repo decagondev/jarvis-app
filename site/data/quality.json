@@ -1,44 +1,44 @@
 {
   "snapshot": "2026-12-16",
-  "commit": "98689c6",
-  "total": 489,
-  "passed": 489,
-  "files": 50,
+  "commit": "a0ba475",
+  "total": 679,
+  "passed": 679,
+  "files": 65,
   "layers": [
     {
       "id": "shared",
       "name": "Shared logic",
       "how": "Plain unit tests of code both runtimes use: parsers, validators, the SSRF guard, context and errors.",
-      "files": 7,
-      "tests": 66
+      "files": 9,
+      "tests": 86
     },
     {
       "id": "contracts",
       "name": "Adapters and contracts",
       "how": "Every provider adapter runs the same contract suite against recorded wire formats, plus adapter-specific tests.",
       "files": 6,
-      "tests": 134
+      "tests": 141
     },
     {
       "id": "api",
       "name": "API routes",
       "how": "Requests through the real Hono app with D1 simulated by node:sqlite: auth, ownership (IDOR), validation and streaming.",
-      "files": 11,
-      "tests": 88
+      "files": 15,
+      "tests": 164
     },
     {
       "id": "ui",
       "name": "UI components",
       "how": "React components in jsdom with Testing Library and axe: behaviour, keyboard use and accessibility.",
-      "files": 16,
-      "tests": 105
+      "files": 25,
+      "tests": 191
     },
     {
       "id": "architecture",
       "name": "Architecture rules",
       "how": "Import boundaries between client, worker and shared code, checked on every file.",
       "files": 1,
-      "tests": 4
+      "tests": 5
     },
     {
       "id": "site",
@@ -132,6 +132,10 @@
         {
           "kind": "custom",
           "tests": 5
+        },
+        {
+          "kind": "elevenlabs",
+          "tests": 4
         },
         {
           "kind": "groq",
