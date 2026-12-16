@@ -32,7 +32,7 @@ Retries network errors for ~10 s (a fresh deploy can take a moment), then fails 
 
 ## Secrets
 
-Set with `wrangler secret put <NAME>` (production) and in `.dev.vars` (local; copy `.dev.vars.example`). Never commit real values.
+Secrets are set with `wrangler secret put <NAME>` (production) and in `.dev.vars` (local; copy `.dev.vars.example`). Never commit real values. `BETTER_AUTH_URL` and `SIGNUP_OPEN` are plain variables in `wrangler.jsonc` `vars` (`.dev.vars` overrides them locally).
 
 | Secret | Needed from | Purpose |
 | :--- | :--- | :--- |

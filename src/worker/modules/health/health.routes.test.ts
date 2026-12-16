@@ -4,7 +4,11 @@ import app from "../../index";
 import { createFailingD1, createTestD1 } from "../../test-utils/d1-sqlite";
 import type { Bindings } from "../../types";
 
-const envWith = (db: D1Database): Bindings => ({ DB: db });
+const envWith = (db: D1Database): Bindings => ({
+  DB: db,
+  BETTER_AUTH_SECRET: "test-secret-0123456789abcdef0123456789abcdef",
+  BETTER_AUTH_URL: "https://jarvis.test",
+});
 
 describe("GET /api/health (S01)", () => {
   it("returns 200 with status ok and db connected when D1 answers", async () => {
@@ -42,12 +46,11 @@ describe("GET /api/health (S01)", () => {
     }
   });
 
-  it("answers unknown API paths with a JSON 404, not the SPA", async () => {
+  it("stays public: answers without a session cookie (the deploy smoke test relies on it)", async () => {
     const db = createTestD1();
     try {
-      const res = await app.request("/api/nope", {}, envWith(db));
-      expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: "not_found" });
+      const res = await app.request("/api/health", {}, envWith(db));
+      expect(res.status).toBe(200);
     } finally {
       db.close();
     }

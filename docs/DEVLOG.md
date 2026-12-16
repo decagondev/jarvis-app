@@ -161,3 +161,31 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S04 — Accounts & Protected Routes (Better Auth) (#15).**
+
+---
+
+## Entry #007 — S04: Accounts & Protected Routes (Better Auth) (#15)
+**Date:** 2026-12-15 | **Slice(s):** `S04` | **Wave:** Wave 0 | **Status:** Completed
+
+### What Was Built
+- Better Auth (email + password) on D1, built per request (`src/worker/lib/auth.ts`). Session cookie is HttpOnly, SameSite=Lax and Secure on https (asserted by a test). Passwords are 10–128 characters.
+- **Default-deny API guard** (`src/worker/middleware/auth.ts`): `sessionMiddleware` resolves the user, `requireUser` returns 401 for every `/api` path not on a short public allow-list (`/api/health`, `/api/config`, `/api/auth/*`). A route-table test walks every registered route.
+- Sign-up gate: `SIGNUP_OPEN=false` makes sign-up return 403 `SIGNUP_CLOSED` before anything is written; existing users can still sign in. `GET /api/config` tells the UI.
+- `GET /api/me`, and `GET`/`PUT /api/settings` backed by a new `user_settings` table (theme), validated with shared Zod schemas and scoped by the session user.
+- Migration `0001_auth_and_user_settings.sql` (`user`, `session`, `account`, `verification`, `user_settings`).
+- Client: `AuthService` interface with a Better Auth implementation injected through React context; sign-in/create-account screen with inline validation (`aria-invalid` + `aria-describedby`), friendly server errors in an alert, closed sign-up handling; signed-in header with sign-out.
+
+### Key Decisions & Trade-offs
+- **Allow-list, not per-route guards.** Superboard attached `requireAuth` route by route. Here everything under `/api` is protected unless listed public, so forgetting a guard is impossible and the route-table test proves it. Side effect: signed-out callers get 401 (not 404) for unknown API paths.
+- **UI depends on an `AuthService` interface** (dependency inversion), so screens are tested with an in-memory fake and Better Auth stays swappable.
+- **Session from `/api/me`** rather than Better Auth's React hooks: one source of truth that also exercises the guard.
+- Email verification is not enforced yet (RISK-20, KNOWN_GAPS).
+
+### Verification
+- Gate green: 58 tests (API: sign-up/in/out, cookie flags, sign-up gate, config, route table, unknown paths, settings defaults/ownership/validation; client: validation, flows, server errors, closed sign-up, sign-out).
+- Mutation checks: removing the guard fails 3 tests; dropping the settings `user_id` filter fails the ownership test; disabling the sign-up gate fails its test.
+- Real runtime (workerd + local D1): anonymous `/api/me` 401 → sign-up 200 → `/api/me` returns the user → settings saved and read back → sign-out → old cookie 401; health stays public.
+- Browser look: covered by component tests and the runtime flow; an in-browser visual pass is still to do (the S05 shell replaces this placeholder UI).
+
+### Next Up
+- **S05 — App Shell, Design Tokens & Settings Layout (#16).**
