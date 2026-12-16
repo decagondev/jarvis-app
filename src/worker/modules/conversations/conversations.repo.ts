@@ -12,6 +12,7 @@ const escapeLike = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
 const summary = (r: typeof conversations.$inferSelect): ConversationSummary => ({
   id: r.id,
   title: r.title,
+  assistantId: r.assistantId,
   createdAt: r.createdAt.getTime(),
   updatedAt: r.updatedAt.getTime(),
 });
@@ -66,11 +67,11 @@ export function conversationsRepo(db: Db) {
       const row = await db.select().from(conversations).where(owned(userId, id)).get();
       return row ? summary(row) : null;
     },
-    async create(userId: string, title: string): Promise<ConversationSummary> {
+    async create(userId: string, title: string, assistantId: string | null = null): Promise<ConversationSummary> {
       const now = new Date();
-      const row = { id: newId(), userId, title, createdAt: now, updatedAt: now };
+      const row = { id: newId(), userId, title, assistantId, createdAt: now, updatedAt: now };
       await db.insert(conversations).values(row).run();
-      return summary({ ...row, assistantId: null });
+      return summary(row);
     },
     rename: async (userId: string, id: string, title: string) => {
       const row = await db

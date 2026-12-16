@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useRef } from "react";
-import { EmptyState } from "../../components/EmptyState";
 import { navigate } from "../../lib/router";
+import { AssistantsSettings } from "../assistants/AssistantsSettings";
 import type { SessionUser } from "../auth/auth-service";
 import { ProvidersSettings } from "../providers/ProvidersSettings";
 import { VoiceSettings } from "../voice/VoiceSettings";
@@ -16,13 +16,6 @@ export const SETTINGS_TABS = [
 export type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
 
 export const isSettingsTab = (v: string | undefined): v is SettingsTab => SETTINGS_TABS.some((t) => t.id === v);
-
-const COMING: Record<Exclude<SettingsTab, "account" | "providers" | "voice">, { title: string; body: string }> = {
-  assistants: {
-    title: "No assistants yet",
-    body: "Create named assistants with their own persona, model and voice. Arrives in S22.",
-  },
-};
 
 /** Settings with a WAI-ARIA tablist: arrow keys, Home and End move between tabs; the URL follows the tab. */
 export function SettingsPage({ tab, user, onSignOut }: { tab: SettingsTab; user: SessionUser; onSignOut: () => void }) {
@@ -80,7 +73,7 @@ export function SettingsPage({ tab, user, onSignOut }: { tab: SettingsTab; user:
         ) : tab === "voice" ? (
           <VoiceSettings />
         ) : (
-          <EmptyState title={COMING[tab].title}>{COMING[tab].body}</EmptyState>
+          <AssistantsSettings />
         )}
       </div>
     </div>

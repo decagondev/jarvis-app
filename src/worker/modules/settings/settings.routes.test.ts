@@ -25,6 +25,7 @@ const DEFAULTS = {
   bargeIn: false,
   wakeWord: false,
   wakeSensitivity: 0.5,
+  assistantId: null,
 };
 
 async function addConnection(cookie: string) {

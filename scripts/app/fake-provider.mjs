@@ -4,7 +4,7 @@
 import { createServer } from "node:http";
 
 export function startFakeProvider(port) {
-  const state = { chats: 0, closedEarly: 0 };
+  const state = { chats: 0, closedEarly: 0, last: null };
   const server = createServer(async (req, res) => {
     // CORS like a local server set up for Jarvis (OLLAMA_ORIGINS, LM Studio's CORS switch), so the page
     // can call it directly for the browser-direct audit (S12). The Worker's calls ignore these headers.
@@ -30,6 +30,12 @@ export function startFakeProvider(port) {
         ? Array.from({ length: 40 }, (_, i) => `word${i}`)
         : ["Hello", "from", "the", "**fake**", "provider.", "You", "said:", JSON.stringify(last)];
       state.chats++;
+      // What the last request asked for, so the audit can check personas (S22).
+      state.last = {
+        model: body.model,
+        temperature: body.temperature,
+        system: body.messages.find((m) => m.role === "system")?.content ?? "",
+      };
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       let finished = false;
       res.on("close", () => {

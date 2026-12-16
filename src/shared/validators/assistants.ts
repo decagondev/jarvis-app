@@ -1,0 +1,102 @@
+import { z } from "zod";
+import { STT_ENGINE_IDS } from "../speech/stt-engines";
+import { TTS_ENGINE_IDS } from "../speech/tts-engines";
+
+export const MAX_SYSTEM_PROMPT = 8000;
+
+const id = z.string().min(1).max(100);
+const name = z.string().trim().min(1, "Give the assistant a name").max(60, "Keep the name under 60 characters");
+const systemPrompt = z
+  .string()
+  .trim()
+  .min(1, "Describe how the assistant should behave")
+  .max(MAX_SYSTEM_PROMPT, `Keep the instructions under ${MAX_SYSTEM_PROMPT} characters`);
+
+/**
+ * What an assistant can set (S22). Everything but the name and instructions is optional: null means "use my
+ * settings" (the default model, speech engines, voice and wake word).
+ */
+export const assistantFields = {
+  name,
+  systemPrompt,
+  temperature: z.number().min(0).max(2).nullable(),
+  connectionId: id.nullable(),
+  modelId: z.string().trim().min(1).max(200).nullable(),
+  sttEngine: z.enum(STT_ENGINE_IDS).nullable(),
+  sttConnectionId: id.nullable(),
+  ttsEngine: z.enum(TTS_ENGINE_IDS).nullable(),
+  ttsConnectionId: id.nullable(),
+  ttsVoice: z.string().min(1).max(300).nullable(),
+  wakeWord: z.boolean().nullable(),
+};
+
+const modelNeedsConnection = (v: { connectionId?: string | null; modelId?: string | null }) =>
+  !(v.modelId && v.connectionId === null);
+
+export const assistantCreateSchema = z
+  .object(assistantFields)
+  .partial()
+  .extend({ name, systemPrompt })
+  .refine(modelNeedsConnection, { message: "A model needs a connection", path: ["modelId"] });
+
+export const assistantUpdateSchema = z
+  .object(assistantFields)
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" })
+  .refine(modelNeedsConnection, { message: "A model needs a connection", path: ["modelId"] });
+
+export type AssistantInput = z.infer<typeof assistantCreateSchema>;
+export type AssistantUpdate = z.infer<typeof assistantUpdateSchema>;
+
+export type AssistantView = {
+  id: string;
+  name: string;
+  systemPrompt: string;
+  temperature: number | null;
+  connectionId: string | null;
+  modelId: string | null;
+  sttEngine: (typeof STT_ENGINE_IDS)[number] | null;
+  sttConnectionId: string | null;
+  ttsEngine: (typeof TTS_ENGINE_IDS)[number] | null;
+  ttsConnectionId: string | null;
+  ttsVoice: string | null;
+  wakeWord: boolean | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+/**
+ * An assistant as a file (S22). Portable between accounts: connections are described by provider and name,
+ * never by id, and no key or key hint is ever included.
+ */
+const connectionRef = z.object({ provider: z.string().min(1).max(40), label: z.string().min(1).max(100) }).nullable();
+
+export const assistantFileSchema = z.object({
+  format: z.literal("jarvis-assistant"),
+  version: z.literal(1),
+  name,
+  systemPrompt,
+  temperature: assistantFields.temperature.optional().default(null),
+  model: z
+    .object({ connection: connectionRef, modelId: z.string().trim().min(1).max(200) })
+    .nullable()
+    .optional()
+    .default(null),
+  speechToText: z
+    .object({ engine: z.enum(STT_ENGINE_IDS), connection: connectionRef })
+    .nullable()
+    .optional()
+    .default(null),
+  voice: z
+    .object({
+      engine: z.enum(TTS_ENGINE_IDS).nullable(),
+      connection: connectionRef,
+      voice: z.string().min(1).max(300).nullable(),
+    })
+    .nullable()
+    .optional()
+    .default(null),
+  wakeWord: assistantFields.wakeWord.optional().default(null),
+});
+
+export type AssistantFile = z.infer<typeof assistantFileSchema>;

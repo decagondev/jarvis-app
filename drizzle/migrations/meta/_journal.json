@@ -85,6 +85,13 @@
       "when": 1797447763278,
       "tag": "0011_wake_word",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797448552820,
+      "tag": "0012_assistants",
+      "breakpoints": true
     }
   ]
 }

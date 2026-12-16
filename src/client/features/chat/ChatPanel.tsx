@@ -21,6 +21,8 @@ type ChatPanelProps = {
   voice?: VoicePrefs;
   /** Saves an interrupted reply as only what was said (S20); the API by default. */
   trim?: TrimReplyFn;
+  /** Shown above the transcript, such as the assistant switch (S22). */
+  header?: React.ReactNode;
 };
 
 /** The conversation: transcript and composer. `empty` is shown until the first message. */
@@ -45,6 +47,7 @@ function Conversation({
   voice = DEFAULT_VOICE_PREFS,
   session,
   trim,
+  header,
 }: ChatPanelProps & { session: VoiceSessionController }) {
   const routed = useTurnStream();
   const chat = useChat(conversationId, stream ?? routed, load, trim);
@@ -164,6 +167,7 @@ function Conversation({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {header}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {chat.state === "loading" ? (
           <p role="status" className="p-6 text-center text-muted">

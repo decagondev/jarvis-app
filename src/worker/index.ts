@@ -3,6 +3,7 @@ import { createAuth } from "./lib/auth";
 import { requireUser, sessionMiddleware } from "./middleware/auth";
 import { containerMiddleware } from "./middleware/container";
 import { dbMiddleware } from "./middleware/db";
+import { assistantsRoutes } from "./modules/assistants/assistants.routes";
 import { configRoutes, meRoutes } from "./modules/auth/auth.routes";
 import { chatRoutes } from "./modules/chat/chat.routes";
 import { connectionsRoutes } from "./modules/connections/connections.routes";
@@ -31,6 +32,7 @@ const apiRoutes = app
   .route("/connections", connectionsRoutes)
   .route("/chat", chatRoutes)
   .route("/conversations", conversationsRoutes)
+  .route("/assistants", assistantsRoutes)
   .route("/stt", sttRoutes)
   .route("/tts", ttsRoutes);
 

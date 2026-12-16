@@ -1246,3 +1246,72 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S22:** assistant profiles (persona, model and voice).
+
+## Entry #034 — S22: Assistant Profiles (#33)
+**Date:** 2026-12-16 | **Slice(s):** `S22` | **Wave:** Wave 3 | **Status:** Completed
+
+### What Was Built
+- **Assistants.** An assistant is a named persona with its own instructions (the system prompt) and, optionally, its own:
+  - temperature;
+  - model (a connection and model id);
+  - speech-to-text engine;
+  - voice engine and voice;
+  - wake word on or off.
+
+  Anything left empty follows Settings → Providers and Voice. Migration `0012` adds the `assistants` table and `user_settings.assistant_id`, and records which assistant each conversation started with.
+- **A default Jarvis** is created on first use from the built-in instructions, so every account has one. The last assistant can't be deleted.
+- **One overlay, used on both sides.** `applyAssistant` puts an assistant on top of the user's settings. The chat, speech-to-text and speech routes use it on the server; the page uses it for the voice controls and for choosing where a turn runs. `personaOf` gives a turn its system prompt and temperature, for the Worker and for browser-direct turns (through `/turns`).
+- **Routes** under `/api/assistants`:
+  - list (with the active id);
+  - create;
+  - edit;
+  - delete;
+  - export (`GET /:id/export`, a `<name>.jarvis.json` download);
+  - import (`POST /import`).
+- **Conversations keep their assistant.** A new conversation starts with the active assistant (or an `assistantId` the caller owns). Later turns use the one it started with, even after switching. If that assistant is deleted, the conversation falls back to the active one.
+- **Settings → Assistants**: a list with each assistant's model and voice at a glance, plus Use, Edit, Preview voice, Export and Delete. A dialog creates and edits; Import reads a file and says which connections had no match.
+- **A quick switch on the main screen**, above the conversation. It names the conversation's own assistant when it differs from the active one, and the greeting says who you're talking to.
+
+### Key Decisions & Trade-offs
+- **Assistants override; they don't copy.** Null means "use my settings", so changing the default model or voice still reaches every assistant that didn't choose its own.
+- **Exports are portable and safe.** Connections are described by provider and name, never by id, and no key or key hint is included. Import matches them among the importer's own connections, and anything unmatched is left to their settings.
+- **Ownership on everything an assistant touches.** Its connections must be the caller's own and fit their use: chat-capable for the model, the engine's provider for speech. The same goes for the active `assistantId` in settings and a turn's `assistantId` (RISK-14).
+- **The voice follows the active assistant.** Spoken replies, speech-to-text and the wake word use the assistant chosen on the main screen, not the conversation's. Carrying a per-conversation voice through the speaker wasn't worth it yet (Known Gaps).
+
+### Gotchas / Friction
+- drizzle-kit again left out `ON DELETE SET NULL` on an added foreign key (as in BUG-014); the migration was fixed by hand and checked.
+- Creating an assistant before the list was ever read skipped the default Jarvis (BUG-024).
+- A browser-direct default model could take a turn meant for a conversation's own assistant (BUG-025).
+- The model picker's own form ended up nested inside the assistant form; only real Chrome said so (BUG-026).
+
+### Verification
+- Gate green: 787 tests. New tests:
+  - routes: the default seeded first, create, edit, delete, keeping the last assistant;
+  - IDOR on every route, on connections an assistant uses, on the active id in settings and on a turn's `assistantId`;
+  - export without ids or keys, and import with unmatched connections;
+  - the persona reaching the provider, a conversation keeping its assistant, and `/turns` returning the persona;
+  - speech: an assistant's voice for `POST /api/tts` and its voice list;
+  - the page: the list with axe, create with validation, the voice cleared on an engine change, Use, delete, import (including a bad file), preview through the assistant;
+  - the quick switch with axe;
+  - the overlay;
+  - the active assistant's model deciding where a turn runs.
+- Mutation checks:
+  - each ownership check (chat connection, speech connection, settings `assistantId`, a turn's `assistantId`);
+  - an export leaking a connection id;
+  - deleting the last assistant;
+  - the seed before create;
+  - the voice kept on an engine change;
+  - the overlay keeping another engine's voice model;
+  - turn routing ignoring the assistant.
+
+  All were caught.
+- `pnpm app:audit` passed (123 checks) in real Chrome:
+  - created "Audit Coder" with its own instructions, model and temperature; axe passes on the dialog and the list;
+  - the export is named `Audit-Coder.jarvis.json`, names the connection by provider and carries no ids or keys;
+  - switching from the main screen made it active, and the greeting showed its model;
+  - the turn reached the provider with its instructions, `fake-model` and temperature 0.2;
+  - after switching back to Jarvis, the same conversation still ran as Audit Coder and the switch named it;
+  - deleting it left Jarvis, with no Delete offered for the last one.
+
+### Next Up
+- **Wave 3 close-out:** remote migrations 0009–0012, deploy, live audit and voice check, the Stage 4 gate and retrospective.

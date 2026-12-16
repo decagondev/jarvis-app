@@ -1,5 +1,6 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import { personaOf } from "../../../shared/assistant/overlay";
 import { chatRequestSchema } from "../../../shared/validators/chat";
 import {
   listConversationsQuery,
@@ -8,6 +9,7 @@ import {
   trimReplySchema,
 } from "../../../shared/validators/conversations";
 import type { AuthedEnv } from "../../types";
+import { turnAssistant } from "../assistants/turn-assistant";
 import { conversationsRepo, toStoredMessage } from "./conversations.repo";
 import { prepareTurn, trimLastReply } from "./conversations.service";
 
@@ -22,9 +24,17 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
   // Browser-direct turns (S12): the browser calls the model, the server still owns history. Records the
   // user's message (or drops the last reply to regenerate) and returns the stored history to send.
   .post("/turns", zValidator("json", chatRequestSchema), async (c) => {
-    const turn = await prepareTurn(conversationsRepo(c.get("db")), c.get("user").id, c.req.valid("json"));
+    const db = c.get("db");
+    const userId = c.get("user").id;
+    const body = c.req.valid("json");
+    const chosen = await turnAssistant(db, userId, body);
+    if (!chosen) return c.json({ error: "not_found" as const, message: "That assistant no longer exists." }, 404);
+    const turn = await prepareTurn(conversationsRepo(db), userId, body, chosen.assistant.id);
     if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
-    return c.json({ conversation: turn.conversation, history: turn.history }, 200);
+    return c.json(
+      { conversation: turn.conversation, history: turn.history, persona: personaOf(chosen.assistant) },
+      200,
+    );
   })
   .post("/:id/messages", zValidator("json", saveReplySchema), async (c) => {
     const repo = conversationsRepo(c.get("db"));

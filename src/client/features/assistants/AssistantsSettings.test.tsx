@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import axe from "axe-core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyAssistant } from "../../../shared/assistant/overlay";
+import { DEFAULT_SETTINGS } from "../../../shared/validators/settings";
+import { ToastProvider } from "../../components/Toast";
+import { stubApi } from "../../test-utils/fetch";
+import { renderWithProviders } from "../../test-utils/render";
+import { AssistantSwitcher } from "./AssistantSwitcher";
+import { AssistantsSettings } from "./AssistantsSettings";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const CODER = { id: "coder", name: "Coder", systemPrompt: "Answer with code.", ttsEngine: "openai", ttsVoice: "onyx" };
+
+const renderSettings = () =>
+  renderWithProviders(
+    <ToastProvider>
+      <AssistantsSettings />
+    </ToastProvider>,
+  );
+
+const calls = (fetchMock: ReturnType<typeof stubApi>, method: string, path: string) =>
+  fetchMock.mock.calls
+    .filter(([input, init]) => (init?.method ?? "GET") === method && String(input).startsWith(path))
+    .map(([, init]) => (init?.body ? JSON.parse(String(init.body)) : undefined));
+
+const NO_CONTRAST = { rules: { "color-contrast": { enabled: false } } };
+
+describe("Settings → Assistants (S22)", () => {
+  it("lists assistants, marking the active one, with no accessibility violations", async () => {
+    stubApi({ assistants: [{ id: "jarvis", name: "Jarvis", systemPrompt: "You are Jarvis." }, CODER] });
+    renderSettings();
+    const items = await screen.findAllByRole("listitem");
+    expect(items.map((li) => within(li).getByRole("heading").textContent)).toEqual(["JarvisActive", "Coder"]);
+    expect(within(items[1]).getByText(/OpenAI, onyx/)).toBeTruthy();
+    // Only the inactive one offers "Use".
+    expect(within(items[0]).queryByRole("button", { name: "Use Jarvis" })).toBeNull();
+    expect(within(items[1]).getByRole("button", { name: "Use Coder" })).toBeTruthy();
+    expect((await axe.run(document.body, NO_CONTRAST)).violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it("creates an assistant, checking the name and instructions first", async () => {
+    const fetchMock = stubApi();
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "New assistant" }));
+    const dialog = await screen.findByRole("dialog", { name: "New assistant" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(within(dialog).getByText("Give the assistant a name")).toBeTruthy();
+    expect(within(dialog).getByLabelText("Name").getAttribute("aria-invalid")).toBe("true");
+    expect(calls(fetchMock, "POST", "/api/assistants")).toEqual([]);
+
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "  Chef  " } });
+    fireEvent.change(within(dialog).getByLabelText("Instructions"), { target: { value: "Talk about food." } });
+    fireEvent.change(within(dialog).getByLabelText("Voice engine"), { target: { value: "openai" } });
+    fireEvent.change(within(dialog).getByLabelText("Voice"), { target: { value: "nova" } });
+    fireEvent.change(within(dialog).getByLabelText("Temperature"), { target: { value: "0.2" } });
+    expect((await axe.run(dialog, NO_CONTRAST)).violations.map((v) => v.id)).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await screen.findByText("Chef created.");
+    const [body] = calls(fetchMock, "POST", "/api/assistants");
+    expect(body).toMatchObject({
+      name: "Chef",
+      systemPrompt: "Talk about food.",
+      temperature: 0.2,
+      ttsEngine: "openai",
+      ttsVoice: "nova",
+      connectionId: null,
+      modelId: null,
+      sttEngine: null,
+      wakeWord: null,
+    });
+    expect(await screen.findByRole("heading", { name: "Chef" })).toBeTruthy();
+  });
+
+  it("clears the voice when the voice engine changes, since voices belong to one engine", async () => {
+    const fetchMock = stubApi({ assistants: [CODER] });
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Coder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Coder" });
+    expect((within(dialog).getByLabelText("Voice") as HTMLSelectElement).value).toBe("onyx");
+    fireEvent.change(within(dialog).getByLabelText("Voice engine"), { target: { value: "workers-ai" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Coder saved.");
+    expect(calls(fetchMock, "PATCH", "/api/assistants/coder")[0]).toMatchObject({
+      ttsEngine: "workers-ai",
+      ttsVoice: null,
+    });
+  });
+
+  it("switches the active assistant through settings", async () => {
+    const fetchMock = stubApi({ assistants: [{ id: "jarvis", name: "Jarvis", systemPrompt: "x" }, CODER] });
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Use Coder" }));
+    await waitFor(() => expect(calls(fetchMock, "PUT", "/api/settings")).toEqual([{ assistantId: "coder" }]));
+    const items = await screen.findAllByRole("listitem");
+    await waitFor(() => expect(within(items[1]).getByRole("heading").textContent).toBe("CoderActive"));
+  });
+
+  it("asks before deleting, and never offers to delete the last assistant", async () => {
+    const fetchMock = stubApi({ assistants: [{ id: "jarvis", name: "Jarvis", systemPrompt: "x" }, CODER] });
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Coder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Coder?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await screen.findByText("Coder deleted.");
+    expect(calls(fetchMock, "DELETE", "/api/assistants/coder")).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Delete Jarvis" })).toBeNull());
+  });
+
+  it("imports a file and says which connections had no match", async () => {
+    const fetchMock = stubApi();
+    renderSettings();
+    await screen.findByRole("heading", { name: /Jarvis/ });
+    const file = new File(
+      [JSON.stringify({ format: "jarvis-assistant", version: 1, name: "Fast", systemPrompt: "Be quick.", model: {} })],
+      "Fast.jarvis.json",
+      { type: "application/json" },
+    );
+    fireEvent.change(screen.getByLabelText("Import an assistant file"), { target: { files: [file] } });
+    await screen.findByText(/Fast imported\. No matching connection for: model \(Fast\)/);
+    expect(calls(fetchMock, "POST", "/api/assistants/import")[0]).toMatchObject({ name: "Fast" });
+  });
+
+  it("refuses a file that isn't JSON without calling the server", async () => {
+    const fetchMock = stubApi();
+    renderSettings();
+    await screen.findByRole("heading", { name: /Jarvis/ });
+    const file = new File(["not json"], "x.json", { type: "application/json" });
+    fireEvent.change(screen.getByLabelText("Import an assistant file"), { target: { files: [file] } });
+    await screen.findByText("That file isn't an assistant export.");
+    expect(calls(fetchMock, "POST", "/api/assistants/import")).toEqual([]);
+  });
+
+  it("previews a server voice through the assistant, not the settings", async () => {
+    const fetchMock = stubApi({ assistants: [CODER] });
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Preview voice of Coder" }));
+    await waitFor(() => expect(calls(fetchMock, "POST", "/api/tts")[0]).toMatchObject({ assistantId: "coder" }));
+  });
+});
+
+describe("assistant quick switch (S22)", () => {
+  it("switches from the main screen and names a conversation's own assistant", async () => {
+    const fetchMock = stubApi({
+      assistants: [{ id: "jarvis", name: "Jarvis", systemPrompt: "x" }, CODER],
+      conversations: [{ id: "c1", title: "Old", createdAt: 1, updatedAt: 1, assistantId: "coder" }],
+    });
+    renderWithProviders(
+      <ToastProvider>
+        <AssistantSwitcher conversationId="c1" />
+      </ToastProvider>,
+    );
+    const select = (await screen.findByLabelText("Assistant")) as HTMLSelectElement;
+    expect(select.value).toBe("jarvis");
+    expect(await screen.findByText("This conversation uses Coder.")).toBeTruthy();
+    fireEvent.change(select, { target: { value: "coder" } });
+    await waitFor(() => expect(calls(fetchMock, "PUT", "/api/settings")).toEqual([{ assistantId: "coder" }]));
+    await waitFor(() => expect(screen.queryByText("This conversation uses Coder.")).toBeNull());
+    // Rendered alone here; in the app it sits inside the main landmark.
+    const rules = { ...NO_CONTRAST.rules, region: { enabled: false } };
+    expect((await axe.run(document.body, { rules })).violations.map((v) => v.id)).toEqual([]);
+  });
+});
+
+describe("applyAssistant (S22)", () => {
+  const base = {
+    ...DEFAULT_SETTINGS,
+    defaultConnectionId: "c1",
+    defaultModelId: "m1",
+    ttsEngine: "openai" as const,
+    ttsVoice: "alloy",
+    ttsModel: "tts-1",
+  };
+  const none = {
+    systemPrompt: "x",
+    temperature: null,
+    connectionId: null,
+    modelId: null,
+    sttEngine: null,
+    sttConnectionId: null,
+    ttsEngine: null,
+    ttsConnectionId: null,
+    ttsVoice: null,
+    wakeWord: null,
+  };
+
+  it("keeps the settings where the assistant inherits", () => {
+    expect(applyAssistant(base, none)).toEqual(base);
+    expect(applyAssistant(base, null)).toBe(base);
+  });
+
+  it("lets the assistant's model, voice and wake word win", () => {
+    const s = applyAssistant(base, { ...none, connectionId: "c2", modelId: "m2", ttsVoice: "nova", wakeWord: true });
+    expect([s.defaultConnectionId, s.defaultModelId, s.ttsEngine, s.ttsVoice, s.ttsModel, s.wakeWord]).toEqual([
+      "c2",
+      "m2",
+      "openai",
+      "nova",
+      "tts-1",
+      true,
+    ]);
+  });
+
+  it("drops the settings' voice model when the assistant uses another engine", () => {
+    const s = applyAssistant(base, { ...none, ttsEngine: "workers-ai", ttsVoice: null });
+    expect([s.ttsEngine, s.ttsVoice, s.ttsModel]).toEqual(["workers-ai", null, null]);
+    expect(applyAssistant(base, { ...none, wakeWord: false }).wakeWord).toBe(false);
+  });
+});

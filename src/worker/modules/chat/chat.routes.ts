@@ -2,15 +2,15 @@ import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { personaOf } from "../../../shared/assistant/overlay";
 import { chatRequestSchema } from "../../../shared/validators/chat";
-import { DEFAULT_SETTINGS } from "../../../shared/validators/settings";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
-import { models, userSettings } from "../../db/schema";
+import { models } from "../../db/schema";
 import type { AuthedEnv } from "../../types";
+import { turnAssistant } from "../assistants/turn-assistant";
 import { ConnectionInputError } from "../connections/connections.service";
 import { connectionDeps } from "../connections/deps";
 import { conversationsRepo } from "../conversations/conversations.repo";
-import { settingsColumns } from "../settings/settings.routes";
 import { planChat, prepareTurn, runChat, saveReply, type TurnOutcome } from "./chat.service";
 
 /**
@@ -31,14 +31,13 @@ export const chatRoutes = new Hono<AuthedEnv>()
     const body = c.req.valid("json");
     const db = c.get("db");
     const userId = c.get("user").id;
-    const settings =
-      (await db.select(settingsColumns).from(userSettings).where(eq(userSettings.userId, userId)).get()) ??
-      DEFAULT_SETTINGS;
-    const plan = await planChat(connectionDeps(c), userId, body, settings);
+    const chosen = await turnAssistant(db, userId, body);
+    if (!chosen) return c.json({ error: "not_found" as const, message: "That assistant no longer exists." }, 404);
+    const plan = await planChat(connectionDeps(c), userId, body, chosen.settings);
     if (!plan.ok) return c.json({ error: plan.error, message: plan.message }, plan.error === "not_found" ? 404 : 400);
 
     const repo = conversationsRepo(db);
-    const turn = await prepareTurn(repo, userId, body);
+    const turn = await prepareTurn(repo, userId, body, chosen.assistant.id);
     if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
 
     const cached = await db
@@ -74,7 +73,11 @@ export const chatRoutes = new Hono<AuthedEnv>()
         }),
       });
       let metrics = { ttftMs: null as number | null, totalMs: 0 };
-      const run = runChat(plan, turn.history, { signal, contextWindow: cached?.contextWindow });
+      const run = runChat(plan, turn.history, {
+        signal,
+        contextWindow: cached?.contextWindow,
+        persona: personaOf(chosen.assistant),
+      });
       let outcome: TurnOutcome = { text: "", finishReason: "aborted", usage: null, ttftMs: null, totalMs: 0 };
       try {
         while (true) {

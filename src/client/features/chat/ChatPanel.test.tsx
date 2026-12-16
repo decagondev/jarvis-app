@@ -205,6 +205,7 @@ describe("chat (S09)", () => {
       title: "Trip",
       createdAt: 1,
       updatedAt: 2,
+      assistantId: null,
       messages: [
         {
           id: "u1",

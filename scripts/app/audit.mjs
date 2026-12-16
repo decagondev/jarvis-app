@@ -9,7 +9,7 @@
 // headless Chrome has no speech service.
 // `--shots <dir>` saves screenshots. Against a deployment, delete the printed account afterwards.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -918,8 +918,75 @@ try {
       await page.reload({ waitUntil: "networkidle" });
       await convo.getByText(/You said: "Hello from the browser"/).waitFor();
       check(true, "the browser-direct reply was saved and comes back after a reload");
+      // S22: assistant profiles. A persona with its own model is created, switched to from the stage, and runs the
+      // turn with its own instructions, model and temperature; a conversation keeps the assistant it started with.
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
-      await page.getByRole("tab", { name: "Providers" }).waitFor();
+      await page.getByRole("tab", { name: "Assistants" }).click();
+      await page.getByRole("heading", { name: /^Jarvis/ }).waitFor();
+      check(
+        await page.getByText("Active", { exact: true }).isVisible(),
+        "the default Jarvis assistant is listed as active",
+      );
+      await page.getByRole("button", { name: "New assistant" }).click();
+      const asst = page.getByRole("dialog", { name: "New assistant" });
+      await asst.getByLabel("Name").fill("Audit Coder");
+      await asst.getByLabel("Instructions").fill("AUDIT-PERSONA: answer like a terse engineer.");
+      await asst.getByLabel("Temperature").selectOption("0.2");
+      await asst.getByLabel("Model connection").selectOption({ label: "Fake local (Custom (OpenAI-compatible))" });
+      await asst.getByRole("radio", { name: /^fake-model(?!-)/ }).check();
+      await axe(page, "assistant dialog");
+      await shot(page, `assistant-dialog-${scheme}-${width}`);
+      await asst.getByRole("button", { name: "Save" }).click();
+      await page.getByRole("heading", { name: "Audit Coder", exact: true }).waitFor();
+      await axe(page, "assistants settings");
+      await shot(page, `assistants-${scheme}-${width}`);
+      const download = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Export Audit Coder" }).click();
+      const file = await download;
+      const exported = readFileSync(await file.path(), "utf8");
+      check(
+        file.suggestedFilename() === "Audit-Coder.jarvis.json" && /"provider":"custom"/.test(exported),
+        `the export names connections by provider (${file.suggestedFilename()})`,
+      );
+      check(!/"id"|connectionId|apiKey|keyHint/.test(exported), "the export carries no ids or keys");
+
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      await page.getByLabel("Assistant", { exact: true }).selectOption({ label: "Audit Coder" });
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await page.getByText("You're talking to Audit Coder.").waitFor();
+      await page.getByText("Ask me anything. Using fake-model.").waitFor();
+      check(true, "the stage switch makes the assistant active and its model shows");
+      await page.getByLabel("Message Jarvis").fill("Persona check");
+      await page.keyboard.press("Enter");
+      await convo.getByText(/You said: "Persona check"/).waitFor();
+      check(
+        fake.state.last.system.startsWith("AUDIT-PERSONA") &&
+          fake.state.last.model === "fake-model" &&
+          fake.state.last.temperature === 0.2,
+        `the turn ran with the assistant's instructions, model and temperature (${fake.state.last.model}, ${fake.state.last.temperature})`,
+      );
+      await page.getByLabel("Assistant", { exact: true }).selectOption({ label: "Jarvis" });
+      await page.getByText("This conversation uses Audit Coder.").waitFor();
+      await page.getByLabel("Message Jarvis").fill("Still you?");
+      await page.keyboard.press("Enter");
+      await convo.getByText(/You said: "Still you\?"/).waitFor();
+      check(
+        fake.state.last.system.startsWith("AUDIT-PERSONA"),
+        "a conversation keeps the assistant it started with after switching",
+      );
+      await axe(page, "stage with assistant switch");
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Assistants" }).click();
+      await page.getByRole("button", { name: "Delete Audit Coder" }).click();
+      await page.getByRole("dialog", { name: "Delete Audit Coder?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByRole("heading", { name: "Audit Coder", exact: true }).waitFor({ state: "detached" });
+      check(
+        !(await page.getByRole("button", { name: "Delete Jarvis" }).count()),
+        "the last assistant can't be deleted",
+      );
+
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Providers" }).click();
       await page.getByRole("button", { name: "Delete Local direct" }).click();
       await page.getByRole("dialog", { name: "Delete Local direct?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByRole("heading", { name: "Local direct", exact: true }).waitFor({ state: "detached" });

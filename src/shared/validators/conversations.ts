@@ -7,7 +7,14 @@ export const renameConversationSchema = z.object({
 
 export const listConversationsQuery = z.object({ q: z.string().trim().max(100).optional() });
 
-export type ConversationSummary = { id: string; title: string; createdAt: number; updatedAt: number };
+export type ConversationSummary = {
+  id: string;
+  title: string;
+  /** The assistant the conversation was started with (S22). */
+  assistantId: string | null;
+  createdAt: number;
+  updatedAt: number;
+};
 
 export type StoredMessage = {
   id: string;
@@ -53,4 +60,6 @@ export type TrimReplyInput = z.infer<typeof trimReplySchema>;
 export type PreparedTurnView = {
   conversation: ConversationSummary;
   history: { role: "user" | "assistant"; content: string }[];
+  /** The assistant's persona for this turn (S22). */
+  persona: { system: string; temperature?: number };
 };
