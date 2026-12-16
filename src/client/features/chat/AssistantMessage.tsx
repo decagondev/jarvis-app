@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { renderMarkdown } from "../../lib/markdown";
 import { Link } from "../../lib/router";
+import { useSpokenHighlight } from "../voice/highlight";
 import { useSpeaker } from "../voice/Speaker";
 import type { ChatMessageView } from "./useChat";
 
@@ -20,6 +21,9 @@ export function AssistantMessage({
   const [copied, setCopied] = useState(false);
   const speaker = useSpeaker();
   const reading = speaker.speakingId === message.id;
+  const body = useRef<HTMLDivElement>(null);
+  useSpokenHighlight(body, speaker.spoken?.id === message.id ? speaker.spoken.text : null, html);
+  const firstAudio = speaker.firstAudioMs[message.id];
   const settingsHint =
     message.error &&
     (message.error.kind === "auth" || message.error.code === "no_model" || message.error.code === "not_found");
@@ -28,8 +32,13 @@ export function AssistantMessage({
     <div className="flex flex-col gap-2">
       {message.content && (
         // Sanitised by renderMarkdown: raw HTML is escaped and only safe links survive.
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: output of the sanitising Markdown renderer
-        <div className="md" dangerouslySetInnerHTML={{ __html: html }} />
+        <div
+          ref={body}
+          className="md"
+          data-speaking={reading || undefined}
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: output of the sanitising Markdown renderer
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
       )}
       {message.status === "streaming" && !message.content && <p className="m-0 text-muted">Thinking…</p>}
       {message.status === "stopped" && <p className="m-0 text-sm text-muted">Stopped.</p>}
@@ -73,6 +82,7 @@ export function AssistantMessage({
               {message.meta.model}
               {message.meta.connectionLabel ? ` · ${message.meta.connectionLabel}` : ""}
               {typeof message.ttftMs === "number" ? ` · first token ${message.ttftMs} ms` : ""}
+              {typeof firstAudio === "number" ? ` · first audio ${firstAudio} ms` : ""}
             </span>
           )}
         </div>

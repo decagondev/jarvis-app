@@ -1,8 +1,9 @@
-// Text-to-speech on the server: posts each piece of a reply to /api/tts, which speaks it with the engine,
-// voice and key chosen in Voice settings, and plays the audio that comes back. The next piece is fetched
-// while the current one plays, so long replies read on without gaps.
+// Text-to-speech on the server: posts each sentence to /api/tts, which speaks it with the engine, voice and
+// key chosen in Voice settings, and plays the audio that comes back through Web Audio. Sentences are fetched
+// and decoded ahead, and each is scheduled to start exactly where the previous one ends (S16, S17).
 import { splitForSpeech } from "../../../shared/speech/speakable";
-import { type SpeakOptions, type TextToSpeechEngine, VoiceError, type VoiceOption } from "../ports";
+import { type SpeakOptions, type SpeechClip, type TextToSpeechEngine, VoiceError, type VoiceOption } from "../ports";
+import { SpeechQueue } from "../speech-queue";
 
 export type SpeechApi = {
   speak(body: { text: string; voice?: string }, signal: AbortSignal): Promise<Response>;
@@ -11,6 +12,14 @@ export type SpeechApi = {
 
 /** Plays one clip; resolves when it ends or `signal` aborts (which stops it). */
 export type PlayAudio = (audio: Blob, signal: AbortSignal) => Promise<void>;
+
+/** Where decoded audio plays. Web Audio where the browser has it, an <audio> element otherwise. */
+export interface AudioOut {
+  /** Decodes audio now, so playing it later can start at once. */
+  load(audio: Blob): Promise<PlayAudioClip>;
+  unlock(): void;
+}
+export type PlayAudioClip = (signal: AbortSignal) => Promise<void>;
 
 const api: SpeechApi = {
   speak: (body, signal) =>
@@ -45,7 +54,73 @@ export const playWithAudioElement: PlayAudio = (audio, signal) =>
     );
   });
 
-/** Pieces small enough to start speaking quickly; the server accepts up to 4000 characters. */
+/** Hand over to the next clip this long before the current one ends, so it can be scheduled seamlessly. */
+const HANDOVER_MS = 120;
+
+type AudioContextLike = AudioContext;
+
+/**
+ * Web Audio output. One context for the page, created on first use (or unlocked from a click). Each clip is
+ * scheduled at the end time of the clip before it, so consecutive sentences play without a gap.
+ */
+export function createWebAudioOut(
+  make: () => AudioContextLike | null = () => {
+    const AC =
+      globalThis.AudioContext ?? (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    return AC ? new AC() : null;
+  },
+): AudioOut {
+  let ctx: AudioContextLike | null | undefined;
+  let endsAt = 0;
+  const context = () => {
+    if (ctx === undefined) ctx = make();
+    return ctx;
+  };
+  return {
+    unlock() {
+      const c = context();
+      if (c?.state === "suspended") void c.resume();
+    },
+    async load(audio) {
+      const c = context();
+      if (!c) return (signal) => playWithAudioElement(audio, signal);
+      const buffer = await c.decodeAudioData(await audio.arrayBuffer());
+      return (signal) =>
+        new Promise<void>((resolve) => {
+          if (signal.aborted) return resolve();
+          if (c.state === "suspended") void c.resume();
+          const source = c.createBufferSource();
+          source.buffer = buffer;
+          source.connect(c.destination);
+          const at = Math.max(c.currentTime, endsAt);
+          endsAt = at + buffer.duration;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const finish = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", stop);
+            resolve();
+          };
+          const stop = () => {
+            try {
+              source.stop();
+            } catch {
+              // Already stopped.
+            }
+            endsAt = 0;
+            finish();
+          };
+          source.onended = finish;
+          signal.addEventListener("abort", stop);
+          source.start(at);
+          // Resolve just before the end so the queue schedules the next clip at `endsAt`, not after a gap. The
+          // abort listener stays until `onended`, so a stop still silences this clip's last moment.
+          timer = setTimeout(resolve, Math.max(0, (endsAt - c.currentTime) * 1000 - HANDOVER_MS));
+        });
+    },
+  };
+}
+
+/** Pieces for `speak` (Read aloud of a whole reply); the server accepts up to 4000 characters. */
 const PIECE = 600;
 
 async function failure(res: Response): Promise<VoiceError> {
@@ -62,12 +137,16 @@ export class ServerTextToSpeech implements TextToSpeechEngine {
 
   constructor(
     private readonly http: SpeechApi = api,
-    private readonly play: PlayAudio = playWithAudioElement,
+    private readonly out: AudioOut = createWebAudioOut(),
     private readonly canPlay: () => boolean = () => typeof globalThis.Audio === "function",
   ) {}
 
   isSupported() {
     return this.canPlay();
+  }
+
+  unlock() {
+    this.out.unlock();
   }
 
   async voices(): Promise<VoiceOption[]> {
@@ -77,29 +156,35 @@ export class ServerTextToSpeech implements TextToSpeechEngine {
     return voices.map((v) => ({ id: v.id, name: v.name, lang: v.accent ?? "", local: false }));
   }
 
-  async speak(text: string, opts: SpeakOptions, signal: AbortSignal): Promise<void> {
-    const fetchPiece = async (piece: string): Promise<Blob> => {
-      const res = await this.http.speak({ text: piece, ...(opts.voice ? { voice: opts.voice } : {}) }, signal);
-      if (!res.ok) throw await failure(res);
-      return res.blob();
-    };
-    const pieces = splitForSpeech(text, PIECE);
+  async prepare(text: string, opts: SpeakOptions, signal: AbortSignal): Promise<SpeechClip> {
+    let res: Response;
     try {
-      let next = pieces.length ? fetchPiece(pieces[0]) : null;
-      for (let i = 0; next; i++) {
-        const audio = await next;
-        // Fetch the following piece while this one plays; a failure surfaces when it's needed.
-        next = i + 1 < pieces.length ? fetchPiece(pieces[i + 1]) : null;
-        next?.catch(() => {});
-        if (signal.aborted) return;
-        await this.play(audio, signal);
-        if (signal.aborted) return;
-      }
+      res = await this.http.speak({ text, ...(opts.voice ? { voice: opts.voice } : {}) }, signal);
     } catch (e) {
-      if (signal.aborted) return;
-      throw e instanceof VoiceError
-        ? e
-        : new VoiceError("network", "Couldn't reach the server to read the reply aloud.");
+      if (signal.aborted) throw e;
+      throw new VoiceError("network", "Couldn't reach the server to read the reply aloud.");
     }
+    if (!res.ok) throw await failure(res);
+    const play = await this.out.load(await res.blob()).catch(() => {
+      throw new VoiceError("failed", "The reply's audio couldn't be played.");
+    });
+    return { play };
+  }
+
+  /** Speaks a whole text: pieces fetched ahead and played back to back. */
+  async speak(text: string, opts: SpeakOptions, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    let failed: unknown = null;
+    const queue = new SpeechQueue(this, opts, { onError: (e) => (failed = e) }, 1);
+    const stop = () => queue.cancel();
+    signal.addEventListener("abort", stop);
+    try {
+      for (const piece of splitForSpeech(text, PIECE)) queue.push(piece);
+      queue.end();
+      await queue.done;
+    } finally {
+      signal.removeEventListener("abort", stop);
+    }
+    if (failed && !signal.aborted) throw failed;
   }
 }

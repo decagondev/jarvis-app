@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Link } from "../../lib/router";
 import type { VoicePrefs } from "../voice/prefs";
 import { DEFAULT_VOICE_PREFS } from "../voice/prefs";
-import { SpeakerProvider, useSpeaker } from "../voice/Speaker";
+import { type LiveSpeech, SpeakerProvider, useSpeaker } from "../voice/Speaker";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
 import { type LoadFn, type StreamFn, useChat } from "./useChat";
@@ -32,7 +32,10 @@ function Conversation({ empty, conversationId = null, stream, load, voice = DEFA
   const speaker = useSpeaker();
   // Whether the message that started the current reply was spoken, for "speak replies after I speak".
   const spoken = useRef(false);
-  const wasStreaming = useRef(false);
+  // Whether the reply now streaming should be read aloud, when its message was sent, and its live speech.
+  const wantsSpeech = useRef(false);
+  const sentAt = useRef(0);
+  const liveSpeech = useRef<{ id: string; speech: LiveSpeech } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const last = chat.messages.at(-1);
   const lastText = last?.content.length ?? 0;
@@ -42,20 +45,57 @@ function Conversation({ empty, conversationId = null, stream, load, voice = DEFA
     if (lastText >= 0) endRef.current?.scrollIntoView?.({ block: "end" });
   }, [lastText]);
 
-  // When a reply finishes streaming, read it aloud if the user's setting says so.
-  const { speak } = speaker;
-  const { autoSpeak } = voice;
+  // S17: read the reply aloud while it streams, sentence by sentence, if the user's setting says so.
+  const { live } = speaker;
   useEffect(() => {
-    const finished = wasStreaming.current && !chat.streaming;
-    wasStreaming.current = chat.streaming;
-    if (!finished || !last || last.role !== "assistant" || last.status !== "done" || !last.content) return;
-    if (autoSpeak === "always" || (autoSpeak === "after-voice" && spoken.current)) speak(last.id, last.content);
-  }, [chat.streaming, last, autoSpeak, speak]);
+    if (!last || last.role !== "assistant") return;
+    let speech = liveSpeech.current?.id === last.id ? liveSpeech.current.speech : null;
+    const settled = last.status !== "streaming";
+    if (!speech && wantsSpeech.current && last.content && (!settled || last.status === "done")) {
+      speech = live(last.id, sentAt.current);
+      liveSpeech.current = { id: last.id, speech };
+    }
+    if (!speech) return;
+    if (!settled) return speech.update(last.content);
+    liveSpeech.current = null;
+    wantsSpeech.current = false;
+    if (last.status === "done") {
+      speech.update(last.content);
+      speech.end();
+    } else speech.cancel(); // stopped or failed: say no more
+  }, [last, live]);
+
+  const { autoSpeak } = voice;
+  const startTurn = (source: "typed" | "voice") => {
+    speaker.stop();
+    speaker.unlock();
+    spoken.current = source === "voice";
+    wantsSpeech.current = autoSpeak === "always" || (autoSpeak === "after-voice" && spoken.current);
+    sentAt.current = performance.now();
+  };
 
   const send = (text: string, source: "typed" | "voice") => {
-    speaker.stop();
-    spoken.current = source === "voice";
+    startTurn(source);
     chat.send(text);
+  };
+
+  const retry = () => {
+    startTurn(spoken.current ? "voice" : "typed");
+    chat.retry();
+  };
+
+  // Stopping the reply silences it at once, without waiting for the stream to wind down.
+  const stopReply = () => {
+    wantsSpeech.current = false;
+    liveSpeech.current?.speech.cancel();
+    liveSpeech.current = null;
+    speaker.stop();
+    chat.stop();
+  };
+
+  const voiceStart = () => {
+    speaker.stop();
+    speaker.unlock();
   };
 
   return (
@@ -91,7 +131,7 @@ function Conversation({ empty, conversationId = null, stream, load, voice = DEFA
                       {m.content}
                     </p>
                   ) : (
-                    <AssistantMessage message={m} isLast={i === chat.messages.length - 1} onRetry={chat.retry} />
+                    <AssistantMessage message={m} isLast={i === chat.messages.length - 1} onRetry={retry} />
                   )}
                 </li>
               ))}
@@ -104,7 +144,7 @@ function Conversation({ empty, conversationId = null, stream, load, voice = DEFA
       <p className="sr-only" role="status">
         {lastStatus === "done" ? "Jarvis replied." : lastStatus === "error" ? "The reply failed." : ""}
       </p>
-      <Composer streaming={chat.streaming} onSend={send} onStop={chat.stop} voice={voice} onVoiceStart={speaker.stop} />
+      <Composer streaming={chat.streaming} onSend={send} onStop={stopReply} voice={voice} onVoiceStart={voiceStart} />
     </div>
   );
 }

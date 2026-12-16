@@ -1,69 +1,138 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { toSpeakable } from "../../../shared/speech/speakable";
+import { SentenceChunker } from "../../../shared/speech/sentence-chunker";
 import { useOptionalToast } from "../../components/Toast";
 import { pickTextToSpeech, VoiceError } from "../../voice/ports";
+import { SpeechQueue } from "../../voice/speech-queue";
 import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
 import type { VoicePrefs } from "./prefs";
+
+/** A reply being read while it is still being written: feed it the text so far, then end or cancel it. */
+export interface LiveSpeech {
+  /** The reply's whole Markdown so far; only the new part is used. */
+  update(markdown: string): void;
+  /** The reply is complete: say the rest, then finish. */
+  end(): void;
+  cancel(): void;
+}
 
 export interface Speaker {
   available: boolean;
   /** The id of the message being read aloud, if any. */
   speakingId: string | null;
-  /** Reads a Markdown reply aloud, replacing anything already being read. */
+  /** The sentence being spoken right now, so the reply can highlight it. */
+  spoken: { id: string; text: string } | null;
+  /** Time from sending a message to the first sound of its reply, per reply id (S17). */
+  firstAudioMs: Readonly<Record<string, number>>;
+  /** Reads a whole Markdown reply aloud, replacing anything already being read. */
   speak(id: string, markdown: string): void;
+  /** Starts reading a reply as it streams; `sentAt` (performance.now()) is when the user sent the message. */
+  live(id: string, sentAt: number): LiveSpeech;
   stop(): void;
+  /** Call from a click or key press so the browser lets later replies play. */
+  unlock(): void;
 }
 
-const NONE: Speaker = { available: false, speakingId: null, speak: () => {}, stop: () => {} };
+const NO_LIVE: LiveSpeech = { update: () => {}, end: () => {}, cancel: () => {} };
+const NONE: Speaker = {
+  available: false,
+  speakingId: null,
+  spoken: null,
+  firstAudioMs: {},
+  speak: () => {},
+  live: () => NO_LIVE,
+  stop: () => {},
+  unlock: () => {},
+};
 const SpeakerContext = createContext<Speaker>(NONE);
 
-/** One reply is read aloud at a time, with the user's engine, voice, rate and pitch. Stops when unmounted. */
+/**
+ * One reply is read aloud at a time, sentence by sentence, with the user's engine, voice, rate and pitch.
+ * Sentences are spoken as soon as they are complete, the next ones made ready while one plays. Stops when
+ * unmounted.
+ */
 export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; children: ReactNode }) {
   const engines = useVoiceEngines();
   const toast = useOptionalToast();
   const engine = useMemo(() => pickTextToSpeech(engines, prefs.ttsPrefer), [engines, prefs.ttsPrefer]);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
-  const current = useRef<AbortController | null>(null);
+  const [spoken, setSpoken] = useState<Speaker["spoken"]>(null);
+  const [firstAudioMs, setFirstAudioMs] = useState<Record<string, number>>({});
+  const current = useRef<SpeechQueue | null>(null);
   const opts = useRef(prefs);
   opts.current = prefs;
 
   const stop = useCallback(() => {
-    current.current?.abort();
+    current.current?.cancel();
     current.current = null;
     setSpeakingId(null);
+    setSpoken(null);
   }, []);
+
+  const unlock = useCallback(() => engine?.unlock?.(), [engine]);
+
+  const live = useCallback(
+    (id: string, sentAt?: number): LiveSpeech => {
+      if (!engine) return NO_LIVE;
+      current.current?.cancel();
+      const { voice, rate, pitch, language } = opts.current;
+      const queue: SpeechQueue = new SpeechQueue(
+        engine,
+        { voice, rate, pitch, lang: language },
+        {
+          onStart: (index, text) => {
+            setSpoken({ id, text });
+            if (index === 0 && sentAt !== undefined) {
+              const ms = Math.round(performance.now() - sentAt);
+              setFirstAudioMs((m) => ({ ...m, [id]: ms }));
+              console.info(`[jarvis] time to first audio: ${ms} ms (${engine.label})`);
+            }
+          },
+          onError: (e) =>
+            toast?.show(e instanceof VoiceError ? e.message : "The reply couldn't be read aloud.", "error"),
+          onEnd: () => {
+            if (current.current !== queue) return;
+            current.current = null;
+            setSpeakingId(null);
+            setSpoken(null);
+          },
+        },
+      );
+      current.current = queue;
+      setSpeakingId(id);
+      const chunker = new SentenceChunker();
+      let fed = 0;
+      const feed = (markdown: string) => {
+        if (markdown.length <= fed) return;
+        for (const sentence of chunker.push(markdown.slice(fed))) queue.push(sentence);
+        fed = markdown.length;
+      };
+      return {
+        update: feed,
+        end: () => {
+          for (const sentence of chunker.flush()) queue.push(sentence);
+          queue.end();
+        },
+        cancel: () => queue.cancel(),
+      };
+    },
+    [engine, toast],
+  );
 
   const speak = useCallback(
     (id: string, markdown: string) => {
-      if (!engine) return;
-      current.current?.abort();
-      const text = toSpeakable(markdown);
-      if (!text) return setSpeakingId(null);
-      const controller = new AbortController();
-      current.current = controller;
-      setSpeakingId(id);
-      const { voice, rate, pitch, language } = opts.current;
-      engine
-        .speak(text, { voice, rate, pitch, lang: language }, controller.signal)
-        .catch((e) => {
-          if (!controller.signal.aborted)
-            toast?.show(e instanceof VoiceError ? e.message : "The reply couldn't be read aloud.", "error");
-        })
-        .finally(() => {
-          if (current.current === controller) {
-            current.current = null;
-            setSpeakingId(null);
-          }
-        });
+      unlock();
+      const reading = live(id);
+      reading.update(markdown);
+      reading.end();
     },
-    [engine, toast],
+    [live, unlock],
   );
 
   useEffect(() => stop, [stop]);
 
   const value = useMemo(
-    () => ({ available: Boolean(engine), speakingId, speak, stop }),
-    [engine, speakingId, speak, stop],
+    () => ({ available: Boolean(engine), speakingId, spoken, firstAudioMs, speak, live, stop, unlock }),
+    [engine, speakingId, spoken, firstAudioMs, speak, live, stop, unlock],
   );
   return <SpeakerContext.Provider value={value}>{children}</SpeakerContext.Provider>;
 }

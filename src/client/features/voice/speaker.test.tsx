@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatStreamEvent } from "../../../shared/validators/chat";
@@ -35,16 +35,20 @@ const reply: StreamFn = async function* () {
 /** Fake engines: STT the test drives with `say`, and TTS that records what it was asked to speak. */
 function fakeEngines() {
   let h: SpeechToTextHandlers | null = null;
-  const spoken: { text: string; signal: AbortSignal; opts: unknown }[] = [];
+  const spoken: { text: string; signal: AbortSignal; opts: unknown; finish: () => void }[] = [];
   const tts: TextToSpeechEngine = {
     id: "fake-tts",
     label: "fake voices",
     isSupported: () => true,
     voices: async () => [],
-    speak: vi.fn((text, opts, signal) => {
-      spoken.push({ text, signal, opts });
-      return new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
-    }),
+    // Each sentence "plays" until the test finishes it (or it is stopped).
+    speak: vi.fn(
+      (text, opts, signal) =>
+        new Promise<void>((resolve) => {
+          spoken.push({ text, signal, opts, finish: resolve });
+          signal.addEventListener("abort", () => resolve());
+        }),
+    ),
   };
   const engines: VoiceEngines = {
     recorder: { isSupported: () => true, start: vi.fn(async () => {}), stop: vi.fn(async () => null) },
@@ -61,7 +65,9 @@ function fakeEngines() {
     ],
     textToSpeech: [tts],
   };
-  return { engines, spoken, say: (t: string) => act(() => h?.onFinal(t)) };
+  /** Finishes the sentence playing now, so the next one starts. */
+  const finishSentence = () => act(async () => spoken.at(-1)?.finish());
+  return { engines, spoken, finishSentence, say: (t: string) => act(() => h?.onFinal(t)) };
 }
 
 function renderChat(engines: VoiceEngines, voice: Partial<VoicePrefs> = {}) {
@@ -94,16 +100,21 @@ async function speakAndSend(say: (t: string) => Promise<void> | void, text: stri
   await screen.findByRole("button", { name: /Read aloud|Stop reading/ });
 }
 
-const SPEAKABLE = "Sure. Here is code and a link.";
+/** The reply, spoken a sentence at a time (S17). */
+const SENTENCES = ["Sure.", "Here is code and a link."];
 
 describe("spoken replies (S15)", () => {
   it("after a spoken message, reads the reply aloud as speakable text with the user's voice settings", async () => {
     const f = fakeEngines();
     renderChat(f.engines, { voice: "uk", rate: 1.2, pitch: 0.9, language: "en-GB" });
     await speakAndSend(f.say, "Tell me something");
-    expect(f.spoken.map((s) => s.text)).toEqual([SPEAKABLE]);
+    await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual(SENTENCES.slice(0, 1)));
     expect(f.spoken[0].opts).toEqual({ voice: "uk", rate: 1.2, pitch: 0.9, lang: "en-GB" });
     expect(screen.getByRole("button", { name: "Stop reading" })).toBeTruthy();
+    await f.finishSentence();
+    await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual(SENTENCES));
+    await f.finishSentence();
+    expect(await screen.findByRole("button", { name: "Read aloud" })).toBeTruthy();
   });
 
   it("after a typed message, stays quiet unless set to always", async () => {
@@ -115,7 +126,7 @@ describe("spoken replies (S15)", () => {
     const g = fakeEngines();
     renderChat(g.engines, { autoSpeak: "always" });
     await typeAndSend("Typed question");
-    expect(g.spoken.map((s) => s.text)).toEqual([SPEAKABLE]);
+    await waitFor(() => expect(g.spoken.map((s) => s.text)).toEqual(SENTENCES.slice(0, 1)));
   });
 
   it("never: only Read aloud speaks, and Stop reading stops it", async () => {
@@ -124,7 +135,7 @@ describe("spoken replies (S15)", () => {
     await speakAndSend(f.say, "Hello");
     expect(f.spoken).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
-    expect(f.spoken).toHaveLength(1);
+    await waitFor(() => expect(f.spoken).toHaveLength(1));
     fireEvent.click(await screen.findByRole("button", { name: "Stop reading" }));
     expect(f.spoken[0].signal.aborted).toBe(true);
     expect(await screen.findByRole("button", { name: "Read aloud" })).toBeTruthy();
@@ -134,7 +145,7 @@ describe("spoken replies (S15)", () => {
     const f = fakeEngines();
     renderChat(f.engines, { autoSpeak: "always" });
     await typeAndSend("Question");
-    expect(f.spoken[0].signal.aborted).toBe(false);
+    await waitFor(() => expect(f.spoken[0].signal.aborted).toBe(false));
     await act(async () => {
       fireEvent.pointerDown(screen.getByRole("button", { name: "Hold to talk" }), { button: 0, pointerId: 1 });
     });
@@ -145,6 +156,7 @@ describe("spoken replies (S15)", () => {
     const f = fakeEngines();
     renderChat(f.engines, { autoSpeak: "always" });
     await typeAndSend("Question");
+    await waitFor(() => expect(f.spoken).toHaveLength(1));
     cleanup();
     expect(f.spoken[0].signal.aborted).toBe(true);
   });
@@ -164,7 +176,7 @@ describe("spoken replies (S15)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
     });
     fireEvent.click(await screen.findByRole("button", { name: "Read aloud" }));
-    expect(server.speak).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(vi.mocked(server.speak).mock.calls.map((c) => c[0])).toEqual(SENTENCES));
     expect(f.spoken).toEqual([]);
     cleanup();
     const g = fakeEngines();
@@ -176,7 +188,7 @@ describe("spoken replies (S15)", () => {
       },
     );
     await typeAndSend("Hi");
-    expect(g.spoken).toHaveLength(1);
+    await waitFor(() => expect(g.spoken).toHaveLength(1));
   });
 
   it("without a text-to-speech engine there is no Read aloud button", async () => {
@@ -189,5 +201,100 @@ describe("spoken replies (S15)", () => {
     await screen.findByRole("button", { name: "Copy" });
     expect(screen.queryByRole("button", { name: "Read aloud" })).toBeNull();
     expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+});
+
+describe("streaming speech (S17)", () => {
+  /** A reply that pauses after its first sentence until the test releases the rest. */
+  function gatedReply() {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const stream: StreamFn = async function* () {
+      yield META;
+      yield { event: "delta", data: { text: "First thought. Still wri" } };
+      await gate;
+      yield { event: "delta", data: { text: "ting this one. Last" } };
+      yield { event: "done", data: { finishReason: "stop", ttftMs: 1, totalMs: 2 } };
+    };
+    return { stream, release: () => act(async () => release()) };
+  }
+
+  function renderStreaming(engines: VoiceEngines, stream: StreamFn) {
+    renderWithProviders(
+      <VoiceEnginesProvider engines={engines}>
+        <main>
+          <ChatPanel stream={stream} empty={<p>Say hello</p>} voice={{ ...DEFAULT_VOICE_PREFS, autoSpeak: "always" }} />
+        </main>
+      </VoiceEnginesProvider>,
+    );
+  }
+
+  async function send(text: string) {
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Jarvis" }), { target: { value: text } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+  }
+
+  it("starts speaking the first sentence while the reply is still being written", async () => {
+    const f = fakeEngines();
+    const g = gatedReply();
+    renderStreaming(f.engines, g.stream);
+    await send("Think aloud");
+    await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual(["First thought."]));
+    // The reply hasn't finished: its unfinished sentence waits.
+    expect(screen.getByRole("button", { name: /Stop/ })).toBeTruthy();
+    await g.release();
+    await f.finishSentence();
+    await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual(["First thought.", "Still writing this one."]));
+    await f.finishSentence();
+    await waitFor(() => expect(f.spoken.at(-1)?.text).toBe("Last"));
+    await f.finishSentence();
+    // Time to first audio is measured from sending and shown with the reply.
+    expect(await screen.findByText(/first audio \d+ ms/)).toBeTruthy();
+  });
+
+  it("stopping the reply stops the speech too", async () => {
+    const f = fakeEngines();
+    const g = gatedReply();
+    renderStreaming(f.engines, g.stream);
+    await send("Think aloud");
+    await waitFor(() => expect(f.spoken).toHaveLength(1));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Stop generating|Stop/ }));
+    });
+    await waitFor(() => expect(f.spoken[0].signal.aborted).toBe(true));
+    await g.release();
+    expect(f.spoken).toHaveLength(1);
+  });
+
+  it("highlights the sentence being spoken in the reply", async () => {
+    const highlights = new Map<string, { ranges: Range[] }>();
+    vi.stubGlobal("CSS", { highlights });
+    vi.stubGlobal(
+      "Highlight",
+      class {
+        ranges: Range[];
+        constructor(...ranges: Range[]) {
+          this.ranges = ranges;
+        }
+      },
+    );
+    try {
+      const f = fakeEngines();
+      renderChat(f.engines, { autoSpeak: "always" });
+      await typeAndSend("Question");
+      await waitFor(() => expect(highlights.get("jarvis-spoken")?.ranges[0].toString()).toBe("Sure"));
+      await f.finishSentence();
+      await waitFor(() =>
+        expect(highlights.get("jarvis-spoken")?.ranges[0].toString()).toBe("Here is code and a link"),
+      );
+      await f.finishSentence();
+      await waitFor(() => expect(highlights.has("jarvis-spoken")).toBe(false));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

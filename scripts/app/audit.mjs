@@ -452,6 +452,21 @@ try {
         /Hello from the fake provider/.test(said) && !/\*\*/.test(said),
         "after a spoken question the reply is read aloud, without Markdown symbols",
       );
+      // S17: spoken a sentence at a time, the current one highlighted, time to first audio shown.
+      check(
+        (await page.evaluate(() => window.__speech.said()[0])) === "Hello from the fake provider.",
+        "the reply is spoken sentence by sentence",
+      );
+      const highlighted = await page.evaluate(() => {
+        const h = CSS.highlights?.get("jarvis-spoken");
+        return h ? [...h][0]?.toString() : null;
+      });
+      check(
+        highlighted === "Hello from the fake provider",
+        `the sentence being spoken is highlighted (${highlighted})`,
+      );
+      await convo.getByText(/first audio \d+ ms/).waitFor();
+      check(true, "time to first audio is shown with the reply");
       await page.waitForFunction(() => window.__voice.liveTracks() === 0);
       check(true, "the microphone is released after letting go");
 
@@ -592,6 +607,37 @@ try {
         "the preview asks for the chosen server voice",
       );
       await page.getByRole("button", { name: "Preview voice" }).waitFor({ timeout: 30_000 });
+
+      // S17: a typed question read aloud as it streams, through Workers AI, with time to first audio measured.
+      await page.getByRole("radio", { name: "Always" }).check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      const firstTts = page.waitForResponse((r) => r.url().endsWith("/api/tts"), { timeout: 45_000 });
+      await page.getByLabel("Message Jarvis").fill("Read this aloud");
+      await page.keyboard.press("Enter");
+      const firstTtsRes = await firstTts;
+      check(
+        firstTtsRes.status() === 200 &&
+          JSON.parse(firstTtsRes.request().postData() ?? "{}").text === "Hello from the fake provider.",
+        `the first sentence goes to Workers AI on its own (HTTP ${firstTtsRes.status()})`,
+      );
+      const ttfaText = await convo
+        .getByText(/first audio \d+ ms/)
+        .last()
+        .textContent({ timeout: 45_000 });
+      const ttfa = Number(ttfaText?.match(/first audio (\d+) ms/)?.[1]);
+      check(
+        Number.isFinite(ttfa) && ttfa < 1500,
+        `time to first audio with Workers AI voices: ${ttfa} ms (target under 1500 ms)`,
+      );
+      await convo
+        .getByRole("button", { name: /Stop reading/ })
+        .click()
+        .catch(() => {});
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Voice" }).click();
+      await page.getByRole("radio", { name: "When I asked by voice" }).check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
       await ttsGroup.getByRole("radio", { name: /This browser/ }).check();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
 
