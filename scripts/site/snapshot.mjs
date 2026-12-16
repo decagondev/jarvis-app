@@ -169,7 +169,12 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(ROOT, "scripts/site/
   const dir = mkdtempSync(join(tmpdir(), "jarvis-quality-"));
   const out = join(dir, "vitest.json");
   try {
-    npx(`vitest run --reporter=json "--outputFile=${out}"`, { stdio: ["ignore", "ignore", "inherit"] });
+    // JARVIS_SNAPSHOT tells the snapshot check not to judge the snapshot being replaced, or one
+    // recorded failure would keep every later snapshot failing.
+    npx(`vitest run --reporter=json "--outputFile=${out}"`, {
+      stdio: ["ignore", "ignore", "inherit"],
+      env: { ...process.env, JARVIS_SNAPSHOT: "1" },
+    });
   } catch {
     console.error("Some tests failed; the snapshot records the failures as they are.");
   }

@@ -256,7 +256,7 @@
               "priority": "p2",
               "issue": 47,
               "url": "https://github.com/decagondev/jarvis-app/issues/47",
-              "status": "In Progress"
+              "status": "Done"
             },
             {
               "id": "S34",
@@ -265,7 +265,7 @@
               "priority": "p2",
               "issue": 48,
               "url": "https://github.com/decagondev/jarvis-app/issues/48",
-              "status": "Todo"
+              "status": "In Progress"
             }
           ]
         }

@@ -11,7 +11,9 @@ import { buildPlanPages, buildProvidersPage, buildQualityPage } from "./status.m
 const ENGINEERING_DOCS = [
   { file: "docs/ARCHITECTURE.md", path: "/engineering/", title: "Architecture", nav: { order: 30 } },
   { file: "docs/METHODOLOGY.md", path: "/engineering/process/", title: "Process" },
+  { file: "docs/TESTING.md", path: "/engineering/testing/", title: "Testing strategy" },
   { file: "docs/DEPLOYMENT.md", path: "/engineering/deployment/", title: "Deployment" },
+  { file: "docs/OLLAMA.md", path: "/engineering/ollama/", title: "Local models (Ollama)" },
   { file: "docs/KNOWN_GAPS.md", path: "/engineering/known-gaps/", title: "Known gaps" },
   { file: "docs/SITE.md", path: "/engineering/site/", title: "This site" },
 ];
@@ -89,7 +91,16 @@ export function buildPages({ root, links = {} }) {
     nav: { order: 20 },
     resolveLink,
   });
-  const engineering = ENGINEERING_DOCS.map((d) => markdownPage({ root, ...d, resolveLink }));
+  // Every engineering page links to the others, so pages outside the header navigation are one click away.
+  const notes = [...ENGINEERING_DOCS, { path: "/engineering/decisions/", title: "Decisions" }];
+  const related = (current) =>
+    `<nav class="related" aria-label="Engineering notes"><h2>Engineering notes</h2><ul>${notes
+      .map(
+        (d) =>
+          `<li><a href="${d.path}"${d.path === current ? ' aria-current="page"' : ""}>${escapeHtml(d.title)}</a></li>`,
+      )
+      .join("")}</ul></nav>`;
+  const engineering = ENGINEERING_DOCS.map((d) => markdownPage({ root, ...d, resolveLink, aside: related(d.path) }));
   const plan = JSON.parse(read("site/data/plan.json"));
   const quality = JSON.parse(read("site/data/quality.json"));
   const doneSlices = new Set(devlog.entries.filter((e) => e.completed).flatMap((e) => e.slices));

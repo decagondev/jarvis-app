@@ -22,6 +22,8 @@ export const DEFAULT_LINKS = {
   "METHODOLOGY.md": page("/engineering/process/"),
   "DEPLOYMENT.md": page("/engineering/deployment/"),
   "KNOWN_GAPS.md": page("/engineering/known-gaps/"),
+  "TESTING.md": page("/engineering/testing/"),
+  "OLLAMA.md": page("/engineering/ollama/"),
   "SITE.md": page("/engineering/site/"),
   // `#entry-004--s01-walking-…` (GitHub's anchor for an entry heading) -> that entry's page.
   "DEVLOG.md": (hash) => {

@@ -103,7 +103,8 @@ describe("quality snapshot (S33)", () => {
 
   it("the committed snapshot is complete and every test passed when it was taken", () => {
     const q = JSON.parse(read("site/data/quality.json"));
-    expect(q.passed).toBe(q.total);
+    // While pnpm site:snapshot runs, this file is the snapshot being replaced (see snapshot.mjs).
+    if (process.env.JARVIS_SNAPSHOT !== "1") expect(q.passed).toBe(q.total);
     expect(q.layers.reduce((n, l) => n + l.tests, 0)).toBe(q.total);
     expect(q.contracts.map((c) => c.port).sort()).toEqual(["ChatModel", "ConnectionTester", "ModelCatalog"]);
     expect(buildQualityPage(q).body).toContain("Contract suites per adapter");
