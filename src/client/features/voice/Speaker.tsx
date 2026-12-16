@@ -30,6 +30,10 @@ export interface Speaker {
   stop(): void;
   /** Call from a click or key press so the browser lets later replies play. */
   unlock(): void;
+  /** True from the moment a reply starts being read until it ends (synchronous, unlike speakingId). */
+  isSpeaking(): boolean;
+  /** How loud the speech is now, 0–1, or null when the engine can't tell (S18). */
+  outputLevel(): number | null;
 }
 
 const NO_LIVE: LiveSpeech = { update: () => {}, end: () => {}, cancel: () => {} };
@@ -42,6 +46,8 @@ const NONE: Speaker = {
   live: () => NO_LIVE,
   stop: () => {},
   unlock: () => {},
+  isSpeaking: () => false,
+  outputLevel: () => null,
 };
 const SpeakerContext = createContext<Speaker>(NONE);
 
@@ -128,11 +134,25 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
     [live, unlock],
   );
 
+  const isSpeaking = useCallback(() => current.current !== null, []);
+  const outputLevel = useCallback(() => (engine?.outputLevel ? engine.outputLevel() : null), [engine]);
+
   useEffect(() => stop, [stop]);
 
   const value = useMemo(
-    () => ({ available: Boolean(engine), speakingId, spoken, firstAudioMs, speak, live, stop, unlock }),
-    [engine, speakingId, spoken, firstAudioMs, speak, live, stop, unlock],
+    () => ({
+      available: Boolean(engine),
+      speakingId,
+      spoken,
+      firstAudioMs,
+      speak,
+      live,
+      stop,
+      unlock,
+      isSpeaking,
+      outputLevel,
+    }),
+    [engine, speakingId, spoken, firstAudioMs, speak, live, stop, unlock, isSpeaking, outputLevel],
   );
   return <SpeakerContext.Provider value={value}>{children}</SpeakerContext.Provider>;
 }

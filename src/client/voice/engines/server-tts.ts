@@ -18,6 +18,8 @@ export interface AudioOut {
   /** Decodes audio now, so playing it later can start at once. */
   load(audio: Blob): Promise<PlayAudioClip>;
   unlock(): void;
+  /** How loud the output is right now, 0–1. */
+  level(): number;
 }
 export type PlayAudioClip = (signal: AbortSignal) => Promise<void>;
 
@@ -71,12 +73,30 @@ export function createWebAudioOut(
   },
 ): AudioOut {
   let ctx: AudioContextLike | null | undefined;
+  let analyser: AnalyserNode | null = null;
+  let samples: Uint8Array<ArrayBuffer> | null = null;
   let endsAt = 0;
   const context = () => {
-    if (ctx === undefined) ctx = make();
+    if (ctx === undefined) {
+      ctx = make();
+      // Everything plays through one analyser, so the orb can follow the voice.
+      analyser = ctx?.createAnalyser?.() ?? null;
+      if (ctx && analyser) {
+        analyser.fftSize = 256;
+        analyser.connect(ctx.destination);
+        samples = new Uint8Array(analyser.fftSize);
+      }
+    }
     return ctx;
   };
   return {
+    level() {
+      if (!analyser || !samples) return 0;
+      analyser.getByteTimeDomainData(samples);
+      let sum = 0;
+      for (const v of samples) sum += ((v - 128) / 128) ** 2;
+      return Math.min(1, Math.sqrt(sum / samples.length) * 3);
+    },
     unlock() {
       const c = context();
       if (c?.state === "suspended") void c.resume();
@@ -91,7 +111,7 @@ export function createWebAudioOut(
           if (c.state === "suspended") void c.resume();
           const source = c.createBufferSource();
           source.buffer = buffer;
-          source.connect(c.destination);
+          source.connect(analyser ?? c.destination);
           const at = Math.max(c.currentTime, endsAt);
           endsAt = at + buffer.duration;
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -147,6 +167,10 @@ export class ServerTextToSpeech implements TextToSpeechEngine {
 
   unlock() {
     this.out.unlock();
+  }
+
+  outputLevel() {
+    return this.out.level();
   }
 
   async voices(): Promise<VoiceOption[]> {

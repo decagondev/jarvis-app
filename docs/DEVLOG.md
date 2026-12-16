@@ -999,3 +999,58 @@ A chronological engineering journal recording decisions, progress, surprises and
 ### Next Up
 - **Wave 3 — Conversational Voice Loop**, starting with **S18: Voice Session State Machine & Orb UI (#29)**.
 
+## Entry #030 — S18: Voice Session State Machine & Orb UI (#29)
+**Date:** 2026-12-16 | **Slice(s):** `S18` | **Wave:** Wave 3 | **Status:** Completed
+
+### What Was Built
+- **A pure `voiceSession` reducer** (`src/client/voice/voice-session.ts`) for the whole turn.
+  - The phases are `idle → listening → transcribing → thinking → speaking → idle`, plus `error`.
+  - It is driven by ten events: listen, release, transcribed, turn, speech, quiet, reply-end, cancel, fail and dismiss.
+  - Every event is tested from every state.
+  - Two rules worth noting:
+    - speech never takes the floor from a user who is talking;
+    - a finished reply whose speech hasn't started yet stays "thinking" until the speech starts or turns out to be empty.
+- **`VoiceSessionController`** (`src/client/voice/session-controller.ts`) is a plain class with injected ports and no engine imports.
+  - It drives the recorder and speech-to-text engine itself. That logic used to live in `usePushToTalk`.
+  - The chat and the speaker report to it: a turn started, a sentence started, speech ended, the reply ended.
+  - It keeps both reducers' state in one snapshot, which React reads with `useSyncExternalStore`.
+  - `cancelTurn()` handles Escape: it closes the microphone while listening, and stops the reply (or just its speech) while thinking or speaking.
+- **`usePushToTalk` keeps its API** but now runs on the conversation's shared controller, provided by the chat panel. On its own, the composer creates a controller of its own. All the S13 push-to-talk tests pass unchanged.
+- **The orb.**
+  - Its colour shows the phase. It swells with the microphone level while listening and with the voice while speaking: server voices are measured through a Web Audio `AnalyserNode` that all playback goes through, and browser voices, which can't be measured, get a gentle pulse.
+  - It breathes while thinking or transcribing.
+  - With `prefers-reduced-motion` it only changes colour: no animation frames run and the CSS stops every transform.
+- **Live captions** next to the orb:
+  - your words as they are heard;
+  - what you said, while Jarvis thinks and speaks;
+  - the sentence Jarvis is saying.
+  - The status line says "Thinking… Escape stops the reply." or "Speaking. Escape stops, or hold to talk to interrupt."
+
+### Key Decisions & Trade-offs
+- **The orb and captions sit in the composer's status area, not in a full-screen view.** They are where the eyes already are while talking. A dedicated hands-free view can come with S19.
+- **Captions are `aria-hidden`.** Screen readers already get every word from the conversation and the status line. Announcing each sentence again would talk over the voice.
+- **The controller learns about the reply and the speech; it doesn't own them.** The chat panel keeps the S17 streaming speech logic and reports what happens. This keeps `useChat` and the speaker free of voice-session knowledge and the controller free of React.
+- **The orb's level is read in an animation-frame loop** that writes a CSS variable, not through React state. Following the voice never re-renders the conversation.
+
+### Gotchas / Friction
+- `Array.prototype.findLast` isn't in the app's TypeScript library target. Vitest ran it happily, and only the gate's typecheck caught it.
+
+### Verification
+- Gate green. New tests:
+  - the reducer, with every event from every state;
+  - the controller over fake ports: a full spoken turn through every phase, a typed turn, Escape in each phase, barge-in, a refused microphone, silence, a tap, no engine;
+  - the orb: follows the level, pulses for browser voices, still while thinking, no animation frames with reduced motion;
+  - through the real chat panel: thinking, then speaking with both captions, axe, Escape stops speech and returns to idle; listening shows the orb.
+- Mutation checks:
+  - removing Escape's `cancelTurn` fails the chat panel test;
+  - letting speech take the floor while the user talks fails the reducer and controller tests.
+- `pnpm app:audit` passed in real Chrome:
+  - the orb shows listening;
+  - captions show both sides while Jarvis speaks;
+  - axe passes while speaking;
+  - with reduced motion emulated the orb's transform is `none`;
+  - Escape stops the speech and the orb returns to rest.
+
+### Next Up
+- **S19:** hands-free mode with voice activity detection.
+

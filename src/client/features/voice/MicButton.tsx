@@ -1,6 +1,7 @@
-import { type KeyboardEvent, type PointerEvent, useEffect } from "react";
+import { type KeyboardEvent, type PointerEvent, useCallback, useEffect } from "react";
 import { VOICE_ERROR_MESSAGES } from "../../voice/ports";
 import type { usePushToTalk } from "./usePushToTalk";
+import { VoiceOrb } from "./VoiceOrb";
 
 export type PushToTalk = ReturnType<typeof usePushToTalk>;
 
@@ -14,6 +15,7 @@ const spaceIsFree = (target: EventTarget | null) => !(target instanceof Element 
  */
 export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabled: boolean; statusId: string }) {
   const { press, release, cancel, active, available } = ptt;
+  const busy = ptt.session.phase === "thinking" || ptt.session.phase === "speaking";
   const start = () => {
     if (!disabled) void press();
   };
@@ -24,6 +26,10 @@ export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabl
       if (e.key === "Escape" && active) {
         e.preventDefault();
         cancel();
+      } else if (e.key === "Escape" && !e.defaultPrevented && busy) {
+        // S18: Escape also stops Jarvis thinking or speaking.
+        e.preventDefault();
+        ptt.controller.cancelTurn();
       } else if (e.code === "Space" && !e.repeat && !disabled && spaceIsFree(e.target)) {
         e.preventDefault();
         void press();
@@ -40,7 +46,7 @@ export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabl
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", release);
     };
-  }, [available, active, disabled, press, release, cancel]);
+  }, [available, active, busy, disabled, press, release, cancel, ptt.controller]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape" && active) {
@@ -99,6 +105,11 @@ export function MicButton({ ptt, disabled, statusId }: { ptt: PushToTalk; disabl
 function statusText(ptt: PushToTalk, autoSend: boolean): string {
   const s = ptt.state;
   if (!ptt.available) return ptt.explained ? (ptt.unavailableReason ?? "") : "";
+  // While Jarvis has the floor (S18).
+  if (s.status === "idle" && !s.hint) {
+    if (ptt.session.phase === "thinking") return "Thinking… Escape stops the reply.";
+    if (ptt.session.phase === "speaking") return "Speaking. Escape stops, or hold to talk to interrupt.";
+  }
   switch (s.status) {
     case "starting":
       return "Opening the microphone…";
@@ -115,21 +126,55 @@ function statusText(ptt: PushToTalk, autoSend: boolean): string {
   }
 }
 
-/** The voice status line (announced) and the words heard so far (shown, not announced). */
-export function VoiceStatus({ ptt, autoSend, id }: { ptt: PushToTalk; autoSend: boolean; id: string }) {
+/**
+ * The voice status line (announced), with the orb and live captions of both sides (shown, not announced: the
+ * conversation itself carries the words for screen readers).
+ */
+export function VoiceStatus({
+  ptt,
+  autoSend,
+  id,
+  outputLevel = () => null,
+}: {
+  ptt: PushToTalk;
+  autoSend: boolean;
+  id: string;
+  /** How loud Jarvis's voice is now, for the orb. */
+  outputLevel?: () => number | null;
+}) {
   const s = ptt.state;
+  const session = ptt.session;
   const heard = s.status === "listening" || s.status === "finishing" ? s : null;
   const isError = s.status === "error" || (!ptt.available && ptt.explained);
+  const { controller } = ptt;
+  const level = useCallback(
+    () => (controller.getSnapshot().session.phase === "listening" ? controller.getSnapshot().level : outputLevel()),
+    [controller, outputLevel],
+  );
+  const said = session.phase === "thinking" || session.phase === "speaking" ? session.said : "";
   return (
-    <div className="voice-status" data-error={isError || undefined}>
-      <p id={id} role="status" className="m-0">
-        {statusText(ptt, autoSend)}
-      </p>
-      {heard && (heard.final || heard.interim) ? (
-        <p aria-hidden="true" className="m-0 text-ink">
-          {heard.final} <span className="text-muted italic">{heard.interim}</span>
+    <div className="voice-status" data-error={isError || undefined} data-phase={session.phase}>
+      {session.phase !== "idle" ? <VoiceOrb phase={session.phase} level={level} /> : null}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p id={id} role="status" className="m-0">
+          {statusText(ptt, autoSend)}
         </p>
-      ) : null}
+        {heard && (heard.final || heard.interim) ? (
+          <p aria-hidden="true" className="voice-caption m-0 text-ink">
+            {heard.final} <span className="text-muted italic">{heard.interim}</span>
+          </p>
+        ) : null}
+        {said ? (
+          <p aria-hidden="true" className="voice-caption m-0 text-muted">
+            <span className="font-semibold">You:</span> {said}
+          </p>
+        ) : null}
+        {session.phase === "speaking" ? (
+          <p aria-hidden="true" className="voice-caption m-0 text-ink">
+            <span className="font-semibold">Jarvis:</span> {session.sentence}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
