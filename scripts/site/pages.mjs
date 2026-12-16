@@ -2,6 +2,7 @@
 // S31 adds the devlog and bugs pages here.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { buildDevlogPages } from "./devlog.mjs";
 import { buildHomePage } from "./home.mjs";
 import { adrFiles, buildLinkRegistry, makeLinkResolver } from "./links.mjs";
 import { escapeHtml, renderMarkdown, stripHtml } from "./markdown.mjs";
@@ -11,6 +12,7 @@ const ENGINEERING_DOCS = [
   { file: "docs/METHODOLOGY.md", path: "/engineering/process/", title: "Process" },
   { file: "docs/DEPLOYMENT.md", path: "/engineering/deployment/", title: "Deployment" },
   { file: "docs/KNOWN_GAPS.md", path: "/engineering/known-gaps/", title: "Known gaps" },
+  { file: "docs/SITE.md", path: "/engineering/site/", title: "This site" },
 ];
 
 /** First paragraph of rendered markdown, as plain text, for the meta description. */
@@ -67,7 +69,16 @@ function decisionPages({ root, resolveLink }) {
 /** @param {{ root: string, links?: Record<string,string> }} ctx */
 export function buildPages({ root, links = {} }) {
   const resolveLink = makeLinkResolver(buildLinkRegistry(root));
-  const slices = JSON.parse(readFileSync(resolve(root, "scripts/github/slices.json"), "utf8"));
+  const read = (f) => readFileSync(resolve(root, f), "utf8");
+  const slices = JSON.parse(read("scripts/github/slices.json"));
+  const devlog = buildDevlogPages({
+    devlogMarkdown: read("docs/DEVLOG.md"),
+    registerMarkdown: read("docs/BUGS_AND_MITIGATIONS.md"),
+    roadmapMarkdown: read("docs/PRODUCT_ROADMAP.md"),
+    slicesJson: slices,
+    resolveLink,
+    links,
+  });
 
   const roadmap = markdownPage({
     root,
@@ -78,7 +89,7 @@ export function buildPages({ root, links = {} }) {
     resolveLink,
   });
   const engineering = ENGINEERING_DOCS.map((d) => markdownPage({ root, ...d, resolveLink }));
-  const content = [roadmap, ...engineering, ...decisionPages({ root, resolveLink })];
+  const content = [...devlog.pages, roadmap, ...engineering, ...decisionPages({ root, resolveLink })];
 
   const notFound = {
     path: "/404.html",
@@ -91,5 +102,6 @@ export function buildPages({ root, links = {} }) {
     headings: [],
   };
 
-  return [buildHomePage({ slices, pages: content, links }), ...content, notFound];
+  const home = buildHomePage({ devlog, pages: content, links });
+  return { pages: [home, ...content, notFound], devlog, resolveLink };
 }

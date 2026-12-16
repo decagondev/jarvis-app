@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildFeed } from "./devlog.mjs";
 import { renderDocument } from "./layout.mjs";
 import { buildPages } from "./pages.mjs";
 
@@ -31,7 +32,7 @@ export function buildSite({ root = ROOT, outDir = resolve(root, "site-dist"), da
   const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
   const linksFile = resolve(root, "site/data/links.json");
   const links = existsSync(linksFile) ? JSON.parse(readFileSync(linksFile, "utf8")) : {};
-  const pages = buildPages({ root, links });
+  const { pages, devlog, resolveLink } = buildPages({ root, links });
   const nav = pages
     .filter((p) => p.nav)
     .sort((a, b) => a.nav.order - b.nav.order)
@@ -52,8 +53,13 @@ export function buildSite({ root = ROOT, outDir = resolve(root, "site-dist"), da
 
   const searchIndex = pages
     .filter((p) => !p.noindex)
-    .map((p) => ({ title: p.title, url: p.path, text: p.text.slice(0, 12000), headings: p.headings }));
+    .flatMap((p) => [
+      { title: p.title, url: p.path, text: p.text.slice(0, 12000), headings: p.headings },
+      ...(p.searchEntries ?? []),
+    ]);
   writeFileSync(join(outDir, "search-index.json"), JSON.stringify(searchIndex));
+  if (!links.site) throw new Error('site/data/links.json needs a "site" address for the Atom feed\'s absolute links');
+  writeFileSync(join(outDir, "devlog/feed.xml"), buildFeed({ entries: devlog.entries, site: links.site, resolveLink }));
 
   return { pages, nav, outDir, date };
 }

@@ -22,6 +22,14 @@ export const DEFAULT_LINKS = {
   "METHODOLOGY.md": page("/engineering/process/"),
   "DEPLOYMENT.md": page("/engineering/deployment/"),
   "KNOWN_GAPS.md": page("/engineering/known-gaps/"),
+  "SITE.md": page("/engineering/site/"),
+  // `#entry-004--s01-walking-…` (GitHub's anchor for an entry heading) -> that entry's page.
+  "DEVLOG.md": (hash) => {
+    const m = /^entry-(\d+)/.exec(hash ?? "");
+    return m ? `/devlog/entry-${m[1].padStart(3, "0")}/` : "/devlog/";
+  },
+  // Only bug and risk rows have ids on the bugs page; section anchors from the markdown do not.
+  "BUGS_AND_MITIGATIONS.md": (hash) => (/^(bug|risk)-\d+$/.test(hash ?? "") ? `/bugs/#${hash}` : "/bugs/"),
 };
 
 /** Doc links plus one entry per ADR, found on disk so a new ADR is linked automatically. */

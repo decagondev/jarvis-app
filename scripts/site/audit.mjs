@@ -1,6 +1,7 @@
 // `pnpm site:audit`: a real-browser check of the built site, using the installed Chrome (or Edge).
 // Runs axe on every page in both themes at desktop and phone width (including colour contrast, which
-// jsdom cannot check), looks for horizontal overflow, then exercises the theme toggle and search.
+// jsdom cannot check), looks for horizontal overflow, then exercises the theme toggle, search, the
+// register filters, devlog navigation and the feed.
 // `--shots <dir>` also saves a screenshot of every page in every theme and width, for a human look.
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -104,6 +105,30 @@ try {
   check(
     await page.locator("#search-open").evaluate((b) => b === document.activeElement),
     "focus returns to the Search button",
+  );
+  await page.goto(`${base}/bugs/`, { waitUntil: "networkidle" });
+  const bugForm = page.locator('[data-filter-for="bug-table"]');
+  check(await bugForm.isVisible(), "bug filters appear once JavaScript runs");
+  const total = await page.locator("#bug-table tbody tr").count();
+  const sev = await page.locator("#bug-table tbody tr").first().getAttribute("data-severity");
+  await bugForm.locator(`input[name="severity"][value="${sev}"]`).uncheck();
+  const shown = await page.locator("#bug-table tbody tr:visible").count();
+  check(shown < total, `unchecking ${sev} hides ${sev} rows (${shown} of ${total} shown)`);
+  check(
+    (await bugForm.locator("[data-filter-count]").textContent()) === `Showing ${shown} of ${total}`,
+    "the filter count matches",
+  );
+  check(await page.locator('[data-filter-for="risk-table"]').isVisible(), "risk filters appear too");
+  await page.goto(`${base}/bugs/#bug-001`, { waitUntil: "networkidle" });
+  check(await page.locator("#bug-001").isVisible(), "a deep link to a bug shows it");
+  await page.goto(`${base}/devlog/`, { waitUntil: "networkidle" });
+  check(await page.locator(".now-card").isVisible(), "the devlog index shows where it is now");
+  await page.locator(".entry-title a").first().click();
+  check(/\/devlog\/entry-\d{3}\/$/.test(page.url()), "an index card opens its entry");
+  const feed = await page.request.get(`${base}/devlog/feed.xml`);
+  check(
+    feed.ok() && (await feed.text()).includes('<feed xmlns="http://www.w3.org/2005/Atom">'),
+    "the Atom feed is served",
   );
   await page.goto(`${base}/no-such-page/`, { waitUntil: "networkidle" });
   check((await page.locator("h1").textContent()) === "Page not found", "unknown paths show the 404 page");

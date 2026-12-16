@@ -106,3 +106,5 @@ document.addEventListener("keydown", (e) => {
     open();
   }
 });
+
+if (document.querySelector("[data-filter-root]")) import("./filters.js").then((m) => m.initFilters());

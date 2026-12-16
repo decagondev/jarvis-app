@@ -247,3 +247,27 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S31: Devlog & Bugs Pipeline (#45).**
+
+## Entry #010 — S31: Devlog & Bugs Pipeline from the Living Docs (#45)
+**Date:** 2026-12-16 | **Slice(s):** `S31` | **Wave:** Wave 0 | **Status:** Completed
+
+### What Was Built
+- **Devlog pages** (`scripts/site/devlog.mjs`): every `## Entry #NNN` becomes a page with an entry rail (number, date, Latest badge), slice pills linking to their GitHub issue, a wave pill linking to that wave in the roadmap, a status pill, the entry's sections, and previous/next links.
+- **A strict parser.** It reads the Jarvis meta line (`**Date:** | **Slice(s):** | **Wave:** | **Status:**`). The build fails, naming the entry and line, on a missing or malformed meta line, a bad date, an empty status, a missing "What Was Built" section or a gap in the numbering.
+- **Devlog index** with a sticky "Where it is now" card: current stage (from the roadmap's stage table), latest slice, slices done, waves done and the last entry date. Progress comes from the devlog itself: a slice is done when a Completed entry names it.
+- **Bugs & Mitigations page**: bug and risk tables with row anchors (`/bugs/#bug-007`), stats, and severity, status and area filters. The filter forms are hidden in the HTML and shown by script, so without JavaScript the tables are complete. A deep link to a filtered-out row reveals it. Every bug and risk is in the search index.
+- **Atom feed** at `/devlog/feed.xml`, linked from the devlog pages. The site's own address is now in `site/data/links.json`.
+- The home page now shows real progress (slices shipped, waves complete, bugs fixed), the latest entry and a progress bar per wave. Links from any doc to `DEVLOG.md#entry-…` or `BUGS_AND_MITIGATIONS.md#bug-…` now land on the right page and row.
+
+### Key Decisions & Trade-offs
+- **Progress is derived, not recorded.** Superboard snapshotted the board into a JSON file. Here the devlog is the record, so the site can't disagree with it, and no snapshot step can go stale.
+- **Fail the build rather than skip a bad entry.** A silently missing entry is worse than a red CI run that names the line to fix.
+- **Area filters use the top-level area** ("Tooling / Vite" → Tooling), so the chips stay few as the register grows.
+
+### Verification
+- Gate green: 151 tests (51 for the site), covering the parser on good input, eight malformed cases, the real devlog, register parsing against the real file, status buckets, stage and wave progress (including a wave completing), link mapping, a well-formed Atom feed, the built pages, and the filters with a deep link.
+- Mutation checks: disabling the meta-line check fails the malformed-entry tests, and making every row visible fails the filter test.
+- `pnpm site:audit` passed in real Chrome: 26 pages in both themes at 1280 px and 360 px, plus the filters, a deep link, devlog navigation and the feed. Screenshots reviewed.
+
+### Next Up
+- **S32: Owner-Gated Publish (#46).**
