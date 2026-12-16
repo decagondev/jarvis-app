@@ -1,16 +1,16 @@
 {
   "snapshot": "2026-12-16",
-  "commit": "a0ba475",
-  "total": 679,
-  "passed": 679,
-  "files": 65,
+  "commit": "7e41e3c",
+  "total": 787,
+  "passed": 787,
+  "files": 77,
   "layers": [
     {
       "id": "shared",
       "name": "Shared logic",
       "how": "Plain unit tests of code both runtimes use: parsers, validators, the SSRF guard, context and errors.",
       "files": 9,
-      "tests": 86
+      "tests": 88
     },
     {
       "id": "contracts",
@@ -23,15 +23,15 @@
       "id": "api",
       "name": "API routes",
       "how": "Requests through the real Hono app with D1 simulated by node:sqlite: auth, ownership (IDOR), validation and streaming.",
-      "files": 15,
-      "tests": 164
+      "files": 16,
+      "tests": 176
     },
     {
       "id": "ui",
       "name": "UI components",
       "how": "React components in jsdom with Testing Library and axe: behaviour, keyboard use and accessibility.",
-      "files": 25,
-      "tests": 191
+      "files": 35,
+      "tests": 281
     },
     {
       "id": "architecture",
@@ -51,8 +51,8 @@
       "id": "tooling",
       "name": "Tooling",
       "how": "Deploy, smoke and gate scripts.",
-      "files": 3,
-      "tests": 15
+      "files": 4,
+      "tests": 19
     }
   ],
   "contracts": [

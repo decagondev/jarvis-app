@@ -360,7 +360,7 @@
               "priority": "p0",
               "issue": 29,
               "url": "https://github.com/decagondev/jarvis-app/issues/29",
-              "status": "Todo"
+              "status": "Done"
             },
             {
               "id": "S19",
@@ -369,7 +369,7 @@
               "priority": "p0",
               "issue": 30,
               "url": "https://github.com/decagondev/jarvis-app/issues/30",
-              "status": "Todo"
+              "status": "Done"
             },
             {
               "id": "S20",
@@ -378,7 +378,7 @@
               "priority": "p1",
               "issue": 31,
               "url": "https://github.com/decagondev/jarvis-app/issues/31",
-              "status": "Todo"
+              "status": "Done"
             },
             {
               "id": "S21",
@@ -387,7 +387,7 @@
               "priority": "p2",
               "issue": 32,
               "url": "https://github.com/decagondev/jarvis-app/issues/32",
-              "status": "Todo"
+              "status": "Done"
             }
           ]
         },
@@ -405,7 +405,7 @@
               "priority": "p1",
               "issue": 33,
               "url": "https://github.com/decagondev/jarvis-app/issues/33",
-              "status": "Todo"
+              "status": "Done"
             }
           ]
         }
