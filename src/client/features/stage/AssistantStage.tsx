@@ -23,6 +23,7 @@ export function AssistantStage({
       conversationId={conversationId}
       stream={stream}
       load={load}
+      voiceAutoSend={settings.data?.voiceAutoSend ?? true}
       empty={
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-6 p-6 text-center">
           <div

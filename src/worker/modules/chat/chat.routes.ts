@@ -36,6 +36,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
           theme: userSettings.theme,
           defaultConnectionId: userSettings.defaultConnectionId,
           defaultModelId: userSettings.defaultModelId,
+          voiceAutoSend: userSettings.voiceAutoSend,
         })
         .from(userSettings)
         .where(eq(userSettings.userId, userId))

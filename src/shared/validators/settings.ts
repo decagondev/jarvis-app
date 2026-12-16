@@ -7,6 +7,8 @@ export const settingsSchema = z.object({
   /** The connection and model new conversations use (S08). Null until chosen. */
   defaultConnectionId: z.string().min(1).max(100).nullable(),
   defaultModelId: z.string().trim().min(1, "Enter a model id").max(200, "That model id is too long").nullable(),
+  /** Send a spoken message as soon as its transcript is final, or leave it in the composer to edit (S13). */
+  voiceAutoSend: z.boolean(),
 });
 
 /** PUT body: any subset of the settings; fields left out keep their value. */
@@ -21,4 +23,9 @@ export const settingsUpdateSchema = settingsSchema
 export type Settings = z.infer<typeof settingsSchema>;
 export type SettingsUpdate = z.infer<typeof settingsUpdateSchema>;
 export type Theme = Settings["theme"];
-export const DEFAULT_SETTINGS: Settings = { theme: "system", defaultConnectionId: null, defaultModelId: null };
+export const DEFAULT_SETTINGS: Settings = {
+  theme: "system",
+  defaultConnectionId: null,
+  defaultModelId: null,
+  voiceAutoSend: true,
+};

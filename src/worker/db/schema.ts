@@ -83,6 +83,8 @@ export const userSettings = sqliteTable("user_settings", {
     onDelete: "set null",
   }),
   defaultModelId: text("default_model_id"),
+  /** Send a spoken message as soon as the transcript is final (S13), or leave it in the composer. */
+  voiceAutoSend: integer("voice_auto_send", { mode: "boolean" }).notNull().default(true),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 

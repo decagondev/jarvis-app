@@ -11,11 +11,14 @@ export function ChatPanel({
   conversationId = null,
   stream,
   load,
+  voiceAutoSend = true,
 }: {
   empty: React.ReactNode;
   conversationId?: string | null;
   stream?: StreamFn;
   load?: LoadFn;
+  /** Send a spoken message as soon as its transcript is final (the user's setting). */
+  voiceAutoSend?: boolean;
 }) {
   const routed = useTurnStream();
   const chat = useChat(conversationId, stream ?? routed, load);
@@ -74,7 +77,7 @@ export function ChatPanel({
       <p className="sr-only" role="status">
         {lastStatus === "done" ? "Jarvis replied." : lastStatus === "error" ? "The reply failed." : ""}
       </p>
-      <Composer streaming={chat.streaming} onSend={chat.send} onStop={chat.stop} />
+      <Composer streaming={chat.streaming} onSend={chat.send} onStop={chat.stop} autoSend={voiceAutoSend} />
     </div>
   );
 }

@@ -7,6 +7,8 @@ import { ToastProvider } from "./components/Toast";
 import { AuthServiceProvider } from "./features/auth/AuthServiceContext";
 import { createBetterAuthService } from "./features/auth/auth-service";
 import "./index.css";
+import { createVoiceEngines } from "./voice/engines";
+import { VoiceEnginesProvider } from "./voice/VoiceEnginesContext";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } });
 
@@ -15,9 +17,11 @@ createRoot(document.getElementById("root")!).render(
     <AuthServiceProvider service={createBetterAuthService()}>
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
-          <ErrorBoundary>
-            <App />
-          </ErrorBoundary>
+          <VoiceEnginesProvider engines={createVoiceEngines()}>
+            <ErrorBoundary>
+              <App />
+            </ErrorBoundary>
+          </VoiceEnginesProvider>
         </ToastProvider>
       </QueryClientProvider>
     </AuthServiceProvider>

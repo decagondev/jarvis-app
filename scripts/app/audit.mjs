@@ -5,6 +5,8 @@
 // axe on each screen (including colour contrast, which jsdom cannot check), horizontal overflow, the
 // phone drawer, keyboard tabs, adding/testing/deleting a provider connection (the key must never appear
 // on the page), saving the theme, and signing out with no console errors.
+// Voice (S13) uses Chrome's fake microphone for real capture and a scripted SpeechRecognition, since
+// headless Chrome has no speech service.
 // `--shots <dir>` saves screenshots. Against a deployment, delete the printed account afterwards.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -47,10 +49,63 @@ async function waitForHealth(url, ms) {
 async function launch() {
   for (const channel of ["chrome", "msedge"]) {
     try {
-      return await chromium.launch({ channel, headless: true });
+      return await chromium.launch({
+        channel,
+        headless: true,
+        args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+      });
     } catch {}
   }
   throw new Error("Neither Chrome nor Edge could be launched.");
+}
+
+/**
+ * Runs in the page before the app: records microphone streams (to prove they are released) and supplies a
+ * scripted SpeechRecognition that hears an interim guess, then a final phrase when stopped.
+ */
+function voiceInitScript() {
+  const streams = [];
+  const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (c) => {
+    const s = await gum(c);
+    streams.push(s);
+    return s;
+  };
+  const phrases = ["What is the time?", "Spoken with the space bar", "Leave this for editing"];
+  let n = 0;
+  class ScriptedRecognition {
+    lang = "";
+    continuous = false;
+    interimResults = false;
+    onresult = null;
+    onerror = null;
+    onend = null;
+    phrase = phrases[n++ % phrases.length];
+    result(text, isFinal) {
+      this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal })] });
+    }
+    start() {
+      this.timer = setTimeout(
+        () => this.result(this.phrase.split(" ").slice(0, 2).join(" ").toLowerCase(), false),
+        150,
+      );
+    }
+    stop() {
+      clearTimeout(this.timer);
+      setTimeout(() => {
+        this.result(this.phrase, true);
+        this.onend?.();
+      }, 50);
+    }
+    abort() {
+      clearTimeout(this.timer);
+      setTimeout(() => this.onend?.(), 0);
+    }
+  }
+  window.SpeechRecognition = ScriptedRecognition;
+  window.__voice = {
+    liveTracks: () => streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === "live").length,
+  };
 }
 
 async function axe(page, label) {
@@ -102,7 +157,12 @@ try {
     ["dark", 360],
   ]) {
     console.log(`\n${scheme} @ ${width}px`);
-    const ctx = await browser.newContext({ viewport: { width, height: 860 }, colorScheme: scheme });
+    const ctx = await browser.newContext({
+      viewport: { width, height: 860 },
+      colorScheme: scheme,
+      permissions: ["microphone"],
+    });
+    await ctx.addInitScript(voiceInitScript);
     const page = await ctx.newPage();
     current = page;
     page.setDefaultTimeout(15_000);
@@ -330,6 +390,61 @@ try {
         new URL(page.url()).pathname === "/" && (await history.getByRole("link", { name: "Audit chat" }).count()) === 0,
         "deleting the open conversation removes it and returns to a new one",
       );
+      // S13: push-to-talk with the talk button, then with the Space bar, then with auto-send off.
+      const mic = page.getByRole("button", { name: "Hold to talk" });
+      const at = await mic.boundingBox();
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      await page.mouse.down();
+      await page.getByText("Listening. Let go to send.").waitFor();
+      check((await mic.getAttribute("aria-pressed")) === "true", "holding the talk button opens the microphone");
+      await page.getByText("what is").waitFor();
+      check(true, "interim words show while listening");
+      check((await page.evaluate(() => window.__voice.liveTracks())) > 0, "the real (fake-device) microphone is live");
+      await page.waitForFunction(() => {
+        const t = document.querySelector(".mic-level")?.style.transform ?? "";
+        return Number(t.match(/scaleX\(([\d.]+)\)/)?.[1] ?? 0) > 0.08;
+      });
+      check(true, "the level meter moves with the input");
+      await axe(page, "listening");
+      await shot(page, `voice-listening-${scheme}-${width}`);
+      await page.mouse.up();
+      await convo.getByText(/You said: "What is the time\?"/).waitFor();
+      check(true, "letting go sends the transcript and Jarvis replies");
+      await page.waitForFunction(() => window.__voice.liveTracks() === 0);
+      check(true, "the microphone is released after letting go");
+
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.down("Space");
+      await page.getByText("Listening. Let go to send.").waitFor();
+      await page.keyboard.up("Space");
+      await convo.getByText(/You said: "Spoken with the space bar"/).waitFor();
+      check(true, "holding the Space bar talks too");
+
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Voice" }).click();
+      await page.getByText(/Using this browser's speech recognition/).waitFor();
+      const autoSend = page.getByRole("checkbox", { name: /Send what I say as soon as I let go/ });
+      await autoSend.uncheck();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await axe(page, "voice settings");
+      await shot(page, `voice-settings-${scheme}-${width}`);
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      await mic.hover();
+      await page.mouse.down();
+      await page.getByText("Listening. Let go to finish.").waitFor();
+      await page.mouse.up();
+      await page.waitForFunction(() => document.querySelector("textarea")?.value === "Leave this for editing");
+      check(
+        (await page.getByRole("list", { name: "Conversation", exact: true }).count()) === 0,
+        "with auto-send off the transcript waits in the box",
+      );
+      await page.getByLabel("Message Jarvis").fill("");
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Voice" }).click();
+      await autoSend.check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+
       // S12: a browser-direct connection. The page calls the local server itself; the server only saves.
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Providers" }).waitFor();

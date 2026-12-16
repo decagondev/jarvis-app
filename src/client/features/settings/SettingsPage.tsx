@@ -3,6 +3,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { navigate } from "../../lib/router";
 import type { SessionUser } from "../auth/auth-service";
 import { ProvidersSettings } from "../providers/ProvidersSettings";
+import { VoiceSettings } from "../voice/VoiceSettings";
 import { AccountSettings } from "./AccountSettings";
 
 export const SETTINGS_TABS = [
@@ -16,11 +17,7 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
 
 export const isSettingsTab = (v: string | undefined): v is SettingsTab => SETTINGS_TABS.some((t) => t.id === v);
 
-const COMING: Record<Exclude<SettingsTab, "account" | "providers">, { title: string; body: string }> = {
-  voice: {
-    title: "Voice settings",
-    body: "Choose speech-to-text and text-to-speech engines and voices. Arrives in Wave 2 (S13–S16).",
-  },
+const COMING: Record<Exclude<SettingsTab, "account" | "providers" | "voice">, { title: string; body: string }> = {
   assistants: {
     title: "No assistants yet",
     body: "Create named assistants with their own persona, model and voice. Arrives in S22.",
@@ -80,6 +77,8 @@ export function SettingsPage({ tab, user, onSignOut }: { tab: SettingsTab; user:
           <AccountSettings user={user} onSignOut={onSignOut} />
         ) : tab === "providers" ? (
           <ProvidersSettings />
+        ) : tab === "voice" ? (
+          <VoiceSettings />
         ) : (
           <EmptyState title={COMING[tab].title}>{COMING[tab].body}</EmptyState>
         )}
