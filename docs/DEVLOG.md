@@ -548,3 +548,25 @@ A chronological engineering journal recording decisions, progress, surprises and
 ### Next Up
 - **S33 and S34:** the site pages (home, plan, quality, providers) and engineering notes, then the Wave 1 close-out: remote migrations, deploy, live audit, retrospective and a site re-publish.
 
+---
+
+## Entry #020 — Site Fixes: Stat Cards and Real Diagrams
+**Date:** 2026-12-16 | **Slice(s):** Owner feedback (fix) | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **The home page's stat cards render as cards again** (BUG-017, reported by the owner with a screenshot). Each card is a link holding block content, and links are inline by default, so the border and background broke into fragments around the number. The cards are now block-level, with a hover state.
+- **Mermaid diagrams instead of ASCII art.** The architecture doc's system overview and voice pipeline, plus a new sequence diagram for the streaming chat flow, are ```` ```mermaid ```` blocks, so GitHub draws them too. `pnpm site:diagrams` renders each one in the installed Chrome to a light and a dark SVG, themed from the app's tokens, into `site/diagrams/`; the site shows the one for the current theme, with the description as alt text and caption and the source in a disclosure.
+
+### Key Decisions & Trade-offs
+- **Pre-rendered, committed SVGs, not the Mermaid runtime.** The site's CSP allows no inline or third-party script, and the runtime injects both; rendering in CI would need a browser in the build. Diagrams are keyed by a hash of their source, so an edited diagram has no SVG until it is re-rendered, and the build stops with the command to run. A test also fails on SVGs no diagram uses.
+- **SVG text labels** (`htmlLabels: false`), because the SVGs are shown through `<img>`, where HTML labels in `foreignObject` are unreliable.
+- **The voice diagram runs top to bottom** and shows only the main loop; Escape and errors are in the caption. The first version, with every transition, was too wide and shrank the text to unreadable.
+
+### Verification
+- The real-browser site audit has a new check: every card-style link must render as one box. It failed on the old CSS at both widths and in both themes, and passes now. Axe (including contrast) passes on the architecture page in both themes.
+- Six tests cover the diagram pipeline: every diagram has both SVGs, no stale files, alt text and caption, a figure and never the raw block, and no script in any SVG.
+- Checked by eye in Chrome screenshots of all three diagrams in both themes, and the stat cards.
+
+### Next Up
+- **S33:** the plan, quality and providers pages and the home page's stage cards.
+

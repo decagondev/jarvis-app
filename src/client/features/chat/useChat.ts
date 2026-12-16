@@ -169,7 +169,7 @@ export function useChat(
       if (m.role === "user") lastUser = i;
     });
     const user = messages[lastUser];
-    if (!user || user.role !== "user") return;
+    if (user?.role !== "user") return;
     const history = messages.slice(0, lastUser + 1);
     if (user.saved && current) void run(history, { conversationId: current, regenerate: true });
     else void run(history, { conversationId: current ?? undefined, content: user.content }, user.id);

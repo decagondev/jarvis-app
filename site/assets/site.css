@@ -231,7 +231,13 @@ h4 {
   margin: 1rem 0;
   padding: 0;
 }
+/* The stat is a link (an inline element) holding block content: without display:block its box splits
+   into fragments around the number (BUG-017). */
 .stat {
+  display: block;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
   background: var(--jv-surface);
   border: 1px solid var(--jv-border);
   border-radius: var(--jv-radius-lg);
@@ -242,8 +248,17 @@ h4 {
   font-size: 1.8rem;
   line-height: 1.2;
 }
+.stat strong {
+  color: var(--jv-accent);
+}
 .stat span {
   color: var(--jv-text-muted);
+}
+a.stat:hover {
+  border-color: var(--jv-accent);
+}
+a.stat:hover span {
+  text-decoration: underline;
 }
 
 .grid {
@@ -727,4 +742,51 @@ dialog::backdrop {
   .skip-link {
     display: none;
   }
+}
+
+/* Mermaid diagrams, pre-rendered per theme (scripts/site/mermaid.mjs). The light image shows by default;
+   the dark one replaces it under the same rules the tokens use for the dark theme. */
+.diagram {
+  margin: 1.5rem 0;
+  padding: 1rem;
+  background: var(--jv-surface);
+  border: 1px solid var(--jv-border);
+  border-radius: var(--jv-radius-lg);
+}
+.diagram > a {
+  display: block;
+  overflow-x: auto;
+  text-align: center;
+}
+.diagram img {
+  max-width: 100%;
+  height: auto;
+}
+.diagram > .diagram-dark,
+:root[data-theme="dark"] .diagram > .diagram-light {
+  display: none;
+}
+:root[data-theme="dark"] .diagram > .diagram-dark {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .diagram > .diagram-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .diagram > .diagram-dark {
+    display: block;
+  }
+}
+.diagram figcaption {
+  margin-top: 0.75rem;
+  color: var(--jv-text-muted);
+  font-size: 0.9rem;
+}
+.diagram details {
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+}
+.diagram summary {
+  cursor: pointer;
+  color: var(--jv-accent);
 }

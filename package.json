@@ -24,7 +24,8 @@
     "site:dev": "node scripts/site/dev.mjs",
     "site:audit": "node scripts/site/audit.mjs",
     "site:deploy": "node scripts/site/deploy.mjs",
-    "smoke": "node scripts/smoke/health.mjs"
+    "smoke": "node scripts/smoke/health.mjs",
+    "site:diagrams": "node scripts/site/diagrams.mjs"
   },
   "dependencies": {
     "@hono/zod-validator": "^0.9.1",
@@ -51,6 +52,7 @@
     "axe-core": "^4.14.1",
     "drizzle-kit": "^0.31.11",
     "jsdom": "^31.3.0",
+    "mermaid": "^12.4.1",
     "playwright-core": "^1.66.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",

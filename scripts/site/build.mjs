@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { buildFeed } from "./devlog.mjs";
 import { buildHeadersFile } from "./headers.mjs";
 import { renderDocument } from "./layout.mjs";
+import { DIAGRAM_DIR, missingDiagrams } from "./mermaid.mjs";
 import { buildPages } from "./pages.mjs";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -33,6 +34,12 @@ export function buildSite({ root = ROOT, outDir = resolve(root, "site-dist"), da
   const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
   const linksFile = resolve(root, "site/data/links.json");
   const links = existsSync(linksFile) ? JSON.parse(readFileSync(linksFile, "utf8")) : {};
+  const missing = missingDiagrams(root);
+  if (missing.length) {
+    throw new Error(
+      `${missing.length} Mermaid diagram(s) have no rendered SVG (first in ${missing[0].file}). Run pnpm site:diagrams and commit site/diagrams/.`,
+    );
+  }
   const { pages, devlog, resolveLink } = buildPages({ root, links });
   const nav = pages
     .filter((p) => p.nav)
@@ -51,6 +58,9 @@ export function buildSite({ root = ROOT, outDir = resolve(root, "site-dist"), da
 
   cpSync(resolve(root, "site/assets"), join(outDir, "assets"), { recursive: true });
   writeFileSync(join(outDir, "assets/site.css"), buildStylesheet(root));
+  if (existsSync(resolve(root, DIAGRAM_DIR))) {
+    cpSync(resolve(root, DIAGRAM_DIR), join(outDir, "assets/diagrams"), { recursive: true });
+  }
 
   const searchIndex = pages
     .filter((p) => !p.noindex)
