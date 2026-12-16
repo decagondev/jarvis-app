@@ -5,7 +5,17 @@ import { createConnectionSchema, updateConnectionSchema } from "../../../shared/
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
 import type { AuthedEnv } from "../../types";
 import { connectionsRepo } from "./connections.repo";
-import { connectionsService } from "./connections.service";
+import { ConnectionInputError, connectionsService } from "./connections.service";
+
+/** Honoured only when the app itself runs on localhost, so a stray production variable cannot open the guard. */
+export function allowPrivateBaseUrls(env: AuthedEnv["Bindings"]) {
+  if (env.ALLOW_PRIVATE_BASE_URLS !== "true") return false;
+  try {
+    return ["localhost", "127.0.0.1"].includes(new URL(env.BETTER_AUTH_URL).hostname);
+  } catch {
+    return false;
+  }
+}
 
 const service = (c: Context<AuthedEnv>) => {
   const container = c.get("container");
@@ -13,7 +23,8 @@ const service = (c: Context<AuthedEnv>) => {
     repo: connectionsRepo(c.get("db")),
     vault: container.vault,
     providers: container.providers,
-    adapterDeps: { fetch: container.fetch },
+    adapterDeps: { fetch: container.fetch, appOrigin: c.env.BETTER_AUTH_URL },
+    allowPrivateBaseUrls: allowPrivateBaseUrls(c.env),
   });
 };
 
@@ -25,6 +36,9 @@ export const connectionsRoutes = new Hono<AuthedEnv>()
     if (err instanceof VaultConfigError) {
       console.error("vault is not configured");
       return c.json({ error: "vault_not_configured" as const }, 503);
+    }
+    if (err instanceof ConnectionInputError) {
+      return c.json({ error: "invalid_input" as const, field: err.field, message: err.message }, 400);
     }
     if (err instanceof VaultOpenError) return c.json({ error: "key_unreadable" as const }, 409);
     throw err;

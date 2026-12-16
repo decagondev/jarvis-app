@@ -103,9 +103,14 @@ try {
     current = page;
     page.setDefaultTimeout(15_000);
     const errors = [];
+    let expect400 = false; // set while a step deliberately triggers a validation error
     page.on("pageerror", (e) => errors.push(e.message));
     // The signed-out session probe answers 401 by design.
-    page.on("console", (m) => m.type() === "error" && !/status of 401/.test(m.text()) && errors.push(m.text()));
+    page.on("console", (m) => {
+      if (m.type() !== "error" || /status of 401/.test(m.text())) return;
+      if (expect400 && /status of 400/.test(m.text())) return;
+      errors.push(m.text());
+    });
 
     await page.goto(base, { waitUntil: "networkidle" });
     await page.getByRole("heading", { name: "Sign in" }).waitFor();
@@ -167,6 +172,38 @@ try {
       .click();
     await page.getByText("No providers connected").waitFor();
     check(true, "the connection is deleted");
+
+    if (scheme === "light") {
+      // S07: other presets adapt the form; Anthropic's real API rejects a fake key; the SSRF guard speaks up.
+      await page.getByRole("button", { name: "Add connection" }).first().click();
+      const add = page.getByRole("dialog", { name: "Add a connection" });
+      await add.getByLabel("Provider").selectOption("anthropic");
+      await add.getByLabel("API key").fill("sk-ant-audit-NOTAREALKEY-zzzz");
+      await add.getByRole("button", { name: "Save" }).click();
+      await page.getByRole("button", { name: "Test Anthropic" }).click();
+      const anth = page.getByText(/Key rejected|Unreachable|Provider error|Connected/);
+      await anth.waitFor();
+      check(
+        /Key rejected/.test(await anth.textContent()),
+        `Anthropic rejects a fake key (${await anth.textContent()})`,
+      );
+      await page.getByRole("button", { name: "Delete Anthropic" }).click();
+      await page.getByRole("dialog", { name: "Delete Anthropic?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByText("No providers connected").waitFor();
+
+      await page.getByRole("button", { name: "Add connection" }).first().click();
+      await add.getByLabel("Provider").selectOption("custom");
+      await add.getByLabel("Base URL").fill("https://169.254.169.254/latest");
+      await add.getByLabel("Extra headers (optional)").fill("X-Audit: 1");
+      await axe(page, "custom-provider dialog");
+      expect400 = true;
+      await add.getByRole("button", { name: "Save" }).click();
+      await add.getByText(/cannot be reached from the server/).waitFor();
+      expect400 = false;
+      check(true, "the server refuses a metadata-address base URL with a message on the field");
+      await shot(page, `providers-ssrf-${scheme}-${width}`);
+      await add.getByRole("button", { name: "Close" }).click();
+    }
 
     await page.getByRole("tab", { name: "Providers" }).focus();
     await page.keyboard.press("End");

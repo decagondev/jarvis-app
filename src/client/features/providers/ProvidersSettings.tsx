@@ -6,7 +6,7 @@ import { Dialog } from "../../components/Dialog";
 import { EmptyState } from "../../components/EmptyState";
 import { useToast } from "../../components/Toast";
 import { ConnectionForm, type ConnectionFormValues } from "./ConnectionForm";
-import { useConnectionMutations, useConnections } from "./useConnections";
+import { ApiError, useConnectionMutations, useConnections } from "./useConnections";
 
 const TEST_TEXT: Record<ConnectionTestResult["status"], string> = {
   ok: "Connected",
@@ -29,7 +29,7 @@ export function ProvidersSettings() {
   const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<ConnectionView | null>(null);
   const [results, setResults] = useState<Record<string, ConnectionTestResult | "testing">>({});
-  const [formError, setFormError] = useState<string>();
+  const [formError, setFormError] = useState<{ field?: string; message: string }>();
 
   const close = () => {
     setEditing(null);
@@ -37,10 +37,11 @@ export function ProvidersSettings() {
   };
 
   const onSubmit = (values: ConnectionFormValues) => {
-    const done = { onSuccess: close, onError: (e: Error) => setFormError(e.message) };
+    const onError = (e: Error) =>
+      setFormError({ field: e instanceof ApiError ? e.field : undefined, message: e.message });
+    const done = { onSuccess: close, onError };
     if (values.mode === "create") {
-      const { mode: _mode, ...input } = values;
-      m.create.mutate(input, {
+      m.create.mutate(values.input, {
         ...done,
         onSuccess: () => {
           close();
@@ -48,8 +49,7 @@ export function ProvidersSettings() {
         },
       });
     } else if (editing?.mode === "edit") {
-      const { mode: _mode, ...input } = values;
-      m.update.mutate({ id: editing.connection.id, ...input }, done);
+      m.update.mutate({ id: editing.connection.id, ...values.input }, done);
     }
   };
 
@@ -100,7 +100,8 @@ export function ProvidersSettings() {
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h3 className="m-0 text-base font-semibold">{c.label}</h3>
                   <span className="text-sm text-muted">
-                    {PROVIDER_PRESETS[c.kind]?.label ?? c.kind} · key {c.keyHint ?? "none"}
+                    {PROVIDER_PRESETS[c.kind]?.label ?? c.kind}
+                    {c.baseUrl ? ` · ${c.baseUrl}` : ""} · key {c.keyHint ?? "none"}
                   </span>
                 </div>
                 <p role="status" className="m-0 min-h-5 text-sm">
