@@ -1,76 +1,97 @@
-/* Placeholder styles for the walking skeleton. Design tokens and the app shell arrive in S05. */
-:root {
-  color-scheme: light dark;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background: Canvas;
-  color: CanvasText;
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+/* Tailwind utilities backed by the shared tokens (bg-surface, text-muted, border-line, rounded-md, …). */
+@theme inline {
+  --color-canvas: var(--jv-canvas);
+  --color-surface: var(--jv-surface);
+  --color-surface-2: var(--jv-surface-2);
+  --color-line: var(--jv-border);
+  --color-ink: var(--jv-text);
+  --color-muted: var(--jv-text-muted);
+  --color-accent: var(--jv-accent);
+  --color-accent-strong: var(--jv-accent-strong);
+  --color-accent-contrast: var(--jv-accent-contrast);
+  --color-accent-soft: var(--jv-accent-soft);
+  --color-danger: var(--jv-danger);
+  --color-success: var(--jv-success);
+  --color-warning: var(--jv-warning);
+  --color-overlay: var(--jv-overlay);
+  --font-sans: var(--jv-font-sans);
+  --font-mono: var(--jv-font-mono);
+  --radius-sm: var(--jv-radius-sm);
+  --radius-md: var(--jv-radius-md);
+  --radius-lg: var(--jv-radius-lg);
+  --shadow-jv: var(--jv-shadow);
 }
-.skeleton {
-  max-width: 40rem;
-  margin: 4rem auto;
-  padding: 0 1rem;
-  line-height: 1.5;
-}
-[data-state="connected"] {
-  color: #15803d;
-}
-[data-state="db-down"],
-[data-state="api-down"] {
-  color: #b91c1c;
-}
-@media (prefers-color-scheme: dark) {
-  [data-state="connected"] {
-    color: #4ade80;
+
+@layer base {
+  html,
+  body {
+    background: var(--jv-canvas);
+    color: var(--jv-text);
+    font-family: var(--jv-font-sans);
+    -webkit-font-smoothing: antialiased;
   }
-  [data-state="db-down"],
-  [data-state="api-down"] {
-    color: #f87171;
+  :focus-visible {
+    outline: 2px solid var(--jv-focus);
+    outline-offset: 2px;
+  }
+  a {
+    color: var(--jv-accent);
   }
 }
-.auth {
-  max-width: 24rem;
-  margin: 4rem auto;
-  padding: 0 1rem;
-  line-height: 1.5;
-}
-.field {
-  display: grid;
-  gap: 0.25rem;
-  margin-bottom: 1rem;
-}
-.field input {
-  padding: 0.5rem;
-  font: inherit;
-}
-.field-error,
-.form-error {
-  color: #b91c1c;
-  margin: 0;
-}
-.hint {
-  opacity: 0.75;
-  margin: 0;
-  font-size: 0.9em;
-}
-.link {
-  background: none;
-  border: none;
-  padding: 0;
-  color: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-  font: inherit;
-}
-.topbar {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-@media (prefers-color-scheme: dark) {
-  .field-error,
-  .form-error {
-    color: #f87171;
+
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--jv-space-2);
+    border-radius: var(--jv-radius-md);
+    background: var(--jv-accent);
+    color: var(--jv-accent-contrast);
+    padding: var(--jv-space-2) var(--jv-space-4);
+    font-weight: 600;
+    transition: background var(--jv-motion-fast) var(--jv-ease);
+  }
+  .btn:hover {
+    background: var(--jv-accent-strong);
+  }
+  .btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--jv-space-2);
+    border-radius: var(--jv-radius-md);
+    border: 1px solid var(--jv-border);
+    background: transparent;
+    color: var(--jv-text);
+    padding: var(--jv-space-2) var(--jv-space-3);
+  }
+  .btn-ghost:hover {
+    background: var(--jv-surface-2);
+  }
+  .input {
+    width: 100%;
+    border-radius: var(--jv-radius-md);
+    border: 1px solid var(--jv-border);
+    background: var(--jv-surface);
+    color: var(--jv-text);
+    padding: var(--jv-space-2) var(--jv-space-3);
+  }
+  .input[aria-invalid="true"] {
+    border-color: var(--jv-danger);
+  }
+  .link-button {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--jv-accent);
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
   }
 }

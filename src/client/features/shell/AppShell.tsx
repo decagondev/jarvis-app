@@ -1,0 +1,91 @@
+import { useEffect, useState } from "react";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { Link, matchPath, navigate, usePathname } from "../../lib/router";
+import type { SessionUser } from "../auth/auth-service";
+import { isSettingsTab, SettingsPage } from "../settings/SettingsPage";
+import { useApplySavedTheme } from "../settings/theme";
+import { AssistantStage } from "../stage/AssistantStage";
+import { Sidebar } from "./Sidebar";
+
+/** The signed-in layout: skip link, top bar, conversations sidebar (a drawer on small screens), main area. */
+export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: () => void }) {
+  useApplySavedTheme();
+  const pathname = usePathname();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const settings = matchPath("/settings/:tab", pathname);
+  const onSettings = pathname === "/settings" || settings !== null;
+
+  useEffect(() => {
+    if (pathname === "/settings" || (settings && !isSettingsTab(settings.tab)))
+      navigate("/settings/providers", { replace: true });
+  }, [pathname, settings]);
+
+  // Close the mobile drawer whenever the route changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger, not a value used inside
+  useEffect(() => setDrawerOpen(false), [pathname]);
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-canvas text-ink">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:p-2"
+      >
+        Skip to main content
+      </a>
+      <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-2">
+        <button
+          type="button"
+          className="btn-ghost md:hidden"
+          aria-expanded={drawerOpen}
+          aria-controls="conversations"
+          onClick={() => setDrawerOpen((o) => !o)}
+        >
+          Conversations
+        </button>
+        <Link to="/" className="flex items-center gap-2 font-semibold text-ink no-underline">
+          <img src="/favicon.svg" alt="" className="size-7" />
+          Jarvis
+        </Link>
+        <nav aria-label="Main" className="ml-auto flex items-center gap-2">
+          <Link
+            to="/settings/providers"
+            aria-current={onSettings ? "page" : undefined}
+            className="btn-ghost no-underline aria-[current=page]:bg-surface-2"
+          >
+            Settings
+          </Link>
+          <span className="hidden text-sm text-muted sm:inline">{user.name}</span>
+          <button type="button" className="btn-ghost" onClick={onSignOut}>
+            Sign out
+          </button>
+        </nav>
+      </header>
+      <div className="relative flex flex-1">
+        <nav
+          id="conversations"
+          aria-label="Conversations"
+          className={`${drawerOpen ? "fixed inset-y-0 left-0 z-40 w-72 shadow-jv" : "hidden"} border-r border-line bg-surface md:static md:block md:w-72`}
+        >
+          <Sidebar />
+        </nav>
+        {drawerOpen && (
+          <button
+            type="button"
+            aria-label="Close conversations"
+            className="fixed inset-0 z-30 bg-overlay md:hidden"
+            onClick={() => setDrawerOpen(false)}
+          />
+        )}
+        <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
+          <ErrorBoundary key={pathname.split("/")[1] ?? ""}>
+            {settings && isSettingsTab(settings.tab) ? (
+              <SettingsPage tab={settings.tab} user={user} onSignOut={onSignOut} />
+            ) : (
+              <AssistantStage userName={user.name} />
+            )}
+          </ErrorBoundary>
+        </main>
+      </div>
+    </div>
+  );
+}
