@@ -271,3 +271,29 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S32: Owner-Gated Publish (#46).**
+
+## Entry #011 — S32: Publish the Devlog Site (Owner-Gated) (#46)
+**Date:** 2026-12-16 | **Slice(s):** `S32` | **Wave:** Wave 0 | **Status:** Completed
+
+### What Was Built
+- **`jarvis-site`**, a static-assets-only Worker (`wrangler.site.jsonc`) that serves `site-dist/` and uses `404.html` for unknown paths.
+- **Security headers.** The build writes `_headers` with a strict Content-Security-Policy: same-origin only, no inline styles, one inline script (the theme boot) allowed by hash, and no framing, plugins or form posts. It also sets nosniff, frame denial, referrer and permissions policies, and cache rules. The dev server and the audit apply the same file.
+- **Owner-gated publishing.** `pnpm site:deploy` exits before building unless given `--owner-approved`. `.github/workflows/site.yml` runs only after CI succeeds on a push to `main`, and only when the repository variable `SITE_DEPLOY_ENABLED` is `true`.
+- `pnpm site:audit` now checks the served headers too. Any CSP violation shows up as a console error, which fails the audit.
+- The site address is in `site/data/links.json` and linked from the README. A custom domain is the owner's call.
+
+### Key Decisions & Trade-offs
+- **Stricter than Superboard's policy.** Superboard allowed inline style attributes for table alignment. Here alignment is a CSS class, so `style-src 'self'` stands with no `unsafe-inline` at all.
+- **Deploy after CI, not alongside it.** The site workflow triggers on the CI workflow's success, so a red `main` never publishes.
+- **Not published yet.** The site is ready, but going public is the owner's decision. Until then, the variable and secrets stay unset.
+
+### Gotchas / Friction
+- Writing this entry completed Wave 0's last slice, and a devlog test that had today's stage hard-coded failed. The card was right; the test now computes its expected values from the same sources.
+
+### Verification
+- Gate green, with 62 site tests. The publish tests cover `_headers` parsing and matching, the CSP directives and hash, every built page being free of extra inline scripts, inline styles, inline handlers and third-party scripts, the deploy script exiting with code 2 and building nothing without approval, the Worker config, the workflow guards, and the README link.
+- Mutation check: putting back inline `style` alignment fails the policy test.
+- `pnpm site:audit` passed in real Chrome under the production headers: 27 pages in both themes at both widths, with no CSP violations.
+
+### Next Up
+- **Wave 0 close-out:** set the production auth secret, deploy the app, run the live smoke test, walk the Stage 1 exit gate, and ask the owner about publishing the site.

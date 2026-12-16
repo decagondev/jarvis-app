@@ -353,6 +353,12 @@ th {
   color: var(--jv-text-muted);
   font-weight: 600;
 }
+.align-center {
+  text-align: center;
+}
+.align-right {
+  text-align: right;
+}
 tr:last-child td {
   border-bottom: 0;
 }

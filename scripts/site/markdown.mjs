@@ -86,7 +86,8 @@ export function renderMarkdown(markdown, { resolveLink = () => null } = {}) {
         return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}"${t} loading="lazy" decoding="async">`;
       },
       table(token) {
-        const align = (c) => (c.align ? ` style="text-align:${c.align}"` : "");
+        // Alignment is a class, not a style attribute, so the CSP needs no inline styles.
+        const align = (c) => (c.align && c.align !== "left" ? ` class="align-${c.align}"` : "");
         const header = token.header
           .map((c) => `<th scope="col"${align(c)}>${this.parser.parseInline(c.tokens)}</th>`)
           .join("");

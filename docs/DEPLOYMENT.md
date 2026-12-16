@@ -46,3 +46,7 @@ Generate a random value: `node -e "console.log(require('crypto').randomBytes(32)
 ## Rollback
 
 `corepack pnpm exec wrangler rollback` restores the previous Worker version. D1 migrations are forward-only: write a new migration to undo a schema change.
+
+## Project site
+
+The project site is a separate static-assets Worker, `jarvis-site`, published only with the owner's approval (`pnpm site:deploy -- --owner-approved`, or CI when `SITE_DEPLOY_ENABLED` is `true`). See [SITE.md](SITE.md#publishing-owner-gated).

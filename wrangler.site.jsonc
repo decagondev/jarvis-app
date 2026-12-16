@@ -1,0 +1,12 @@
+{
+  // The project site: a static-assets-only Worker serving site-dist/ (pnpm site:build).
+  // Deployed only with the owner's approval: pnpm site:deploy -- --owner-approved, or CI when the
+  // repository variable SITE_DEPLOY_ENABLED is "true". site-dist/_headers sets the CSP and cache rules.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jarvis-site",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./site-dist",
+    "not_found_handling": "404-page"
+  }
+}

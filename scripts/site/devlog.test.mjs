@@ -240,9 +240,13 @@ describe("built devlog and bugs pages", () => {
   it("shows where the project is now on the devlog index", () => {
     const html = page("devlog/index.html");
     const card = /<aside class="now-card"[\s\S]*?<\/aside>/.exec(html)[0];
-    expect(card).toContain("Stage 1 — Walking Skeleton");
-    expect(card).toMatch(/Slices done<\/dt><dd>\d+ of 35<\/dd>/);
-    expect(card).toMatch(/Waves done<\/dt><dd>0 of 6<\/dd>/);
+    // Expected values come from the same sources, so this holds as the devlog grows.
+    const waves = waveProgress(entries, JSON.parse(read("scripts/github/slices.json")));
+    const stage = currentStage(parseStages(read("docs/PRODUCT_ROADMAP.md")), waves);
+    const done = waves.reduce((n, w) => n + w.done, 0);
+    expect(card).toContain(`<dt>Stage</dt><dd>${stage.name.replace("&", "&amp;")}</dd>`);
+    expect(card).toContain(`<dt>Slices done</dt><dd>${done} of 35</dd>`);
+    expect(card).toContain(`<dt>Waves done</dt><dd>${waves.filter((w) => w.complete).length} of 6</dd>`);
     expect(card).toContain('href="/devlog/feed.xml"');
     expect(html.match(/<li class="entry-card">/g).length).toBe(entries.length);
   });

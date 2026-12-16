@@ -9,6 +9,7 @@ The project site presents this repository's own docs: the roadmap, the architect
 | `pnpm site:build` | Builds the site into `site-dist/` (git-ignored). |
 | `pnpm site:dev` | Builds, serves on <http://localhost:4321> and rebuilds when `docs/`, `site/`, `scripts/site/` or the design tokens change. |
 | `pnpm site:audit` | Real-browser check with the installed Chrome or Edge (playwright-core): axe on every page in both themes at 1280 px and 360 px, including colour contrast; no horizontal overflow; theme toggle, search and the 404 page. `-- --shots <dir>` saves a screenshot of every page for a human look. Not part of CI (it needs a browser); run it before merging site changes. |
+| `pnpm site:deploy -- --owner-approved` | Builds and publishes the site; refuses without the flag. See Publishing below. |
 | `pnpm eval:gate` | Includes the site build; the site tests run with the rest of Vitest. |
 
 ## How it works
@@ -22,7 +23,8 @@ The project site presents this repository's own docs: the roadmap, the architect
 | Layout | `scripts/site/layout.mjs` | Skip link, header navigation, search dialog, theme toggle and footer with the snapshot date and version. |
 | Styles | `site/assets/site.css` | Site styles that use only the app's `--jv-*` tokens; the build prepends `src/client/styles/tokens.css`. |
 | Scripts | `site/assets/site.js`, `search.js` | Theme toggle (follows the OS until the reader chooses, then remembers) and search (`/` or Ctrl+K). |
-| Audit | `scripts/site/audit.mjs` | The real-browser check above. S32 adds the Content-Security-Policy to it. |
+| Audit | `scripts/site/audit.mjs` | The real-browser check above, run under the production headers. |
+| Headers and publish | `scripts/site/headers.mjs`, `deploy.mjs`, `wrangler.site.jsonc`, `.github/workflows/site.yml` | Security headers and the owner-gated deploy (see Publishing). |
 | Devlog and bugs | `scripts/site/devlog.mjs` | Parses `docs/DEVLOG.md` (one page per entry, an index with a "Where it is now" card, the Atom feed at `/devlog/feed.xml`) and `docs/BUGS_AND_MITIGATIONS.md` (bug and risk tables with row anchors such as `/bugs/#bug-007`). Progress comes from the devlog itself: a slice is done when a `Completed` entry names it, and the current stage comes from the roadmap's stage table. |
 | Filters | `site/assets/filters.js` | Severity, status and area filters for the register tables. The forms are `hidden` in the HTML and shown by the script, so without JavaScript the tables are simply complete. A deep link to a filtered-out row reveals it. |
 | Data | `site/data/links.json` | Addresses: the site itself (for the feed's absolute links), the live app and the repository. |
@@ -50,6 +52,23 @@ Every entry needs a `### What Was Built` section, and entries are numbered 1, 2,
 2. Add it to `ENGINEERING_DOCS` in `scripts/site/pages.mjs` (or write a page module), and map its file name in `DEFAULT_LINKS` in `links.mjs` so links from other docs reach it.
 3. Run `pnpm site:dev` to look at it, then `pnpm eval:gate`.
 
-## Publishing
+## Publishing (owner-gated)
 
-Publishing to Cloudflare arrives in S32 and needs the owner's approval: `pnpm site:deploy` will refuse without `--owner-approved`.
+The site is a static-assets-only Worker, `jarvis-site` (`wrangler.site.jsonc`), serving `site-dist/` with `404.html` for unknown paths. Its address is kept in `site/data/links.json` (`site`) and linked from the README: <https://jarvis-site.tomtarpeydev.workers.dev> once published. A custom domain is the owner's call.
+
+Nothing is published until the owner says so:
+
+- **By hand:** `pnpm site:deploy -- --owner-approved` builds and deploys. Without the flag it exits with code 2 before building anything.
+- **From CI:** `.github/workflows/site.yml` runs after the CI workflow succeeds on a push to `main`, and deploys only when the repository variable `SITE_DEPLOY_ENABLED` is `true`. It needs the secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit) and `CLOUDFLARE_ACCOUNT_ID`.
+
+To switch CI publishing on: `gh variable set SITE_DEPLOY_ENABLED --body true` and `gh secret set CLOUDFLARE_API_TOKEN`, `gh secret set CLOUDFLARE_ACCOUNT_ID`. To switch it off again: `gh variable delete SITE_DEPLOY_ENABLED`.
+
+### Security headers
+
+The build writes `site-dist/_headers` (`scripts/site/headers.mjs`), which Cloudflare applies to every response:
+
+- A strict Content-Security-Policy: same-origin only, `style-src 'self'` with no inline styles (table alignment is a class), one inline script (the theme boot, allowed by its SHA-256 hash), and no framing, plugins or form posts.
+- `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy that turns off camera, microphone and location.
+- Short caching for pages, an hour for assets, five minutes for the search index.
+
+`pnpm site:dev` and `pnpm site:audit` serve the same headers, so a policy that would break a page shows up as a console error in the audit before it ships. Tests assert that no page has an inline script other than the hashed one, an inline style, an inline event handler or a third-party script.
