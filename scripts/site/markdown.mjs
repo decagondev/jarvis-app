@@ -1,6 +1,8 @@
 // Markdown -> HTML for the site. The input is this repository's own docs (trusted), so raw HTML in
 // markdown is allowed; everything generated around it is escaped.
+
 import { Marked } from "marked";
+import { diagramFile, diagramText } from "./mermaid.mjs";
 
 export const escapeHtml = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -43,6 +45,17 @@ export const isExternal = (href) => /^[a-z][a-z0-9+.-]*:/i.test(href) || href.st
  *   the link text without a link, so a repo path with no page never becomes a dead link.
  * @returns {{ html: string, headings: { depth: number, text: string, id: string }[] }}
  */
+/** A pre-rendered Mermaid diagram (see mermaid.mjs): light and dark images, a caption and the source. */
+function diagramFigure(source) {
+  const { title, description } = diagramText(source);
+  const img = (theme) => {
+    const src = `/assets/diagrams/${diagramFile(source, theme)}`;
+    return `<a class="diagram-${theme}" href="${src}"><img src="${src}" alt="${escapeHtml(description || title)}" loading="lazy"></a>`;
+  };
+  const body = source.replace(/^\s*acc(Title|Descr):.*\n?/gm, "");
+  return `<figure class="diagram">${img("light")}${img("dark")}<figcaption>${escapeHtml(title)}${description ? `: ${escapeHtml(description)}` : ""}</figcaption><details><summary>Diagram source</summary><pre tabindex="0" role="region" aria-label="${escapeHtml(title)} source"><code class="language-mermaid">${escapeHtml(body)}</code></pre></details></figure>\n`;
+}
+
 export function renderMarkdown(markdown, { resolveLink = () => null } = {}) {
   const headings = [];
   const used = new Map();
@@ -72,6 +85,7 @@ export function renderMarkdown(markdown, { resolveLink = () => null } = {}) {
         return `<a href="${escapeHtml(target)}"${t}${ext ? ' rel="noopener noreferrer"' : ""}>${inner}</a>`;
       },
       code({ text, lang }) {
+        if (lang === "mermaid") return diagramFigure(text);
         // Long lines scroll sideways, so the block must be reachable by keyboard.
         const cls = lang ? ` class="language-${escapeHtml(lang.split(/\s/)[0])}"` : "";
         const label = `Code sample ${++codeN}${lang ? ` (${escapeHtml(lang)})` : ""}`;

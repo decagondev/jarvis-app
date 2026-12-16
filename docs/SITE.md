@@ -9,6 +9,7 @@ The project site presents this repository's own docs: the roadmap, the architect
 | `pnpm site:build` | Builds the site into `site-dist/` (git-ignored). |
 | `pnpm site:dev` | Builds, serves on <http://localhost:4321> and rebuilds when `docs/`, `site/`, `scripts/site/` or the design tokens change. |
 | `pnpm site:audit` | Real-browser check with the installed Chrome or Edge (playwright-core): axe on every page in both themes at 1280 px and 360 px, including colour contrast; no horizontal overflow; theme toggle, search and the 404 page. `-- --shots <dir>` saves a screenshot of every page for a human look. Not part of CI (it needs a browser); run it before merging site changes. |
+| `pnpm site:diagrams` | Renders every ```` ```mermaid ```` block in `docs/` to light and dark SVGs in `site/diagrams/` with the installed Chrome or Edge, and deletes unused ones. Run it after editing a diagram and commit the SVGs; the build refuses to run with a missing one. |
 | `pnpm site:deploy -- --owner-approved` | Builds and publishes the site; refuses without the flag. See Publishing below. |
 | `pnpm eval:gate` | Includes the site build; the site tests run with the rest of Vitest. |
 

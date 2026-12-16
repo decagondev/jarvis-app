@@ -9,31 +9,33 @@ Jarvis is **one Cloudflare Worker** that serves the Vite React SPA as static ass
 - **Services** (use cases) depend only on ports and receive adapters through injection.
 - **Registries** map a configuration key (provider kind, engine id, tool name) to a factory, so new vendors are added by registration, not by editing `switch` statements.
 
-```text
-Browser (React 19 + TanStack Query)
- ├── features/chat, features/voice, features/settings, features/assistants …
- ├── Voice pipeline (client side)
- │    AudioRecorder ─► VAD / WakeWord ─► SpeechToText ─► (chat) ─► SentenceChunker ─► TextToSpeech ─► SpeechQueue
- │    engines: Browser (Web Speech) │ Server (via /api/stt, /api/tts) │ Direct (Ollama/custom in browser)
- │
- │  Typed Hono RPC (hc<AppType>) + SSE over HTTPS
- ▼
-Cloudflare Worker (single deployment)
- ├── Static assets (SPA, VAD + wake-word ONNX models)
- └── /api/* → Hono
-      ├── middleware: request id, db (Drizzle per request), auth (Better Auth per request), container (DI), rate limit
-      ├── modules/
-      │    connections  ─ CRUD, test-connection        ─ uses SecretVault, ProviderRegistry
-      │    models       ─ discovery + cache            ─ uses ModelCatalog adapters
-      │    chat         ─ POST /api/chat (SSE)         ─ uses ChatModel, ContextStrategy, ToolRegistry, MemoryStore
-      │    conversations─ history CRUD                 ─ D1
-      │    speech       ─ POST /api/stt, /api/tts      ─ uses SpeechToText / TextToSpeech adapters
-      │    assistants   ─ profiles CRUD                ─ D1
-      │    usage        ─ metrics + dashboard          ─ D1
-      ├── adapters/  openai-compatible, anthropic, ollama, elevenlabs, workers-ai, crypto (vault)
-      ├── Cloudflare D1 (SQLite) ─ users, sessions, provider_connections, models, assistants,
-      │                             conversations, messages, memories, usage_events, user_settings
-      └── Workers AI binding (AI) ─ keyless Whisper STT and Aura/MeloTTS TTS
+```mermaid
+flowchart TB
+  accTitle: System overview
+  accDescr: The browser app talks to one Cloudflare Worker over typed RPC and Server-Sent Events. The Worker serves the static app and the Hono API, whose modules use ports implemented by adapters, with D1 for storage and Workers AI for keyless speech.
+  subgraph Browser["Browser · React 19 + TanStack Query"]
+    UI["features: chat, voice, settings, assistants"]
+    Voice["voice pipeline: recorder → VAD / wake word → STT → chat → chunker → TTS → queue"]
+    Direct["browser-direct models: Ollama or a local server, called from the page"]
+  end
+  subgraph Worker["Cloudflare Worker · one deployment"]
+    Assets["static assets: the SPA, VAD and wake-word models"]
+    subgraph API["/api/* · Hono"]
+      MW["middleware: db, auth, container, rate limit (all per request)"]
+      Modules["modules: connections, models, chat, conversations, speech, assistants, usage"]
+      Adapters["adapters: OpenAI-compatible, Anthropic, Ollama, ElevenLabs, Workers AI, vault"]
+    end
+  end
+  D1[("D1 · SQLite")]
+  AI["Workers AI binding"]
+  Providers["model and speech providers"]
+  UI -- "typed RPC + SSE over HTTPS" --> API
+  Voice --> API
+  Direct -.-> Local["Ollama / local server"]
+  MW --> Modules --> Adapters
+  Modules --> D1
+  Adapters --> Providers
+  Adapters --> AI
 ```
 
 ## 2. SOLID, Applied
@@ -145,6 +147,34 @@ The **OpenAI-compatible family** is one adapter parameterised by preset (base UR
 
 ## 5. Streaming Chat Flow
 
+```mermaid
+sequenceDiagram
+  accTitle: Streaming chat flow
+  accDescr: The browser posts a turn; the Worker records it, loads history, opens the key in memory and streams the provider's reply back as Server-Sent Events, then saves the reply even if the browser has gone.
+  autonumber
+  participant B as Browser
+  participant W as Worker (/api/chat)
+  participant D as D1
+  participant P as Provider
+  B->>W: POST /api/chat { conversationId?, content }
+  W->>D: find or create the conversation, save the user message
+  W->>D: load history (ContextStrategy trims to the window)
+  Note over W: open the key in memory, register waitUntil
+  W->>P: stream request (tied to the client's connection)
+  W-->>B: event: meta (conversation id, model)
+  loop each token
+    P-->>W: delta
+    W-->>B: event: delta
+  end
+  P-->>W: usage, finish
+  W-->>B: event: usage, event: done
+  W->>D: save the reply (partial if stopped)
+  opt Stop or barge-in
+    B--xW: close the stream
+    W--xP: abort the upstream request
+  end
+```
+
 1. Client `POST /api/chat` `{ conversationId?, content }` (or `{ conversationId, regenerate: true }`) and reads SSE. The server owns history: the browser never sends earlier turns. A new conversation is created on the first turn (auto-titled) and its id comes back in the `meta` event; the client moves to `/c/:id` without remounting the stream. (`assistantId` arrives with assistants in S20.)
 2. `chat` route validates (Zod) → `ChatService.run()`.
 3. Service loads the assistant, resolves the connection (vault `open()` happens here, in memory only), loads history through `ContextStrategy` (trim to the model's context window), injects relevant memories, builds `ChatRequest`.
@@ -157,13 +187,18 @@ Browser-direct connections (Ollama on localhost, a local OpenAI-compatible serve
 
 ## 6. Voice Pipeline (client)
 
-```text
-             ┌──────────── wake word (optional, on-device) ───────────┐
-             ▼                                                        │
- idle ──► listening ──(VAD end / PTT release)──► transcribing ──► thinking ──► speaking ──► idle / listening (hands-free)
-   ▲          │                                                       │            │
-   └── Esc ───┴────────────── error ◄─────────────────────────────────┘     barge-in (speech while speaking)
-                                                                                   └──► abort TTS + chat ──► listening
+```mermaid
+stateDiagram-v2
+  accTitle: Voice session states
+  accDescr: Jarvis waits idle, listens after a wake word or push-to-talk, transcribes, thinks and speaks. When the reply ends it goes back to idle, or keeps listening in hands-free mode; speaking over Jarvis interrupts it and it listens again. Escape or an error returns to idle from any state.
+  direction TB
+  [*] --> idle
+  idle --> listening: wake word or push-to-talk
+  listening --> transcribing: speech ends
+  transcribing --> thinking: transcript ready
+  thinking --> speaking: first sentence
+  speaking --> idle: reply done
+  speaking --> listening: hands-free or barge-in
 ```
 
 - `voiceSession` is a **pure reducer** (`(state, event) => state`) so every transition is unit tested without audio.

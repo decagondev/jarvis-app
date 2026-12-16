@@ -65,6 +65,16 @@ try {
         check(bad.length === 0, `${p.path} axe${bad.length ? ` -> ${bad.join("; ")}` : ""}`);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         check(overflow <= 0, `${p.path} no horizontal page overflow (${overflow}px)`);
+        // Card-style links must render as one box; an inline link around block content splits (BUG-017).
+        const split = await page.evaluate(() =>
+          [...document.querySelectorAll("a.card, a.stat, a.btn")]
+            .filter((el) => el.getClientRects().length > 1)
+            .map((el) => el.textContent.trim().slice(0, 30)),
+        );
+        check(
+          split.length === 0,
+          `${p.path} card links render as single boxes${split.length ? ` -> ${split.join("; ")}` : ""}`,
+        );
         if (shotsDir) await page.screenshot({ path: join(shotsDir, `${slug(p.path)}-${theme}-${width}.png`) });
       }
       check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors[0]}` : ""}`);
