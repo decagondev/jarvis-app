@@ -219,3 +219,31 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S30 — Devlog Site Foundation (#44).**
+
+## Entry #009 — S30: Devlog Site Foundation & Design System (#44)
+**Date:** 2026-12-16 | **Slice(s):** `S30` | **Wave:** Wave 0 | **Status:** Completed
+
+### What Was Built
+- **Static site generator** (`scripts/site/`), modelled on the Superboard project's site. `pnpm site:build` turns the repository's own docs into plain HTML, CSS and JavaScript in `site-dist/`. Its only dependency is `marked` (ADR-0006).
+- **Pages:** home (the plan at a glance and the six waves), roadmap, architecture, process, deployment, known gaps, a decisions index with one page per ADR (found on disk), and a 404. Links between docs become site links, and links to docs without a page render as plain text.
+- **One design system.** The build prepends the app's `src/client/styles/tokens.css` to the site stylesheet, and `site.css` may use only `--jv-*` tokens. A test rejects literal colours and undefined tokens, so the S05 contrast test covers every colour on the site.
+- **Layout:** skip link, header navigation that marks the current section, search dialog (`/` or Ctrl+K) over a build-time index, a theme toggle that follows the OS until the reader chooses, and a footer with the snapshot date (the last commit's date) and version.
+- `pnpm site:dev` serves on localhost and rebuilds when the docs, site files or tokens change. **`pnpm site:audit`** checks the build in real Chrome: axe in both themes at 1280 px and 360 px (with real colour contrast), no horizontal overflow, the theme toggle, search and the 404 page.
+- The eval gate now builds the site, so CI builds it on every PR. `docs/SITE.md` explains how it all works.
+
+### Key Decisions & Trade-offs
+- **Generator, not a framework** (ADR-0006): the site is a few dozen pages of rendered markdown, so a framework's dependency tree and upgrade cadence would cost more than the code it saves.
+- **The site follows the OS theme by default**, like the app; Superboard's site forced dark.
+- **The real-browser audit moved forward from S32** because the S30 definition of done asks for a real-browser review at phone width. Headless Chrome screenshots can't go below about 500 px, so a viewport-emulating audit was the only honest way to check 360 px. S32 adds the CSP to it.
+
+### Gotchas / Friction
+- **BUG-008:** the dev server's traversal guard compared a resolved path against an unresolved output folder, so a forward-slash folder path on Windows served 404 for every page. Found while serving the site for screenshots.
+- **BUG-009:** on ADR pages both Architecture and Decisions were marked current, because `/engineering/` is a prefix of `/engineering/decisions/`. Found in the screenshots.
+
+### Verification
+- Gate green: 126 tests (26 for the site): output and determinism, every internal link and anchor resolves, no links to `.md` files, landmarks and a single `h1` per page, axe on every page, theme boot before paint, token-only CSS, theme toggle, markdown rendering, search ranking, and path traversal.
+- Mutation checks: removing the traversal guard, the separator fix and the longest-match navigation each fail a test.
+- `pnpm site:audit` passed in real Chrome: 14 pages × 2 themes × 2 widths with no axe violations or overflow, plus the behaviour checks. Screenshots reviewed at both widths in both themes.
+
+### Next Up
+- **S31: Devlog & Bugs Pipeline (#45).**

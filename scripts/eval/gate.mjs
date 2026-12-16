@@ -1,4 +1,4 @@
-// The one quality gate (`pnpm eval:gate`): lint, typecheck, the full test suite and a production build.
+// The one quality gate (`pnpm eval:gate`): lint, typecheck, the full test suite, the production build and the site build.
 // CI runs exactly this. Steps call `npm run` so they work wherever Node is installed (BUG-002).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -55,6 +55,7 @@ function main() {
   console.log(`[eval:gate] ${r.numPassedTests} tests passed in ${r.numPassedTestSuites} suites`);
 
   step("Production build", ["run", "--silent", "build"]);
+  step("Site build", ["run", "--silent", "site:build"]);
   console.log("\n[eval:gate] ALL CHECKS PASSED");
 }
 

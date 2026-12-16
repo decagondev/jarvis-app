@@ -19,6 +19,9 @@
     "db:migrate:remote": "wrangler d1 migrations apply jarvis-db --remote",
     "eval:gate": "node scripts/eval/gate.mjs",
     "deploy": "node scripts/deploy/deploy.mjs",
+    "site:build": "node scripts/site/build.mjs",
+    "site:dev": "node scripts/site/dev.mjs",
+    "site:audit": "node scripts/site/audit.mjs",
     "smoke": "node scripts/smoke/health.mjs"
   },
   "dependencies": {
@@ -45,6 +48,8 @@
     "axe-core": "^4.14.1",
     "drizzle-kit": "^0.31.11",
     "jsdom": "^31.3.0",
+    "marked": "^18.4.2",
+    "playwright-core": "^1.66.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.3",
