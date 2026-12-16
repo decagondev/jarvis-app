@@ -298,3 +298,72 @@ describe("streaming speech (S17)", () => {
     }
   });
 });
+
+describe("voice session, orb and captions (S18)", () => {
+  const phase = () => document.querySelector(".voice-status")?.getAttribute("data-phase");
+  const status = () =>
+    screen
+      .getAllByRole("status")
+      .map((s) => s.textContent)
+      .join(" | ");
+
+  it("shows thinking, then speaking with captions of both sides, and Escape stops it", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const stream: StreamFn = async function* () {
+      yield META;
+      await gate;
+      yield { event: "delta", data: { text: "First thought. More" } };
+      yield { event: "done", data: { finishReason: "stop", ttftMs: 1, totalMs: 2 } };
+    };
+    const f = fakeEngines();
+    renderWithProviders(
+      <VoiceEnginesProvider engines={f.engines}>
+        <main>
+          <ChatPanel stream={stream} empty={<p>Say hello</p>} voice={{ ...DEFAULT_VOICE_PREFS, autoSpeak: "always" }} />
+        </main>
+      </VoiceEnginesProvider>,
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Jarvis" }), { target: { value: "Ponder this" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+    expect(phase()).toBe("thinking");
+    expect(status()).toMatch(/Thinking… Escape stops the reply\./);
+    expect(document.querySelector(".voice-orb")?.getAttribute("data-phase")).toBe("thinking");
+    expect(screen.getByText("You:").parentElement?.textContent).toBe("You: Ponder this");
+
+    await act(async () => release());
+    await waitFor(() => expect(phase()).toBe("speaking"));
+    expect(screen.getByText("Jarvis:").parentElement?.textContent).toBe("Jarvis: First thought.");
+    expect(status()).toMatch(/Speaking\. Escape stops/);
+    expect((await axe.run(document.body)).violations).toEqual([]);
+
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(f.spoken[0].signal.aborted).toBe(true);
+    await waitFor(() => expect(phase()).toBe("idle"));
+    expect(screen.queryByText("Jarvis:")).toBeNull();
+  });
+
+  it("listening shows the orb and the words heard; a typed reply that isn't spoken ends idle", async () => {
+    const f = fakeEngines();
+    renderChat(f.engines, { autoSpeak: "never" });
+    const mic = screen.getByRole("button", { name: "Hold to talk" });
+    await act(async () => {
+      fireEvent.pointerDown(mic, { button: 0, pointerId: 1 });
+    });
+    expect(phase()).toBe("listening");
+    expect(document.querySelector(".voice-orb")).toBeTruthy();
+    await f.say("Hello there");
+    await act(async () => {
+      fireEvent.pointerUp(mic, { pointerId: 1 });
+    });
+    await screen.findByRole("button", { name: "Read aloud" });
+    await waitFor(() => expect(phase()).toBe("idle"));
+    expect(document.querySelector(".voice-orb")).toBeNull();
+  });
+});

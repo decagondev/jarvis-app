@@ -1,6 +1,7 @@
 import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 import { MicButton, VoiceStatus } from "../voice/MicButton";
 import { DEFAULT_VOICE_PREFS, type VoicePrefs } from "../voice/prefs";
+import { useSpeaker } from "../voice/Speaker";
 import { usePushToTalk } from "../voice/usePushToTalk";
 
 /**
@@ -22,6 +23,7 @@ export function Composer(props: {
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
 
+  const speaker = useSpeaker();
   const ptt = usePushToTalk(
     (heard) => {
       if (autoSend && !props.streaming && !text.trim()) {
@@ -52,7 +54,7 @@ export function Composer(props: {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-2 border-t border-line bg-canvas p-3 sm:p-4">
-      <VoiceStatus ptt={ptt} autoSend={autoSend} id={`${id}-voice`} />
+      <VoiceStatus ptt={ptt} autoSend={autoSend} id={`${id}-voice`} outputLevel={speaker.outputLevel} />
       <div className="flex items-end gap-2">
         <label htmlFor={id} className="sr-only">
           Message Jarvis

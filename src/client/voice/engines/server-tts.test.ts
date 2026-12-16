@@ -6,6 +6,7 @@ import { type AudioOut, createWebAudioOut, type PlayAudio, ServerTextToSpeech, t
 const out = (play: PlayAudio = async () => {}): AudioOut => ({
   load: async (blob) => (signal) => play(blob, signal),
   unlock: vi.fn(),
+  level: () => 0.5,
 });
 
 const audio = (n: number) => new Response(new Uint8Array([n]), { headers: { "content-type": "audio/mpeg" } });

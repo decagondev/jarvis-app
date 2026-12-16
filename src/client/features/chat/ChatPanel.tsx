@@ -1,8 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "../../lib/router";
+import { VoiceSessionController } from "../../voice/session-controller";
+import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
 import type { VoicePrefs } from "../voice/prefs";
 import { DEFAULT_VOICE_PREFS } from "../voice/prefs";
 import { type LiveSpeech, SpeakerProvider, useSpeaker } from "../voice/Speaker";
+import { VoiceSessionContext } from "../voice/usePushToTalk";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
 import { type LoadFn, type StreamFn, useChat } from "./useChat";
@@ -19,14 +22,26 @@ type ChatPanelProps = {
 
 /** The conversation: transcript and composer. `empty` is shown until the first message. */
 export function ChatPanel(props: ChatPanelProps) {
+  const engines = useVoiceEngines();
+  // One voice session per conversation view: the composer drives the microphone, the chat and speaker report.
+  const [session] = useState(() => new VoiceSessionController({ recorder: engines.recorder }));
   return (
     <SpeakerProvider prefs={props.voice ?? DEFAULT_VOICE_PREFS}>
-      <Conversation {...props} />
+      <VoiceSessionContext.Provider value={session}>
+        <Conversation {...props} session={session} />
+      </VoiceSessionContext.Provider>
     </SpeakerProvider>
   );
 }
 
-function Conversation({ empty, conversationId = null, stream, load, voice = DEFAULT_VOICE_PREFS }: ChatPanelProps) {
+function Conversation({
+  empty,
+  conversationId = null,
+  stream,
+  load,
+  voice = DEFAULT_VOICE_PREFS,
+  session,
+}: ChatPanelProps & { session: VoiceSessionController }) {
   const routed = useTurnStream();
   const chat = useChat(conversationId, stream ?? routed, load);
   const speaker = useSpeaker();
@@ -65,6 +80,25 @@ function Conversation({ empty, conversationId = null, stream, load, voice = DEFA
     } else speech.cancel(); // stopped or failed: say no more
   }, [last, live]);
 
+  // S18: tell the voice session what the reply and the speaker are doing, for the orb and captions.
+  const replyStatus = useRef<string | undefined>(undefined);
+  const { isSpeaking } = speaker;
+  useEffect(() => {
+    const was = replyStatus.current;
+    replyStatus.current = lastStatus;
+    if (was === "streaming" && lastStatus && lastStatus !== "streaming") session.replyEnded(isSpeaking());
+  }, [lastStatus, session, isSpeaking]);
+  const spokenSentence = speaker.spoken?.text;
+  useEffect(() => {
+    if (spokenSentence) session.speechStarted(spokenSentence);
+  }, [spokenSentence, session]);
+  const speakingNow = speaker.speakingId !== null;
+  const wasSpeaking = useRef(false);
+  useEffect(() => {
+    if (wasSpeaking.current && !speakingNow) session.speechEnded();
+    wasSpeaking.current = speakingNow;
+  }, [speakingNow, session]);
+
   const { autoSpeak } = voice;
   const startTurn = (source: "typed" | "voice") => {
     speaker.stop();
@@ -76,11 +110,14 @@ function Conversation({ empty, conversationId = null, stream, load, voice = DEFA
 
   const send = (text: string, source: "typed" | "voice") => {
     startTurn(source);
+    session.turnStarted(text);
     chat.send(text);
   };
 
   const retry = () => {
     startTurn(spoken.current ? "voice" : "typed");
+    const asked = [...chat.messages].reverse().find((m) => m.role === "user");
+    if (asked) session.turnStarted(asked.content);
     chat.retry();
   };
 
@@ -92,6 +129,9 @@ function Conversation({ empty, conversationId = null, stream, load, voice = DEFA
     speaker.stop();
     chat.stop();
   };
+
+  // Escape while Jarvis is thinking or speaking: stop the reply if it is still coming, else just the speech.
+  session.configure({ stopReply: () => (chat.streaming ? stopReply() : speaker.stop()) });
 
   const voiceStart = () => {
     speaker.stop();

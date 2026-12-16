@@ -441,6 +441,10 @@ try {
         return Number(t.match(/scaleX\(([\d.]+)\)/)?.[1] ?? 0) > 0.08;
       });
       check(true, "the level meter moves with the input");
+      check(
+        (await page.locator('.voice-orb[data-phase="listening"]').count()) === 1,
+        "the orb shows Jarvis is listening",
+      );
       await axe(page, "listening");
       await shot(page, `voice-listening-${scheme}-${width}`);
       await page.mouse.up();
@@ -483,6 +487,29 @@ try {
       );
       await page.keyboard.up("Space");
       await convo.getByText(/You said: "Spoken with the space bar"/).waitFor();
+
+      // S18: the orb and captions follow the turn; reduced motion stills the orb; Escape stops Jarvis speaking.
+      await page.locator('.voice-status[data-phase="speaking"]').waitFor();
+      check(
+        (await page.locator(".voice-caption", { hasText: /^You: Spoken with the space bar$/ }).count()) === 1 &&
+          (await page.locator(".voice-caption", { hasText: /^Jarvis: / }).count()) === 1,
+        "captions show both sides while Jarvis speaks",
+      );
+      await axe(page, "speaking");
+      await shot(page, `voice-speaking-${scheme}-${width}`);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      check(
+        (await page.locator(".voice-orb").evaluate((el) => getComputedStyle(el).transform)) === "none",
+        "with reduced motion the orb doesn't move",
+      );
+      await page.emulateMedia({ reducedMotion: null });
+      const cancelsAtEscape = await page.evaluate(() => window.__speech.cancels());
+      await page.keyboard.press("Escape");
+      await page.locator('.voice-status[data-phase="idle"]').waitFor({ state: "attached" });
+      check(
+        (await page.evaluate(() => window.__speech.cancels())) > cancelsAtEscape,
+        "Escape stops Jarvis speaking and the orb goes back to rest",
+      );
       check(true, "holding the Space bar talks too");
 
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();

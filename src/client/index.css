@@ -184,12 +184,59 @@
     transition: transform 80ms linear;
   }
   .voice-status {
+    display: flex;
+    align-items: center;
+    gap: var(--jv-space-3);
     color: var(--jv-text-muted);
     font-size: 0.875rem;
   }
-  .voice-status:empty,
-  .voice-status:has(> p:only-child:empty) {
+  .voice-status[data-phase="idle"]:has(> div > p:only-child:empty) {
     display: none;
+  }
+  .voice-caption {
+    overflow-wrap: anywhere;
+  }
+  /* The voice orb (S18): colour for the phase, size for the microphone or the voice. */
+  .voice-orb {
+    --orb-level: 0;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 9999px;
+    background: radial-gradient(circle at 35% 35%, var(--jv-accent-soft), var(--jv-accent));
+    box-shadow: 0 0 calc(4px + var(--orb-level) * 18px) var(--jv-accent);
+    transform: scale(calc(0.8 + var(--orb-level) * 0.6));
+    transition:
+      transform 90ms linear,
+      box-shadow 90ms linear;
+  }
+  .voice-orb[data-phase="transcribing"],
+  .voice-orb[data-phase="thinking"] {
+    animation: orb-breathe 1.6s ease-in-out infinite;
+  }
+  .voice-orb[data-phase="thinking"] {
+    background: radial-gradient(circle at 35% 35%, var(--jv-surface), var(--jv-accent));
+  }
+  .voice-orb[data-pulse] {
+    animation: orb-breathe 0.9s ease-in-out infinite;
+  }
+  .voice-orb[data-phase="error"] {
+    background: var(--jv-danger);
+    box-shadow: none;
+  }
+  @keyframes orb-breathe {
+    50% {
+      transform: scale(1.05);
+      opacity: 0.75;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .voice-orb {
+      animation: none !important;
+      transform: none;
+      transition: none;
+      box-shadow: none;
+    }
   }
   .voice-status[data-error] {
     color: var(--jv-danger);

@@ -109,6 +109,8 @@ export interface TextToSpeechEngine {
   prepare?(text: string, opts: SpeakOptions, signal: AbortSignal): Promise<SpeechClip>;
   /** Called from a click or key press, so later playback isn't blocked by the browser's autoplay rules. */
   unlock?(): void;
+  /** How loud the speech playing now is, 0–1, for the orb (S18). Engines that can't measure it omit this. */
+  outputLevel?(): number;
 }
 
 export interface VoiceEngines {
