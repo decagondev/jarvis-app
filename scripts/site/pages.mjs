@@ -1,11 +1,12 @@
 // Page definitions. Each page is { path, title, description, body, text, headings, nav?, noindex?, file? }.
 // S31 adds the devlog and bugs pages here.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { buildDevlogPages } from "./devlog.mjs";
 import { buildHomePage } from "./home.mjs";
 import { adrFiles, buildLinkRegistry, makeLinkResolver } from "./links.mjs";
 import { escapeHtml, renderMarkdown, stripHtml } from "./markdown.mjs";
+import { buildChangelogPages, buildDemosPage, buildGalleryPages, buildLatencyPage } from "./showcase.mjs";
 import { buildPlanPages, buildProvidersPage, buildQualityPage } from "./status.mjs";
 
 const ENGINEERING_DOCS = [
@@ -17,6 +18,9 @@ const ENGINEERING_DOCS = [
   { file: "docs/KNOWN_GAPS.md", path: "/engineering/known-gaps/", title: "Known gaps" },
   { file: "docs/SITE.md", path: "/engineering/site/", title: "This site" },
 ];
+
+export const DEMO_NOTE =
+  "Recorded by pnpm docs:screenshots in headless Chrome against the local Worker. A synthetic voice plays into a fake microphone, so the wake word detector and voice activity detection hear real speech, but the words are recognised by a script and answered by a stand-in model. The clips have no sound; the transcripts say what was heard and said.";
 
 /** First paragraph of rendered markdown, as plain text, for the meta description. */
 function firstParagraph(html, fallback) {
@@ -109,7 +113,27 @@ export function buildPages({ root, links = {} }) {
     buildQualityPage(quality),
     buildProvidersPage({ roadmapMarkdown: read("docs/PRODUCT_ROADMAP.md"), doneSlices }),
   ];
-  const content = [...devlog.pages, roadmap, ...status, ...engineering, ...decisionPages({ root, resolveLink })];
+  // S35: the showcase, from files other commands write (docs:screenshots, changelog), each optional.
+  const json = (f) => (existsSync(resolve(root, f)) ? JSON.parse(read(f)) : null);
+  const screens = json("docs/screenshots/index.json");
+  const demos = json("docs/demos/index.json");
+  const latency = json("site/data/latency.json");
+  const showcase = [
+    ...(screens?.length ? buildGalleryPages(screens) : []),
+    ...(demos?.length ? [buildDemosPage(demos, DEMO_NOTE)] : []),
+    ...(latency ? [buildLatencyPage(latency)] : []),
+    ...(existsSync(resolve(root, "CHANGELOG.md"))
+      ? buildChangelogPages({ changelog: read("CHANGELOG.md"), resolveLink })
+      : []),
+  ];
+  const content = [
+    ...devlog.pages,
+    roadmap,
+    ...status,
+    ...showcase,
+    ...engineering,
+    ...decisionPages({ root, resolveLink }),
+  ];
 
   const notFound = {
     path: "/404.html",

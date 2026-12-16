@@ -1,0 +1,54 @@
+[
+  {
+    "file": "barge-in.webm",
+    "seconds": 13,
+    "width": 1280,
+    "height": 860,
+    "title": "Barge-in: talking over Jarvis",
+    "summary": "Hands-free with barge-in on. Jarvis starts reading a two-sentence reply; the user talks over it, Jarvis stops within the first sentence, keeps only what it said, and sends the new words at the pause.",
+    "transcript": [
+      {
+        "who": "You",
+        "text": "Tell me two things"
+      },
+      {
+        "who": "Jarvis (spoken, cut off in the first sentence)",
+        "text": "Hello from the fake provider."
+      },
+      {
+        "who": "You (talking over Jarvis)",
+        "text": "Never mind"
+      },
+      {
+        "who": "Jarvis",
+        "text": "Hello from the fake provider. You said: \"Never mind\""
+      }
+    ]
+  },
+  {
+    "file": "wake-word.webm",
+    "seconds": 8,
+    "width": 1280,
+    "height": 860,
+    "title": "Wake word to answer",
+    "summary": "Hands-free waiting for “Hey Jarvis”, with the detector running on the device. Saying the wake word starts listening on the same microphone, and the pause sends the words.",
+    "transcript": [
+      {
+        "who": "You",
+        "text": "Hey Jarvis!"
+      },
+      {
+        "who": "Jarvis",
+        "text": "(a short chime: the wake word was heard on this device)"
+      },
+      {
+        "who": "You",
+        "text": "Woken by name"
+      },
+      {
+        "who": "Jarvis",
+        "text": "Hello from the fake provider. You said: \"Woken by name\""
+      }
+    ]
+  }
+]

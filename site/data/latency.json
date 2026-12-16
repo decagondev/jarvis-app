@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-16",
+  "source": "From the app audit's own turns on localhost: a stand-in model provider and a recording stand-in for the browser's speech, so these times show how the page reads, not how fast any real provider is. Real numbers replace them when the owner exports usage from Settings → Usage on the live app and runs pnpm site:latency on the CSV.",
+  "turns": 22,
+  "rows": [
+    {
+      "provider": "custom",
+      "model": "fake-model-large",
+      "turns": 18,
+      "ttft": {
+        "p50": 3,
+        "p95": 355,
+        "samples": 18
+      },
+      "firstAudio": {
+        "p50": 205,
+        "p95": 515,
+        "samples": 8
+      }
+    },
+    {
+      "provider": "custom",
+      "model": "fake-model",
+      "turns": 4,
+      "ttft": {
+        "p50": 3,
+        "p95": 8,
+        "samples": 4
+      },
+      "firstAudio": {
+        "p50": null,
+        "p95": null,
+        "samples": 0
+      }
+    }
+  ]
+}

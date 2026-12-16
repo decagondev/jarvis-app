@@ -9,7 +9,7 @@
 // headless Chrome has no speech service.
 // `--shots <dir>` saves screenshots. Against a deployment, delete the printed account afterwards.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -23,6 +23,10 @@ const arg = (name) => {
   return i > 0 ? process.argv[i + 1] : undefined;
 };
 const shotsDir = arg("--shots") ? resolve(arg("--shots")) : null;
+// S35: `--demos <dir>` records the wake word and barge-in flows as WebM clips, with their transcripts, and keeps
+// the usage CSV the audit exports (for the site's latency page).
+const demosDir = arg("--demos") ? resolve(arg("--demos")) : null;
+const demos = [];
 const remote = arg("--url");
 const base = (remote ?? "http://localhost:5173").replace(/\/$/, "");
 const email = `app-audit-${Date.now()}@example.invalid`;
@@ -187,6 +191,71 @@ async function axe(page, label) {
 
 async function shot(page, name) {
   if (shotsDir) await page.screenshot({ path: join(shotsDir, `${name}.png`) });
+}
+
+/** Starts recording the page as screencast frames (S35), when `--demos` is given. */
+async function startClip(page) {
+  if (!demosDir) return null;
+  const cdp = await page.context().newCDPSession(page);
+  const frames = [];
+  cdp.on("Page.screencastFrame", (f) => {
+    frames.push({ data: f.data, t: f.metadata.timestamp });
+    cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
+  });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 80, maxWidth: 1280, maxHeight: 860 });
+  return { cdp, frames };
+}
+
+/**
+ * Stops a clip and encodes its frames to WebM in the browser itself: each frame is drawn on a canvas at its
+ * own time (pauses over 1.5 s shortened) while MediaRecorder records the canvas. No video tools needed.
+ */
+async function stopClip(clip, name, meta) {
+  if (!clip) return;
+  await clip.cdp.send("Page.stopScreencast");
+  await clip.cdp.detach();
+  const frames = clip.frames;
+  if (frames.length < 2) return check(false, `the ${name} clip recorded frames (${frames.length})`);
+  const ctx = await browser.newContext();
+  const enc = await ctx.newPage();
+  const { base64, seconds } = await enc.evaluate(async (frames) => {
+    const images = await Promise.all(
+      frames.map((f) =>
+        createImageBitmap(new Blob([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], { type: "image/jpeg" })),
+      ),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = images[0].width;
+    canvas.height = images[0].height;
+    const g = canvas.getContext("2d");
+    g.drawImage(images[0], 0, 0);
+    const rec = new MediaRecorder(canvas.captureStream(30), {
+      mimeType: "video/webm;codecs=vp9",
+      videoBitsPerSecond: 1_200_000,
+    });
+    const chunks = [];
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    const done = new Promise((r) => (rec.onstop = r));
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    rec.start();
+    let total = 0;
+    for (let i = 0; i < images.length; i++) {
+      g.drawImage(images[i], 0, 0);
+      const gap = i + 1 < images.length ? Math.min(1.5, frames[i + 1].t - frames[i].t) : 1.5;
+      total += gap;
+      await sleep(gap * 1000);
+    }
+    rec.stop();
+    await done;
+    const buf = new Uint8Array(await new Blob(chunks, { type: "video/webm" }).arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return { base64: btoa(bin), seconds: Math.round(total) };
+  }, frames);
+  await ctx.close();
+  writeFileSync(join(demosDir, `${name}.webm`), Buffer.from(base64, "base64"));
+  demos.push({ file: `${name}.webm`, seconds, width: 1280, height: 860, ...meta });
+  check(true, `recorded the ${name} demo (${seconds} s, ${frames.length} frames)`);
 }
 
 let server;
@@ -771,6 +840,7 @@ try {
       await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
       const bargeCancels = await page.evaluate(() => window.__speech.cancels());
       const trimmed = page.waitForResponse((r) => r.url().endsWith("/last-reply"), { timeout: 60_000 });
+      const bargeClip = await startClip(page);
       await handsFree.click();
       await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
       // The next microphone (the one listening while Jarvis speaks) hears the user talk over it.
@@ -798,6 +868,18 @@ try {
       );
       await convo.getByText(/You said: "Never mind"/).waitFor({ timeout: 30_000 });
       check(true, "after the interruption, the pause sent the new words");
+      await page.waitForTimeout(1_500);
+      await stopClip(bargeClip, "barge-in", {
+        title: "Barge-in: talking over Jarvis",
+        summary:
+          "Hands-free with barge-in on. Jarvis starts reading a two-sentence reply; the user talks over it, Jarvis stops within the first sentence, keeps only what it said, and sends the new words at the pause.",
+        transcript: [
+          { who: "You", text: "Tell me two things" },
+          { who: "Jarvis (spoken, cut off in the first sentence)", text: "Hello from the fake provider." },
+          { who: "You (talking over Jarvis)", text: "Never mind" },
+          { who: "Jarvis", text: 'Hello from the fake provider. You said: "Never mind"' },
+        ],
+      });
       await axe(page, "after barge-in");
       await handsFree.click();
       await page.waitForFunction(() => window.__voice.liveTracks() === 0, null, { timeout: 20_000 });
@@ -865,11 +947,24 @@ try {
         window.__voice.feed(await res.arrayBuffer());
         window.__voice.nextPhrase = "Woken by name";
       });
+      const wakeClip = await startClip(page);
       await handsFree.click();
       await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
       check(true, "saying “Hey Jarvis” woke it, and listening started on the same microphone");
       await convo.getByText(/You said: "Woken by name"/).waitFor({ timeout: 30_000 });
       check(true, "the words after the wake word were sent at the pause");
+      await page.waitForTimeout(1_500);
+      await stopClip(wakeClip, "wake-word", {
+        title: "Wake word to answer",
+        summary:
+          "Hands-free waiting for “Hey Jarvis”, with the detector running on the device. Saying the wake word starts listening on the same microphone, and the pause sends the words.",
+        transcript: [
+          { who: "You", text: "Hey Jarvis!" },
+          { who: "Jarvis", text: "(a short chime: the wake word was heard on this device)" },
+          { who: "You", text: "Woken by name" },
+          { who: "Jarvis", text: 'Hello from the fake provider. You said: "Woken by name"' },
+        ],
+      });
       page.off("console", onWakeLog);
       await page.evaluate(() => {
         window.__voice.nextPhrase = undefined;
@@ -1150,6 +1245,7 @@ try {
       const csvDownload = page.waitForEvent("download");
       await page.getByRole("link", { name: "Export CSV" }).click();
       const csv = readFileSync(await (await csvDownload).path(), "utf8");
+      if (demosDir) writeFileSync(join(demosDir, "usage.csv"), csv);
       check(
         csv.startsWith("time,kind,transport,provider,model,") && csv.split("\r\n").length > 3,
         `the CSV export downloads (${csv.split("\r\n").length - 2} events)`,
@@ -1232,6 +1328,7 @@ try {
   fake?.close();
 }
 
+if (demosDir) writeFileSync(join(demosDir, "index.json"), `${JSON.stringify(demos, null, 2)}\n`);
 console.log(`\nAccount used: ${email}${remote ? " (delete it from the deployment's D1)" : ""}`);
 if (failures.length) {
   console.error(`\n${failures.length} check(s) failed.`);

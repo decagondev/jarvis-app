@@ -58,6 +58,17 @@ export function buildSite({ root = ROOT, outDir = resolve(root, "site-dist"), da
 
   cpSync(resolve(root, "site/assets"), join(outDir, "assets"), { recursive: true });
   writeFileSync(join(outDir, "assets/site.css"), buildStylesheet(root));
+  // S35: screenshots and demo clips for the gallery, tour and demos pages.
+  for (const [from, to] of [
+    ["docs/screenshots", "assets/screenshots"],
+    ["docs/demos", "assets/demos"],
+  ]) {
+    if (existsSync(resolve(root, from)))
+      cpSync(resolve(root, from), join(outDir, to), {
+        recursive: true,
+        filter: (src) => !src.endsWith(".json") && !src.endsWith(".csv"),
+      });
+  }
   if (existsSync(resolve(root, DIAGRAM_DIR))) {
     cpSync(resolve(root, DIAGRAM_DIR), join(outDir, "assets/diagrams"), { recursive: true });
   }
