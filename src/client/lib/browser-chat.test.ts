@@ -251,3 +251,92 @@ describe("memory in browser-direct turns (S24)", () => {
     expect(JSON.parse(String(save?.init?.body))).toEqual({ content: "Likes jazz" });
   });
 });
+
+describe("web tools in browser-direct turns (S25)", () => {
+  it("fetches through the Worker, never from the page, and sends the shared location for the weather", async () => {
+    let round = 0;
+    const calls: Call[] = [];
+    const fn = vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url === "/api/conversations/turns") {
+        return Response.json({
+          conversation: { id: "conv1", title: "Hi", createdAt: 1, updatedAt: 1 },
+          history: [{ role: "user", content: "Weather here?" }],
+          persona: { system: "Be Jarvis." },
+          tools: ["get_weather", "fetch_page"],
+          assistantId: "jarvis",
+        });
+      }
+      if (url === "/api/web/weather") {
+        return Response.json({
+          place: "your location",
+          temperatureC: 14,
+          feelsLikeC: 13,
+          condition: "light rain",
+          windKph: 11,
+          highC: 16,
+          lowC: 10,
+          rainChance: null,
+        });
+      }
+      if (url.startsWith("/api/conversations/conv1/messages")) return Response.json({}, { status: 201 });
+      const body =
+        round++ === 0
+          ? new ReadableStream<Uint8Array>({
+              start(c) {
+                c.enqueue(
+                  frame({
+                    choices: [
+                      {
+                        delta: {
+                          tool_calls: [{ index: 0, id: "call_1", function: { name: "get_weather", arguments: "{}" } }],
+                        },
+                      },
+                    ],
+                  }),
+                );
+                c.enqueue(frame({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }));
+                c.close();
+              },
+            })
+          : sse(["Mild."]);
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    });
+    const events = await collect(
+      streamBrowserChat(
+        { content: "Weather here?", location: { latitude: 51.50735, longitude: -0.12776 } },
+        new AbortController().signal,
+        target,
+        fn,
+      ),
+    );
+    expect(events.find((e) => e.event === "tool")?.data).toMatchObject({
+      name: "get_weather",
+      ok: true,
+      summary: "your location: 14°C and light rain (feels like 13°C), wind 11 km/h, today 10 to 16°C",
+    });
+    const weather = calls.find((c) => c.url === "/api/web/weather");
+    expect(JSON.parse(String(weather?.init?.body))).toEqual({ latitude: 51.51, longitude: -0.13 });
+    // Only the model (the browser-direct connection) and the app's own API were called.
+    expect(calls.every((c) => c.url.startsWith("/api/") || c.url.startsWith(String(target.connection.baseUrl)))).toBe(
+      true,
+    );
+  });
+
+  it("returns a refused page to the model as an error", async () => {
+    const { httpWebAccess } = await import("./web-client");
+    const web = httpWebAccess(
+      vi.fn(async () =>
+        Response.json(
+          { error: "web_failed", message: "Link-local and metadata addresses can never be used." },
+          { status: 422 },
+        ),
+      ),
+      { search: false },
+    );
+    await expect(web.fetchPage("http://169.254.169.254/", new AbortController().signal)).rejects.toThrow(
+      "Link-local and metadata addresses can never be used.",
+    );
+    expect(web.search).toBeUndefined();
+  });
+});

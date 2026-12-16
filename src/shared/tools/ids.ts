@@ -7,6 +7,9 @@ export const TOOL_IDS = [
   "remember",
   "recall",
   "forget",
+  "get_weather",
+  "fetch_page",
+  "web_search",
 ] as const;
 export type ToolId = (typeof TOOL_IDS)[number];
 
@@ -21,4 +24,10 @@ export const TOOL_LABELS: Record<ToolId, { label: string; description: string }>
   },
   recall: { label: "Recall", description: "Searches what it remembers about you." },
   forget: { label: "Forget", description: "Deletes a memory when you ask it to." },
+  get_weather: {
+    label: "Weather",
+    description: "Current weather and today's forecast, for a place or (if you share it) where you are.",
+  },
+  fetch_page: { label: "Read a web page", description: "Reads a public web page's text. Pages can't give it orders." },
+  web_search: { label: "Web search", description: "Searches the web, when the server has a search key set up." },
 };

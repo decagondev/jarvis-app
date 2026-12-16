@@ -2,8 +2,10 @@ import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { roundCoordinate } from "../../../shared/ports/web";
 import { isTimeZone } from "../../../shared/tools/datetime";
-import { createToolRegistry } from "../../../shared/tools/registry";
+import { createToolRegistry, withoutUnavailable } from "../../../shared/tools/registry";
+import { unavailableWebTools } from "../../../shared/tools/web";
 import { chatRequestSchema } from "../../../shared/validators/chat";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
 import { models } from "../../db/schema";
@@ -49,6 +51,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
       .get();
 
     const { persona, memory } = await personaWithMemory(db, userId, chosen.assistant, turn.history);
+    const web = c.get("container").web;
     const upstream = new AbortController();
     const signal = AbortSignal.any([c.req.raw.signal, upstream.signal]);
     // Registered before streaming: when the client disconnects (Stop) the runtime would otherwise end
@@ -81,8 +84,16 @@ export const chatRoutes = new Hono<AuthedEnv>()
         contextWindow: cached?.contextWindow,
         persona,
         memory,
-        // The assistant's allowed tools (S23), unless the model is known not to take tools.
-        tools: cached?.supportsTools === false ? null : createToolRegistry(chosen.assistant.tools),
+        web,
+        location: body.location
+          ? { latitude: roundCoordinate(body.location.latitude), longitude: roundCoordinate(body.location.longitude) }
+          : undefined,
+        // The assistant's allowed tools (S23), unless the model is known not to take tools, less any this server
+        // can't run (S25).
+        tools:
+          cached?.supportsTools === false
+            ? null
+            : createToolRegistry(withoutUnavailable(chosen.assistant.tools, unavailableWebTools(web))),
         timeZone: body.timeZone && isTimeZone(body.timeZone) ? body.timeZone : "UTC",
       });
       let outcome: TurnOutcome = {

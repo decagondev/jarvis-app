@@ -55,6 +55,28 @@ function isBlockedIpv6(bracketed: string): boolean {
   return host.startsWith("2001:db8:") || host.startsWith("2001:0db8:");
 }
 
+const PRIVATE_REASON =
+  "Private, local and internal addresses cannot be reached from the server. Use a public or tunnel URL.";
+
+/** Why the server must not call this URL's host, or null when it may. Shared by base URLs and fetched pages. */
+function blockedHost(url: URL, allowPrivate: boolean): string | null {
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  // Never allowed, even in local development: link-local (cloud metadata at 169.254.169.254) and "any".
+  if (
+    ALWAYS_BLOCKED_V4.some((inRange) => inRange(ipv4ToInt(host) ?? -1)) ||
+    /^\[(fe[89ab][0-9a-f]?:|::\])/.test(host)
+  ) {
+    return "Link-local and metadata addresses can never be used.";
+  }
+  if (allowPrivate) return null;
+  const blocked =
+    host === "localhost" ||
+    LOCAL_SUFFIXES.some((s) => host.endsWith(s)) ||
+    (host.startsWith("[") ? isBlockedIpv6(host) : isPrivateIpv4(host)) ||
+    (!host.startsWith("[") && !host.includes("."));
+  return blocked ? PRIVATE_REASON : null;
+}
+
 /** Validates and normalises a base URL for server-side calls. `allowPrivate` is for local development only. */
 export function checkServerBaseUrl(raw: string, opts: { allowPrivate?: boolean } = {}): BaseUrlCheck {
   let url: URL;
@@ -66,31 +88,40 @@ export function checkServerBaseUrl(raw: string, opts: { allowPrivate?: boolean }
   if (url.username || url.password) return { ok: false, reason: "Put credentials in the key or headers, not the URL" };
   if (url.search || url.hash) return { ok: false, reason: "The base URL cannot have a query string or fragment" };
   const allowPrivate = opts.allowPrivate === true;
-  const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  // Never allowed, even in local development: link-local (cloud metadata at 169.254.169.254) and "any".
-  if (
-    ALWAYS_BLOCKED_V4.some((inRange) => inRange(ipv4ToInt(host) ?? -1)) ||
-    /^\[(fe[89ab][0-9a-f]?:|::\])/.test(host)
-  ) {
-    return { ok: false, reason: "Link-local and metadata addresses can never be used." };
-  }
+  const linkLocal = blockedHost(url, true);
+  if (linkLocal) return { ok: false, reason: linkLocal };
   if (url.protocol !== "https:" && !(allowPrivate && url.protocol === "http:")) {
     return { ok: false, reason: "The base URL must use https://" };
   }
-  if (!allowPrivate) {
-    const blocked =
-      host === "localhost" ||
-      LOCAL_SUFFIXES.some((s) => host.endsWith(s)) ||
-      (host.startsWith("[") ? isBlockedIpv6(host) : isPrivateIpv4(host)) ||
-      (!host.startsWith("[") && !host.includes("."));
-    if (blocked) {
-      return {
-        ok: false,
-        reason: "Private, local and internal addresses cannot be reached from the server. Use a public or tunnel URL.",
-      };
-    }
-  }
+  const reason = blockedHost(url, allowPrivate);
+  if (reason) return { ok: false, reason };
   return { ok: true, url: `${url.origin}${url.pathname.replace(/\/+$/, "")}` };
+}
+
+/**
+ * A web page the server will fetch for the web fetch tool (S25), checked again on every redirect. http and https
+ * on public hosts only; a query string is fine, the fragment is dropped, credentials and odd ports are refused.
+ */
+export function checkFetchUrl(raw: string, opts: { allowPrivate?: boolean } = {}): BaseUrlCheck {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return { ok: false, reason: "That isn't a full web address, like https://example.com/page" };
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return { ok: false, reason: "Only http:// and https:// pages can be read." };
+  }
+  if (url.username || url.password)
+    return { ok: false, reason: "Addresses with a user name or password can't be read." };
+  const allowPrivate = opts.allowPrivate === true;
+  if (!allowPrivate && url.port && url.port !== "80" && url.port !== "443") {
+    return { ok: false, reason: "Only the standard web ports (80 and 443) can be read." };
+  }
+  const reason = blockedHost(url, allowPrivate);
+  if (reason) return { ok: false, reason };
+  url.hash = "";
+  return { ok: true, url: url.toString() };
 }
 
 /**

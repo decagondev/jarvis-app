@@ -7,3 +7,5 @@ SIGNUP_OPEN=true
 # Local development only: let provider base URLs use http:// and private hosts (e.g. Ollama on
 # localhost through the server). Ignored unless BETTER_AUTH_URL is on localhost.
 ALLOW_PRIVATE_BASE_URLS=true
+# Optional (S25): a Brave Search API key turns on the web search tool.
+# BRAVE_SEARCH_KEY=

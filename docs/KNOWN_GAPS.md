@@ -39,6 +39,10 @@ Things deliberately deferred or accepted. Each links to the risk or decision tha
 | Memory recall is keyword-based | Once you have more than 8 memories, a turn gets the 8 sharing the most words with your message, so "beverage" won't find "coffee" unless Jarvis calls `recall`. Vectorize can sit behind the same store ([ADR-0007](adr/0007-memory-retrieval.md)) | If misses show up in use |
 | Jarvis remembers only when asked | Nothing is saved in the background; a memory needs the `remember` tool (which shows in the conversation) or an edit in Settings → Memory. Deliberate ([ADR-0007](adr/0007-memory-retrieval.md)) | — |
 | Memories can't be added by hand in Settings | Settings → Memory edits, deletes and clears; new memories come from asking Jarvis | If wanted |
+| Web search needs the owner's Brave Search key | Set `BRAVE_SEARCH_KEY` as a Worker secret to offer the tool; without it, web search is left out of every turn and pages are read only by link | When wanted |
+| The web fetch reads a page's HTML only | Pages that build their text with JavaScript come back thin, and PDFs and images are refused. Text extraction is tag-based, not a full reader view | If it misses in use |
+| A host name that resolves to a private address isn't caught by the page fetch | As for base URLs ([RISK-04](BUGS_AND_MITIGATIONS.md#risk-04)): the guard has no DNS, and Workers egress can't reach private networks anyway | — |
+| Web tools have no per-user rate limit | Only signed-in users can call them, each page is capped at 1 MB and 8 s, and a turn runs at most 32 tool calls | Before opening sign-up |
 | No realtime speech-to-speech model | Chunked pipeline meets the latency target; see [ADR-0004](adr/0004-hybrid-speech-engines.md) | Post v0.1.0 backlog |
 | Email addresses are not verified | Accounts are isolated and nothing trusts an email address yet ([RISK-20](BUGS_AND_MITIGATIONS.md#risk-20)); the owner can close sign-up | Before sharing, invites or email features |
 | The site's plan and quality numbers are snapshots | The build stays offline and deterministic; `pnpm site:snapshot` refreshes them at each wave close-out | — |

@@ -1,17 +1,19 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_SETTINGS, type Settings, type SettingsUpdate } from "../../../shared/validators/settings";
 import { api } from "../../lib/api";
 
 export const SETTINGS_KEY = ["settings"] as const;
 
+export const settingsQuery = queryOptions({
+  queryKey: SETTINGS_KEY,
+  queryFn: async (): Promise<Settings> => {
+    const res = await api.api.settings.$get();
+    return res.ok ? res.json() : DEFAULT_SETTINGS;
+  },
+});
+
 export function useSettings() {
-  return useQuery({
-    queryKey: SETTINGS_KEY,
-    queryFn: async (): Promise<Settings> => {
-      const res = await api.api.settings.$get();
-      return res.ok ? res.json() : DEFAULT_SETTINGS;
-    },
-  });
+  return useQuery(settingsQuery);
 }
 
 export function useSaveSettings() {

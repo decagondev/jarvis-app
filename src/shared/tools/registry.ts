@@ -7,6 +7,7 @@ import { TOOL_IDS, type ToolId } from "./ids";
 import { forgetTool, recallTool, rememberTool } from "./memory";
 import { timerTool } from "./timer";
 import { unitsTool } from "./units";
+import { fetchPageTool, weatherTool, webSearchTool } from "./web";
 
 export const BUILT_IN_TOOLS: Record<ToolId, Tool> = {
   get_current_time: datetimeTool as Tool,
@@ -16,6 +17,9 @@ export const BUILT_IN_TOOLS: Record<ToolId, Tool> = {
   remember: rememberTool as Tool,
   recall: recallTool as Tool,
   forget: forgetTool as Tool,
+  get_weather: weatherTool as Tool,
+  fetch_page: fetchPageTool as Tool,
+  web_search: webSearchTool as Tool,
 };
 
 export type ToolExecution = { run: ToolRun; content: string };
@@ -74,6 +78,15 @@ export function createToolRegistry(allowed: readonly string[] | null = null, too
       }
     },
   };
+}
+
+/**
+ * An allow-list without the tools this server can't run (S25: `web_search` without a search key), so a model is
+ * never offered a tool that can only fail. `null` (every tool) becomes the explicit list.
+ */
+export function withoutUnavailable(allowed: readonly string[] | null, unavailable: readonly string[]): string[] | null {
+  if (!unavailable.length) return allowed ? [...allowed] : null;
+  return (allowed ?? TOOL_IDS).filter((t) => !unavailable.includes(t));
 }
 
 export const isToolId = (v: string): v is ToolId => (TOOL_IDS as readonly string[]).includes(v);

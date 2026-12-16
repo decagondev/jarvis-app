@@ -4,7 +4,7 @@ import { runToolLoop, type ToolLoopEvent } from "../../../shared/chat/tool-loop"
 import type { ChatMessage, ChatModel, FinishReason } from "../../../shared/ports/chat";
 import type { ContextStrategy } from "../../../shared/ports/context";
 import type { MemoryStore } from "../../../shared/ports/memory";
-import type { ToolRun } from "../../../shared/ports/tools";
+import type { ToolContext, ToolRun } from "../../../shared/ports/tools";
 import type { ProviderKind } from "../../../shared/providers/presets";
 import type { ToolRegistry } from "../../../shared/tools/registry";
 import type { ChatRequestBody } from "../../../shared/validators/chat";
@@ -71,6 +71,9 @@ export async function* runChat(
     timeZone?: string;
     /** The memory scope the memory tools use (S24). */
     memory?: MemoryStore;
+    /** Web access and the device's location for the web tools (S25). */
+    web?: ToolContext["web"];
+    location?: ToolContext["location"];
   },
 ): AsyncGenerator<ToolLoopEvent | { type: "metrics"; ttftMs: number | null; totalMs: number }, TurnOutcome> {
   const now = opts.now ?? Date.now;
@@ -93,7 +96,14 @@ export async function* runChat(
     },
     {
       tools: opts.tools ?? null,
-      ctx: { timeZone: opts.timeZone ?? "UTC", now: () => new Date(now()), signal: opts.signal, memory: opts.memory },
+      ctx: {
+        timeZone: opts.timeZone ?? "UTC",
+        now: () => new Date(now()),
+        signal: opts.signal,
+        memory: opts.memory,
+        web: opts.web,
+        location: opts.location,
+      },
       signal: opts.signal,
     },
   )) {

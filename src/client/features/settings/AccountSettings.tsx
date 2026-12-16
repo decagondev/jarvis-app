@@ -2,6 +2,7 @@ import { useState } from "react";
 import { THEMES, type Theme } from "../../../shared/validators/settings";
 import { useToast } from "../../components/Toast";
 import type { SessionUser } from "../auth/auth-service";
+import { LocationSetting } from "./LocationSetting";
 import { applyTheme } from "./theme";
 import { useSaveSettings, useSettings } from "./useSettings";
 
@@ -54,6 +55,7 @@ export function AccountSettings({ user, onSignOut }: { user: SessionUser; onSign
           </label>
         ))}
       </fieldset>
+      <LocationSetting />
       <div>
         <button type="button" className="btn-ghost" onClick={onSignOut}>
           Sign out

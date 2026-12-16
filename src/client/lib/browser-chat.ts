@@ -4,6 +4,7 @@ import { runToolLoop } from "../../shared/chat/tool-loop";
 import type { FetchLike } from "../../shared/llm/http/url";
 import type { FinishReason } from "../../shared/ports/chat";
 import type { ToolRun } from "../../shared/ports/tools";
+import { roundCoordinate } from "../../shared/ports/web";
 import { createToolRegistry } from "../../shared/tools/registry";
 import type { ChatRequestBody, ChatStreamEvent } from "../../shared/validators/chat";
 import type { ConnectionView } from "../../shared/validators/connections";
@@ -11,6 +12,7 @@ import type { PreparedTurnView, SaveReplyInput } from "../../shared/validators/c
 import { browserChatModel, pageFetch, unreachableHint } from "./browser-llm";
 import { ChatStartFailure } from "./chat-client";
 import { httpMemoryStore } from "./memory-client";
+import { httpWebAccess } from "./web-client";
 
 /** This page's IANA time zone, for the date and time tool (S23). */
 export const pageTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -96,6 +98,11 @@ export async function* streamBrowserChat(
           now: () => new Date(),
           signal,
           memory: httpMemoryStore(turn.assistantId, fetchImpl),
+          // Web tools fetch through the Worker (S25); the server leaves web_search out when it has no key.
+          web: httpWebAccess(fetchImpl, { search: !turn.tools || turn.tools.includes("web_search") }),
+          location: body.location
+            ? { latitude: roundCoordinate(body.location.latitude), longitude: roundCoordinate(body.location.longitude) }
+            : undefined,
         },
         signal,
       },

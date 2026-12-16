@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyAssistant } from "../../../shared/assistant/overlay";
+import { TOOL_IDS } from "../../../shared/tools/ids";
 import { DEFAULT_SETTINGS } from "../../../shared/validators/settings";
 import { ToastProvider } from "../../components/Toast";
 import { stubApi } from "../../test-utils/fetch";
@@ -100,15 +102,15 @@ describe("Settings → Assistants (S22)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Edit Coder" });
     const tools = within(dialog).getByRole("group", { name: "Tools" });
     const boxes = within(tools).getAllByRole("checkbox") as HTMLInputElement[];
-    expect(boxes).toHaveLength(7);
+    expect(boxes).toHaveLength(TOOL_IDS.length);
     expect(boxes.every((b) => b.checked)).toBe(true);
     fireEvent.click(within(tools).getByRole("checkbox", { name: /^Timers/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await screen.findByText("Coder saved.");
     expect(calls(fetchMock, "PATCH", "/api/assistants/coder")[0]).toMatchObject({
-      tools: ["get_current_time", "calculate", "convert_units", "remember", "recall", "forget"],
+      tools: TOOL_IDS.filter((t) => t !== "set_timer"),
     });
-    expect(await screen.findByText(/6 of 7 tools/)).toBeTruthy();
+    expect(await screen.findByText(new RegExp(`${TOOL_IDS.length - 1} of ${TOOL_IDS.length} tools`))).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Coder" }));
     const again = await screen.findByRole("dialog", { name: "Edit Coder" });

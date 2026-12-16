@@ -49,6 +49,7 @@ Secrets are set with `wrangler secret put <NAME>` (production) and in `.dev.vars
 | `BETTER_AUTH_URL` | S04 | Public origin of the app, e.g. `https://jarvis.tomtarpeydev.workers.dev` |
 | `VAULT_KEY` | S06 | AES-256-GCM key for provider API keys (32 random bytes, base64). Keep a copy in a password manager: losing it means users re-enter their keys (ADR-0003) |
 | `SIGNUP_OPEN` | S04 | `true`/`false`; whether public sign-up is open |
+| `BRAVE_SEARCH_KEY` | S25, optional | A Brave Search API key. Set it to offer the web search tool; without it the tool is left out of every turn. It stays in the Worker and is never returned or logged |
 
 Generate a random value: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
 

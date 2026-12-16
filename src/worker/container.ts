@@ -1,6 +1,9 @@
 import type { SecretVault } from "../shared/ports/vault";
+import type { WebAccess } from "../shared/ports/web";
 import type { FetchLike } from "./adapters/openai-compatible/tester";
 import { vaultFromEnv } from "./adapters/vault/aes-gcm-vault";
+import { createWebAccess } from "./adapters/web";
+import { allowPrivateBaseUrls } from "./modules/connections/deps";
 import { createProviderRegistry, type ProviderRegistry } from "./providers/registry";
 import { createSpeechEngineRegistry, type SpeechDeps, type SpeechEngineRegistry } from "./speech/registry";
 import type { Bindings } from "./types";
@@ -13,6 +16,8 @@ export interface Container {
   /** What speech adapters need: fetch and, when bound, Workers AI. */
   speechDeps: SpeechDeps;
   fetch: FetchLike;
+  /** Web access for the web tools (S25): the guarded page fetch, Open-Meteo and, with a key, search. */
+  web: WebAccess;
 }
 
 /**
@@ -32,5 +37,15 @@ export function createContainer(env: Bindings): Container {
     speechDeps: { fetch, ai: env.AI },
     // Resolved at call time so the platform fetch (or a test stub) is used.
     fetch,
+    web: webFromEnv(env, fetch),
   };
+}
+
+/** The web tools' access from this request's bindings. */
+function webFromEnv(env: Bindings, fetch: FetchLike): WebAccess {
+  return createWebAccess({
+    fetch,
+    allowPrivate: allowPrivateBaseUrls(env),
+    searchKey: env.BRAVE_SEARCH_KEY || undefined,
+  });
 }

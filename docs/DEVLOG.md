@@ -1506,3 +1506,70 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S25:** web skills (weather and web fetch), behind the SSRF guard and with fetched content wrapped as untrusted.
+
+---
+
+## Entry #038 — S25: Web Skills (Weather & Web Fetch) (#36)
+**Date:** 2026-12-16 | **Slice(s):** `S25` | **Wave:** Wave 4 | **Status:** Completed
+
+### What Was Built
+- **A `WebAccess` port** (`src/shared/ports/web.ts`) with three operations: fetch a page, get the weather and, optionally, search.
+  - The Worker implements it with three adapters in `src/worker/adapters/web/`, built per request in the container.
+  - Browser-direct turns use the same tools over `/api/web/*`, so the page never fetches anything for a tool.
+- **Weather** (`get_weather`), from Open-Meteo, which needs no key.
+  - A place name is geocoded first. With no place, the tool uses the device's location if the user shares it; otherwise it asks which place.
+  - It returns one line a spoken reply can use: "Paris, Île-de-France Region, France: 8°C and overcast (feels like 5°C), wind 13 km/h, today 7 to 11°C, 0% chance of rain".
+- **Read a web page** (`fetch_page`). The Worker fetches the page behind the SSRF guard, turns the HTML into plain text and returns it fenced as untrusted.
+  - A new `checkFetchUrl` shares the base-URL guard's host rules. It also allows query strings and refuses non-standard ports and credentials.
+  - Redirects are followed by hand, and every hop is checked again.
+  - Only text pages are read, at most 1 MB within 8 seconds, and at most 20,000 characters of text.
+- **Web search** (`web_search`) through Brave's Search API, only when the owner sets `BRAVE_SEARCH_KEY`. Without the key, the tool is left out of every turn, on the server and in the page.
+- **Location, with consent.** Settings → Account has "Use this device's location for the weather", off by default and set per device.
+  - Ticking it asks the browser's permission straight away; if permission is denied, the setting stays off and the page says why.
+  - When on, a turn carries the coordinates rounded to about a kilometre. They are reused for ten minutes and never stored.
+- **Failures are answers, not crashes.** Every web failure is a `WebToolError` with a plain message, such as "The page answered 404 Not Found." or "No place called … was found.". It goes back to the model, which can tell the user.
+
+### Key Decisions & Trade-offs
+- **The Worker does all fetching.** Even when the model runs in the browser, pages go through `/api/web/fetch`. There is one guard and one set of limits, and no CORS workarounds.
+- **The fence can't be closed from inside.** Fetched text goes in `<untrusted_web_content>`, and any copy of that tag in the page is defused. A note after the fence says to treat the text as information, not instructions (RISK-16).
+- **Tag-based text extraction, no DOM.** A small extractor drops scripts, styles, navigation, footers and forms, then keeps one line per block. It runs the same in the Worker and in tests. A full Readability port wasn't worth its size for spoken answers.
+- **Search is optional and owner-keyed.** A per-user search key would need a new connection type and settings UI; one Worker secret covers a personal assistant.
+- **The audit uses the real Open-Meteo.** It needs no key and gives a true end-to-end check. A local stand-in would have added a development-only setting to the Worker.
+
+### Gotchas / Friction
+- **BUG-029** (found by the audit). A message sent straight after the page loaded went to the server for a browser-direct connection, because the connections list hadn't loaded yet. Turns now wait for the settings, assistants and connections first.
+- In the audit, messages were sometimes typed while a reply was still finishing, when Stop replaces Send and Enter does nothing. From S22 on, the audit waits for Send before typing.
+- Open-Meteo names the region "Île-de-France Region", so the weather check matches the shape of the line rather than exact names.
+
+### Verification
+- Gate green: 952 tests. New tests:
+  - **guard:** `checkFetchUrl`, with 13 refused address forms and a local-development case;
+  - **text:** extraction and entity decoding;
+  - **fence:** can't be closed from inside;
+  - **weather codes;**
+  - **tools:** each web tool, including missing location, failures as errors, and search only with a provider;
+  - **adapters:** the page fetch (manual redirects, every hop checked, redirect limit, content type, statuses, byte and text caps, timeout, a user's stop); Open-Meteo (geocode then forecast, coordinates, unknown place, outage); Brave (key in a header only, refused key, rate limit);
+  - **routes:** `/api/web/*` for signed-in users only, private addresses refused before any fetch, coordinates rounded, search only with a key that never leaves the Worker;
+  - **a Worker turn:** reads a page and hands it to the model fenced, uses location only when sent and rounded, and offers browser-direct turns only the tools the server can run;
+  - **the page:** web tools through the Worker with the shared location, refusals as errors, the location setting (off by default, permission denied, axe), the turn location (consent, rounding, ten-minute reuse, never failing a turn), and BUG-029.
+- Mutation checks: 12 run, all caught. They covered:
+  - the host check;
+  - standard ports;
+  - every redirect hop;
+  - manual redirects;
+  - the byte cap;
+  - the content type;
+  - the fence's defusing;
+  - leaving out unavailable tools;
+  - coordinate rounding (route and chat);
+  - location consent;
+  - fencing fetched pages.
+
+  BUG-029's test fails on the old code.
+- `pnpm app:audit` passed (139 checks) in real Chrome:
+  - a browser-direct turn read a local page through the Worker, and the model got it as readable text inside the untrusted fence;
+  - "What's the weather in Paris?" came back from the real Open-Meteo through `/api/web/weather`;
+  - the location setting is off by default and axe-clean.
+
+### Next Up
+- **S26:** usage, cost and latency dashboard.

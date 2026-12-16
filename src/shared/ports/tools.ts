@@ -2,6 +2,7 @@
 // schema into JSON Schema for the provider and validates every call before it runs.
 import type { z } from "zod";
 import type { MemoryStore } from "./memory";
+import type { WebAccess } from "./web";
 
 /** What the provider is told about a tool. */
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
@@ -13,6 +14,10 @@ export type ToolContext = {
   signal: AbortSignal;
   /** The turn's memory scope (S24); absent where memory isn't available. */
   memory?: MemoryStore;
+  /** Web access for the web tools (S25); absent where it isn't available. */
+  web?: WebAccess;
+  /** The device's rounded coordinates, only when the user has turned on location (S25). */
+  location?: { latitude: number; longitude: number };
 };
 
 /** What a tool returns: `content` goes back to the model, `summary` is the short line shown in the transcript. */
