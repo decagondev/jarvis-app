@@ -7,8 +7,8 @@ import { renderWithProviders } from "../../test-utils/render";
 import { Sidebar } from "./Sidebar";
 
 const CONVS = [
-  { id: "a", title: "Planning a trip", createdAt: 1, updatedAt: 3 },
-  { id: "b", title: "Pancake recipes", createdAt: 1, updatedAt: 2 },
+  { id: "a", title: "Planning a trip", createdAt: 1, updatedAt: 3, assistantId: null },
+  { id: "b", title: "Pancake recipes", createdAt: 1, updatedAt: 2, assistantId: null },
 ];
 
 function renderSidebar(currentId: string | null = "a") {

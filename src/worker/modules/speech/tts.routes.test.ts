@@ -161,3 +161,34 @@ describe("text-to-speech settings (S16)", () => {
     expect((await (await call(env, "/api/settings", { cookie: ada.cookie })).json()).ttsConnectionId).toBeNull();
   });
 });
+
+describe("assistant voices (S22)", () => {
+  it("speaks with the active assistant's voice, a named one's for previews, and lists voices from the user's own settings", async () => {
+    const { ai, calls } = fakeAi();
+    env = await createTestEnv({ AI: ai });
+    const { cookie } = await signUp(env, "ada@example.com");
+    const api = (path: string, json?: unknown, method = json ? "POST" : "GET") =>
+      call(env as TestEnv, `/api/assistants${path}`, { method, cookie, json });
+    const jarvis = (await (await api("")).json()).assistants[0];
+    const tutor = await (
+      await api("", { name: "Tutor", systemPrompt: "Teach.", ttsEngine: "workers-ai", ttsVoice: "athena" })
+    ).json();
+    await tts(cookie, { text: "One." });
+    expect(calls.at(-1)).toMatchObject({ speaker: "asteria" }); // Jarvis inherits the settings
+    await putSettings(cookie, { assistantId: tutor.id });
+    await tts(cookie, { text: "Two." });
+    expect(calls.at(-1)).toMatchObject({ speaker: "athena" });
+    await tts(cookie, { text: "Three.", assistantId: jarvis.id });
+    expect(calls.at(-1)).toMatchObject({ speaker: "asteria" });
+    // Someone else's assistant id is ignored: the caller's active assistant speaks.
+    const bob = (await signUp(env, "bob@example.com")).cookie;
+    await call(env as TestEnv, "/api/tts", {
+      method: "POST",
+      cookie: bob,
+      json: { text: "Four.", assistantId: tutor.id },
+    });
+    expect(calls.at(-1)).toMatchObject({ speaker: "asteria" });
+    const voices = await (await call(env as TestEnv, `/api/tts/voices?assistantId=${tutor.id}`, { cookie })).json();
+    expect(voices.engine).toBe("workers-ai");
+  });
+});

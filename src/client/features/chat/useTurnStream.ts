@@ -1,8 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
+import type { ConversationSummary } from "../../../shared/validators/conversations";
 import type { ModelListResponse } from "../../../shared/validators/models";
 import { type BrowserTarget, streamBrowserChat } from "../../lib/browser-chat";
 import { ChatStartFailure, streamChat } from "../../lib/chat-client";
+import { settingsWith, useAssistants } from "../assistants/useAssistants";
+import { CONVERSATIONS_KEY } from "../conversations/useConversations";
 import { useConnections } from "../providers/useConnections";
 import { modelsKey } from "../providers/useModels";
 import { useSettings } from "../settings/useSettings";
@@ -13,14 +16,23 @@ import type { StreamFn } from "./useChat";
  * connection such as Ollama on this computer (S12). Both yield the same events.
  */
 export function useTurnStream(): StreamFn {
-  const settings = useSettings();
+  const settings = useSettings().data;
+  const assistants = useAssistants().data;
   const connections = useConnections();
   const qc = useQueryClient();
-  const defaults = settings.data;
   const list = connections.data;
 
   return useCallback<StreamFn>(
     (body, signal) => {
+      // The assistant's model wins over the default (S22), as on the server: a saved conversation's own
+      // assistant, else the active one.
+      const recorded = body.conversationId
+        ? qc
+            .getQueriesData<ConversationSummary[]>({ queryKey: CONVERSATIONS_KEY })
+            .flatMap(([, rows]) => (Array.isArray(rows) ? rows : []))
+            .find((c) => c.id === body.conversationId)?.assistantId
+        : null;
+      const defaults = settings && settingsWith(settings, assistants, recorded);
       const connectionId = body.connectionId ?? defaults?.defaultConnectionId ?? null;
       const connection = list?.find((c) => c.id === connectionId);
       if (connection?.transport !== "browser") return streamChat(body, signal);
@@ -39,6 +51,6 @@ export function useTurnStream(): StreamFn {
       };
       return streamBrowserChat(body, signal, target);
     },
-    [defaults, list, qc],
+    [settings, assistants, list, qc],
   );
 }

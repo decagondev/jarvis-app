@@ -43,6 +43,8 @@ export const settingsSchema = z.object({
   /** Wake word (S21): hands-free waits for "Hey Jarvis", heard on this device, before each turn. */
   wakeWord: z.boolean(),
   wakeSensitivity: z.number().min(0.1).max(0.9),
+  /** The assistant new conversations and voice use (S22); null means the first one. */
+  assistantId: z.string().min(1).max(100).nullable(),
 });
 
 /** PUT body: any subset of the settings; fields left out keep their value. */
@@ -78,4 +80,5 @@ export const DEFAULT_SETTINGS: Settings = {
   bargeIn: false,
   wakeWord: false,
   wakeSensitivity: 0.5,
+  assistantId: null,
 };

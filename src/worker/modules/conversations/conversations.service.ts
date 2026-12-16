@@ -14,14 +14,20 @@ export type PreparedTurn =
  * Finds or creates the conversation, records the user's message (or drops the last reply when
  * regenerating) and returns the stored history to send.
  */
-export async function prepareTurn(repo: Repo, userId: string, body: ChatRequestBody): Promise<PreparedTurn> {
+export async function prepareTurn(
+  repo: Repo,
+  userId: string,
+  body: ChatRequestBody,
+  /** Recorded on a new conversation (S22). */
+  assistantId: string | null = null,
+): Promise<PreparedTurn> {
   let conversation: ConversationSummary | null;
   if (body.conversationId) {
     conversation = await repo.get(userId, body.conversationId);
     if (!conversation)
       return { ok: false, status: 404, error: "not_found", message: "That conversation no longer exists." };
   } else {
-    conversation = await repo.create(userId, titleFrom(body.content ?? ""));
+    conversation = await repo.create(userId, titleFrom(body.content ?? ""), assistantId);
   }
   if (body.content) {
     await repo.addMessage({ conversationId: conversation.id, role: "user", content: body.content });

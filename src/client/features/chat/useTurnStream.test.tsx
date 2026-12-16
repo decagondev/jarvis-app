@@ -13,7 +13,7 @@ afterEach(() => {
 const enc = new TextEncoder();
 const frame = (o: unknown) => enc.encode(`data: ${JSON.stringify(o)}\n\n`);
 
-function stub(transport: "browser" | "server") {
+function stub(transport: "browser" | "server", assistant?: Record<string, unknown>) {
   const paths: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -22,6 +22,10 @@ function stub(transport: "browser" | "server") {
       paths.push(`${url.host}${url.pathname}`);
       if (url.pathname === "/api/settings") {
         return Response.json({ theme: "system", defaultConnectionId: "c1", defaultModelId: "llama3.2" });
+      }
+      if (url.pathname === "/api/assistants") {
+        const a = { id: "a1", name: "Jarvis", systemPrompt: "x", connectionId: null, modelId: null, ...assistant };
+        return Response.json({ assistants: [a], activeId: "a1" });
       }
       if (url.pathname === "/api/connections") {
         return Response.json([
@@ -32,6 +36,17 @@ function stub(transport: "browser" | "server") {
             baseUrl: "http://localhost:11434/v1",
             transport,
             keyHint: null,
+            headerNames: [],
+            createdAt: 1,
+            updatedAt: 1,
+          },
+          {
+            id: "c2",
+            kind: "openai",
+            label: "Cloud",
+            baseUrl: null,
+            transport: "server",
+            keyHint: "sk-…1",
             headerNames: [],
             createdAt: 1,
             updatedAt: 1,
@@ -89,6 +104,19 @@ describe("where a turn runs (S12)", () => {
 
   it("sends a server connection's turn through /api/chat", async () => {
     const paths = stub("server");
+    renderWithProviders(
+      <main>
+        <ChatPanel empty={<p>Say hello</p>} />
+      </main>,
+    );
+    await sendHi();
+    expect((await screen.findByRole("alert")).textContent).toContain("server path");
+    expect(paths).toContain("localhost/api/chat");
+    expect(paths.some((p) => p.startsWith("localhost:11434"))).toBe(false);
+  });
+
+  it("follows the active assistant's own model over the default (S22)", async () => {
+    const paths = stub("browser", { connectionId: "c2", modelId: "gpt-x" });
     renderWithProviders(
       <main>
         <ChatPanel empty={<p>Say hello</p>} />

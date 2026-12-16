@@ -1,6 +1,8 @@
 // Drizzle schema for D1. Conventions (docs/ARCHITECTURE.md §7): TEXT nanoid ids, integer-millisecond
 // timestamps, snake_case columns, user-owned tables cascade on user delete. Tables arrive with their slices.
 import { type AnySQLiteColumn, index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { SttEngineId } from "../../shared/speech/stt-engines";
+import type { TtsEngineId } from "../../shared/speech/tts-engines";
 
 /** Instance-wide settings owned by the operator (e.g. whether sign-up is open), as key/value pairs. */
 export const appSettings = sqliteTable("app_settings", {
@@ -119,6 +121,8 @@ export const userSettings = sqliteTable("user_settings", {
   /** Wake word (S21). */
   wakeWord: integer("wake_word", { mode: "boolean" }).notNull().default(false),
   wakeSensitivity: real("wake_sensitivity").notNull().default(0.5),
+  /** The assistant new conversations and voice use (S22); null means the first one. */
+  assistantId: text("assistant_id").references((): AnySQLiteColumn => assistants.id, { onDelete: "set null" }),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 
@@ -170,6 +174,32 @@ export const models = sqliteTable(
   (t) => [primaryKey({ columns: [t.connectionId, t.modelId] })],
 );
 
+// ---- Assistant profiles (S22): a persona plus optional overrides of the user's settings (null = inherit). ----
+
+export const assistants = sqliteTable(
+  "assistants",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    systemPrompt: text("system_prompt").notNull(),
+    temperature: real("temperature"),
+    connectionId: text("connection_id").references(() => providerConnections.id, { onDelete: "set null" }),
+    modelId: text("model_id"),
+    sttEngine: text("stt_engine").$type<SttEngineId>(),
+    sttConnectionId: text("stt_connection_id").references(() => providerConnections.id, { onDelete: "set null" }),
+    ttsEngine: text("tts_engine").$type<TtsEngineId>(),
+    ttsConnectionId: text("tts_connection_id").references(() => providerConnections.id, { onDelete: "set null" }),
+    ttsVoice: text("tts_voice"),
+    wakeWord: integer("wake_word", { mode: "boolean" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("assistants_user_idx").on(t.userId)],
+);
+
 // ---- Conversations (S11). Messages order by created_at then rowid; both cascade with their owner. ----
 
 export const conversations = sqliteTable(
@@ -179,7 +209,7 @@ export const conversations = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    /** Set once assistant profiles exist (S22). */
+    /** The assistant the conversation was started with (S22); kept as a plain id so deleting it keeps history. */
     assistantId: text("assistant_id"),
     title: text("title").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

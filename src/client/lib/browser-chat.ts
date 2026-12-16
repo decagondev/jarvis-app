@@ -52,9 +52,12 @@ export async function* streamBrowserChat(
     },
   };
 
+  // The assistant's persona (S22); older servers send none.
+  const system = turn.persona?.system ?? DEFAULT_SYSTEM_PROMPT;
+  const temperature = turn.persona?.temperature;
   const messages = recentMessagesStrategy.select(turn.history, {
     contextWindowTokens: target.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    reserveTokens: replyReserve(DEFAULT_MAX_TOKENS, DEFAULT_SYSTEM_PROMPT),
+    reserveTokens: replyReserve(DEFAULT_MAX_TOKENS, system),
   });
   const started = performance.now();
   let text = "";
@@ -63,7 +66,13 @@ export async function* streamBrowserChat(
   let usage: { inputTokens: number; outputTokens: number } | null = null;
   try {
     for await (const ev of browserChatModel(connection, fetchImpl).stream(
-      { model, system: DEFAULT_SYSTEM_PROMPT, maxTokens: DEFAULT_MAX_TOKENS, messages },
+      {
+        model,
+        system,
+        maxTokens: DEFAULT_MAX_TOKENS,
+        messages,
+        ...(temperature !== undefined ? { temperature } : {}),
+      },
       signal,
     )) {
       if (ev.type === "delta") {

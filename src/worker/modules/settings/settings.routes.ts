@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { STT_ENGINES } from "../../../shared/speech/stt-engines";
 import { TTS_ENGINES } from "../../../shared/speech/tts-engines";
 import { DEFAULT_SETTINGS, type Settings, settingsUpdateSchema } from "../../../shared/validators/settings";
-import { providerConnections, userSettings } from "../../db/schema";
+import { assistants, providerConnections, userSettings } from "../../db/schema";
 import type { AuthedEnv, Db } from "../../types";
 
 const columns = {
@@ -28,6 +28,7 @@ const columns = {
   bargeIn: userSettings.bargeIn,
   wakeWord: userSettings.wakeWord,
   wakeSensitivity: userSettings.wakeSensitivity,
+  assistantId: userSettings.assistantId,
 };
 
 /** The settings columns, for other modules that read a user's settings. */
@@ -57,6 +58,20 @@ export const settingsRoutes = new Hono<AuthedEnv>()
       if (!owned) {
         return c.json(
           { error: "invalid_input" as const, field: "defaultConnectionId", message: "Choose one of your connections" },
+          400,
+        );
+      }
+    }
+    if (update.assistantId) {
+      // The active assistant must be one of the caller's own (S22).
+      const mine = await db
+        .select({ id: assistants.id })
+        .from(assistants)
+        .where(and(eq(assistants.id, update.assistantId), eq(assistants.userId, userId)))
+        .get();
+      if (!mine) {
+        return c.json(
+          { error: "invalid_input" as const, field: "assistantId", message: "Choose one of your assistants" },
           400,
         );
       }

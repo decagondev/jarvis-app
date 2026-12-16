@@ -16,6 +16,8 @@ export const chatRequestSchema = z
     /** Defaults to the user's default connection and model (S08). */
     connectionId: z.string().min(1).max(100).optional(),
     model: z.string().trim().min(1).max(200).optional(),
+    /** The assistant a new conversation uses (S22); defaults to the active one. Ignored for existing ones. */
+    assistantId: z.string().min(1).max(100).optional(),
   })
   .refine((v) => Boolean(v.content) !== Boolean(v.regenerate), { message: "Send a message or ask to regenerate" })
   .refine((v) => !v.regenerate || v.conversationId, { message: "Regenerate needs a conversation" });

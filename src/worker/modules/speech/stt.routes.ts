@@ -1,13 +1,10 @@
-import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { STT_MAX_BYTES, sttAudioType } from "../../../shared/speech/stt-engines";
-import { DEFAULT_SETTINGS } from "../../../shared/validators/settings";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
-import { userSettings } from "../../db/schema";
 import type { AuthedEnv } from "../../types";
+import { settingsFor } from "../assistants/assistants.service";
 import { ConnectionInputError } from "../connections/connections.service";
 import { connectionDeps } from "../connections/deps";
-import { settingsColumns } from "../settings/settings.routes";
 import { transcribeForUser } from "./stt.service";
 
 /** Reads at most `max` bytes, whatever Content-Length claims; null when the body is larger. */
@@ -62,9 +59,8 @@ export const sttRoutes = new Hono<AuthedEnv>()
 
     const db = c.get("db");
     const userId = c.get("user").id;
-    const settings =
-      (await db.select(settingsColumns).from(userSettings).where(eq(userSettings.userId, userId)).get()) ??
-      DEFAULT_SETTINGS;
+    // The active assistant's speech-to-text on top of the user's settings (S22).
+    const { settings } = await settingsFor(db, userId);
     const container = c.get("container");
     const result = await transcribeForUser(
       { connections: connectionDeps(c), speech: container.speech, speechDeps: container.speechDeps },

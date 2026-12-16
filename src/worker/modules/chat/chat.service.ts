@@ -52,18 +52,32 @@ export type TurnOutcome = {
 export async function* runChat(
   plan: Extract<ChatPlan, { ok: true }>,
   history: ChatMessage[],
-  opts: { signal: AbortSignal; contextWindow?: number | null; strategy?: ContextStrategy; now?: () => number },
+  opts: {
+    signal: AbortSignal;
+    contextWindow?: number | null;
+    strategy?: ContextStrategy;
+    now?: () => number;
+    /** The assistant's instructions and temperature (S22). */
+    persona?: { system: string; temperature?: number };
+  },
 ): AsyncGenerator<ChatEvent | { type: "metrics"; ttftMs: number | null; totalMs: number }, TurnOutcome> {
   const now = opts.now ?? Date.now;
   const strategy = opts.strategy ?? recentMessagesStrategy;
+  const system = opts.persona?.system ?? DEFAULT_SYSTEM_PROMPT;
   const messages = strategy.select(history, {
     contextWindowTokens: opts.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    reserveTokens: replyReserve(DEFAULT_MAX_TOKENS, DEFAULT_SYSTEM_PROMPT),
+    reserveTokens: replyReserve(DEFAULT_MAX_TOKENS, system),
   });
   const started = now();
   const outcome: TurnOutcome = { text: "", finishReason: "error", usage: null, ttftMs: null, totalMs: 0 };
   for await (const event of plan.chat.stream(
-    { model: plan.model, system: DEFAULT_SYSTEM_PROMPT, maxTokens: DEFAULT_MAX_TOKENS, messages },
+    {
+      model: plan.model,
+      system,
+      maxTokens: DEFAULT_MAX_TOKENS,
+      messages,
+      ...(opts.persona?.temperature !== undefined ? { temperature: opts.persona.temperature } : {}),
+    },
     opts.signal,
   )) {
     if (event.type === "delta") {
