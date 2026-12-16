@@ -149,6 +149,36 @@ describe("spoken replies (S15)", () => {
     expect(f.spoken[0].signal.aborted).toBe(true);
   });
 
+  it("reads replies with the engine chosen in settings, falling back to whichever this browser supports (S16)", async () => {
+    const server: TextToSpeechEngine = {
+      id: "server",
+      label: "server",
+      isSupported: () => true,
+      voices: async () => [],
+      speak: vi.fn(async () => {}),
+    };
+    const f = fakeEngines();
+    renderChat({ ...f.engines, textToSpeech: [...f.engines.textToSpeech, server] }, { ttsPrefer: "server" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Jarvis" }), { target: { value: "Hi" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Read aloud" }));
+    expect(server.speak).toHaveBeenCalledTimes(1);
+    expect(f.spoken).toEqual([]);
+    cleanup();
+    const g = fakeEngines();
+    renderChat(
+      { ...g.engines, textToSpeech: [...g.engines.textToSpeech, { ...server, isSupported: () => false }] },
+      {
+        ttsPrefer: "server",
+        autoSpeak: "always",
+      },
+    );
+    await typeAndSend("Hi");
+    expect(g.spoken).toHaveLength(1);
+  });
+
   it("without a text-to-speech engine there is no Read aloud button", async () => {
     const f = fakeEngines();
     renderChat({ ...f.engines, textToSpeech: [] }, { autoSpeak: "always" });

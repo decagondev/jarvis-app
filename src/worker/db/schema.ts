@@ -99,6 +99,14 @@ export const userSettings = sqliteTable("user_settings", {
     .notNull()
     .default("after-voice"),
   ttsVoice: text("tts_voice"),
+  /** Server voices (S16): the engine, and its connection and model when it uses a provider key. */
+  ttsEngine: text("tts_engine", { enum: ["browser", "workers-ai", "openai", "elevenlabs"] })
+    .notNull()
+    .default("browser"),
+  ttsConnectionId: text("tts_connection_id").references((): AnySQLiteColumn => providerConnections.id, {
+    onDelete: "set null",
+  }),
+  ttsModel: text("tts_model"),
   ttsRate: real("tts_rate").notNull().default(1),
   ttsPitch: real("tts_pitch").notNull().default(1),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),

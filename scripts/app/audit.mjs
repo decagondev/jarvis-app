@@ -473,7 +473,10 @@ try {
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Voice" }).click();
       check(
-        await page.getByRole("radio", { name: /This browser/ }).isChecked(),
+        await page
+          .getByRole("group", { name: "Speech-to-text" })
+          .getByRole("radio", { name: /This browser/ })
+          .isChecked(),
         "Voice settings start on this browser's recognition",
       );
       const autoSend = page.getByRole("checkbox", { name: /Send what I say as soon as I let go/ });
@@ -508,7 +511,9 @@ try {
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
 
       // S14: server speech-to-text. The page records with the real MediaRecorder and uploads the audio.
-      await page.getByRole("radio", { name: /Workers AI/ }).check();
+      const sttGroup = page.getByRole("group", { name: "Speech-to-text" });
+      const ttsGroup = page.getByRole("group", { name: "Voice engine" });
+      await sttGroup.getByRole("radio", { name: /Workers AI/ }).check();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
       await page.getByLabel("Language you speak").selectOption("en-GB");
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
@@ -558,7 +563,36 @@ try {
       );
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Voice" }).click();
-      await page.getByRole("radio", { name: /This browser/ }).check();
+      await sttGroup.getByRole("radio", { name: /This browser/ }).check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+
+      // S16: spoken replies from the server. A real round trip: Workers AI (Deepgram Aura) speaks the preview
+      // and the page plays the MP3 it streams back.
+      await ttsGroup.getByRole("radio", { name: /Workers AI/ }).check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      const serverVoice = page.getByRole("combobox", { name: "Voice", exact: true });
+      await serverVoice.locator("option", { hasText: "Athena (British)" }).waitFor({ state: "attached" });
+      check(
+        (await page.getByRole("slider", { name: /Speed|Pitch/ }).count()) === 0,
+        "Workers AI voices offer no speed or pitch control",
+      );
+      await serverVoice.selectOption("athena");
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await axe(page, "voice settings with a server voice engine");
+      const spokenOnServer = page.waitForResponse((r) => r.url().endsWith("/api/tts"), { timeout: 45_000 });
+      await page.getByRole("button", { name: "Preview voice" }).click();
+      const ttsRes = await spokenOnServer;
+      const ttsBytes = ttsRes.ok() ? (await ttsRes.body()).length : 0;
+      check(
+        ttsRes.status() === 200 && ttsRes.headers()["content-type"] === "audio/mpeg" && ttsBytes > 1000,
+        `Workers AI speaks the preview in the chosen voice (HTTP ${ttsRes.status()}, ${ttsBytes} bytes of ${ttsRes.headers()["content-type"]})`,
+      );
+      check(
+        JSON.parse(ttsRes.request().postData() ?? "{}").voice === "athena",
+        "the preview asks for the chosen server voice",
+      );
+      await page.getByRole("button", { name: "Preview voice" }).waitFor({ timeout: 30_000 });
+      await ttsGroup.getByRole("radio", { name: /This browser/ }).check();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
 
       // S12: a browser-direct connection. The page calls the local server itself; the server only saves.

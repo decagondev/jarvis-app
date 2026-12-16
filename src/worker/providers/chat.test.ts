@@ -16,7 +16,16 @@ describe("chat capability", () => {
   });
 });
 
-for (const kind of PROVIDER_KINDS) {
+// Every kind that chats runs the contract; kinds without the capability have no chat model (S16).
+const CHAT_KINDS = PROVIDER_KINDS.filter((k) => PROVIDER_PRESETS[k].capabilities.includes("chat"));
+
+it("every kind with the chat capability has a chat model, and no other kind does", () => {
+  for (const kind of PROVIDER_KINDS) {
+    expect(Boolean(registry.get(kind).createChat), kind).toBe(CHAT_KINDS.includes(kind));
+  }
+});
+
+for (const kind of CHAT_KINDS) {
   describe(`ChatModel contract: ${kind}`, () => {
     chatModelContract({
       wire: kind in WIRE ? WIRE[kind as keyof typeof WIRE] : openAIWire,

@@ -25,6 +25,9 @@ export function stubApi(
     ttsVoice: null,
     ttsRate: 1,
     ttsPitch: 1,
+    ttsEngine: "browser",
+    ttsConnectionId: null,
+    ttsModel: null,
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), "http://localhost");

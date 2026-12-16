@@ -173,6 +173,7 @@ describe("Providers settings (S06)", () => {
       "xAI Grok",
       "Ollama",
       "Custom (OpenAI-compatible)",
+      "ElevenLabs",
     ]);
     expect(within(dialog).queryByLabelText("Base URL")).toBeNull();
     fireEvent.change(select, { target: { value: "custom" } });

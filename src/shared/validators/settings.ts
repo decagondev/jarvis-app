@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { STT_ENGINE_IDS } from "../speech/stt-engines";
+import { TTS_ENGINE_IDS } from "../speech/tts-engines";
 
 export const THEMES = ["system", "light", "dark"] as const;
 /** When replies are spoken (S15): never, after a spoken message, or always. */
@@ -27,6 +28,10 @@ export const settingsSchema = z.object({
   /** The engine's voice id; null means its default voice. */
   ttsVoice: z.string().min(1).max(300).nullable(),
   ttsRate: z.number().min(0.5).max(2),
+  /** Text-to-speech engine (S16); engines with a provider use `ttsConnectionId`'s key. */
+  ttsEngine: z.enum(TTS_ENGINE_IDS),
+  ttsConnectionId: z.string().min(1).max(100).nullable(),
+  ttsModel: z.string().trim().min(1).max(100).nullable(),
   ttsPitch: z.number().min(0).max(2),
 });
 
@@ -55,4 +60,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ttsVoice: null,
   ttsRate: 1,
   ttsPitch: 1,
+  ttsEngine: "browser",
+  ttsConnectionId: null,
+  ttsModel: null,
 };

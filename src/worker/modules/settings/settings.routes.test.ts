@@ -17,6 +17,9 @@ const DEFAULTS = {
   ttsVoice: null,
   ttsRate: 1,
   ttsPitch: 1,
+  ttsEngine: "browser",
+  ttsConnectionId: null,
+  ttsModel: null,
 };
 
 async function addConnection(cookie: string) {

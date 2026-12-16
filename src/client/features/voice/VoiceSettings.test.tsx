@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../../components/Toast";
@@ -20,8 +20,12 @@ const engines = (browserSupported: boolean, serverSupported = true): VoiceEngine
     { id: "browser", label: "b", isSupported: () => browserSupported, start: vi.fn() },
     { id: "server", label: "s", isSupported: () => serverSupported, start: vi.fn() },
   ],
-  textToSpeech: [TTS],
+  textToSpeech: [TTS, SERVER_TTS],
 });
+
+/** The speech-to-text and voice-engine radio groups both list "This browser" and "Workers AI". */
+const stt = async () => within(await screen.findByRole("group", { name: "Speech-to-text" }));
+const ttsGroup = async () => within(await screen.findByRole("group", { name: "Voice engine" }));
 
 const spoken: { text: string; opts: unknown; signal: AbortSignal }[] = [];
 const TTS: TextToSpeechEngine = {
@@ -36,6 +40,32 @@ const TTS: TextToSpeechEngine = {
     spoken.push({ text, opts, signal });
     return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
   },
+};
+
+const serverSpoken: { text: string; opts: unknown }[] = [];
+const SERVER_TTS: TextToSpeechEngine = {
+  id: "server",
+  label: "server voices",
+  isSupported: () => true,
+  voices: vi.fn(async () => [
+    { id: "alloy", name: "Alloy", lang: "", local: false },
+    { id: "nova", name: "Nova", lang: "", local: false },
+  ]),
+  speak: async (text, opts) => {
+    serverSpoken.push({ text, opts });
+  },
+};
+
+const ELEVEN = {
+  id: "c-eleven",
+  kind: "elevenlabs",
+  label: "My ElevenLabs",
+  baseUrl: null,
+  transport: "server",
+  keyHint: "…wxyz",
+  headerNames: [],
+  createdAt: 1,
+  updatedAt: 1,
 };
 
 const OPENAI = {
@@ -72,20 +102,19 @@ describe("voice settings (S13, S14)", () => {
   it("lists the engines; ones needing a missing connection are disabled with a link to add one", async () => {
     stubApi();
     renderSettings(engines(true));
-    const browser = (await screen.findByRole("radio", { name: /This browser/ })) as HTMLInputElement;
+    const g = await stt();
+    const browser = g.getByRole("radio", { name: /This browser/ }) as HTMLInputElement;
     await waitFor(() => expect(browser.checked).toBe(true));
-    expect((screen.getByRole("radio", { name: /Workers AI/ }) as HTMLInputElement).disabled).toBe(false);
-    await waitFor(() =>
-      expect((screen.getByRole("radio", { name: /^OpenAI/ }) as HTMLInputElement).disabled).toBe(true),
-    );
-    expect(screen.getAllByRole("link", { name: "add one" }).length).toBe(2);
+    expect((g.getByRole("radio", { name: /Workers AI/ }) as HTMLInputElement).disabled).toBe(false);
+    await waitFor(() => expect((g.getByRole("radio", { name: /^OpenAI/ }) as HTMLInputElement).disabled).toBe(true));
+    expect(g.getAllByRole("link", { name: "add one" }).length).toBe(2);
     expect((await axe.run(document.body)).violations).toEqual([]);
   });
 
   it("choosing an engine with a provider picks the user's connection and offers its models", async () => {
     const fetchMock = stubApi({ connections: [OPENAI] });
     renderSettings(engines(true));
-    const openai = (await screen.findByRole("radio", { name: /^OpenAI/ })) as HTMLInputElement;
+    const openai = (await stt()).getByRole("radio", { name: /^OpenAI/ }) as HTMLInputElement;
     await waitFor(() => expect(openai.disabled).toBe(false));
     fireEvent.click(openai);
     expect(openai.checked).toBe(true);
@@ -167,6 +196,82 @@ describe("voice settings (S13, S14)", () => {
   it("says when this browser can't read replies aloud", async () => {
     stubApi();
     renderSettings({ ...engines(true), textToSpeech: [] });
-    expect(await screen.findByText("This browser can't read replies aloud.")).toBeTruthy();
+    expect(await screen.findByText("This browser can't play spoken replies.")).toBeTruthy();
+  });
+});
+
+describe("spoken reply engines (S16)", () => {
+  it("lists the voice engines; OpenAI and ElevenLabs need a connection", async () => {
+    stubApi();
+    renderSettings(engines(true));
+    const g = await ttsGroup();
+    await waitFor(() =>
+      expect((g.getByRole("radio", { name: /This browser/ }) as HTMLInputElement).checked).toBe(true),
+    );
+    expect((g.getByRole("radio", { name: /Workers AI/ }) as HTMLInputElement).disabled).toBe(false);
+    await waitFor(() => expect((g.getByRole("radio", { name: /^OpenAI/ }) as HTMLInputElement).disabled).toBe(true));
+    expect((g.getByRole("radio", { name: /^ElevenLabs/ }) as HTMLInputElement).disabled).toBe(true);
+    expect(g.getAllByRole("link", { name: "add one" }).length).toBe(2);
+    // The browser's voices can change pitch; the server's can't.
+    expect(screen.getByRole("slider", { name: /Pitch/ })).toBeTruthy();
+  });
+
+  it("choosing OpenAI picks the connection, clears the voice, offers models and server voices, and previews", async () => {
+    const fetchMock = stubApi({ connections: [OPENAI] });
+    renderSettings(engines(true));
+    const openai = (await ttsGroup()).getByRole("radio", { name: /^OpenAI/ }) as HTMLInputElement;
+    await waitFor(() => expect(openai.disabled).toBe(false));
+    fireEvent.click(openai);
+    expect(openai.checked).toBe(true);
+    await waitFor(() =>
+      expect(puts(fetchMock)).toContainEqual({
+        ttsEngine: "openai",
+        ttsConnectionId: "c-openai",
+        ttsModel: null,
+        ttsVoice: null,
+        ttsRate: 1,
+      }),
+    );
+    const model = (await screen.findByRole("combobox", { name: "Voice model" })) as HTMLSelectElement;
+    expect([...model.options].map((o) => o.value)).toEqual(["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]);
+    expect((screen.getByRole("combobox", { name: "Voice connection" }) as HTMLSelectElement).value).toBe("c-openai");
+
+    const voice = screen.getByRole("combobox", { name: "Voice" }) as HTMLSelectElement;
+    await waitFor(() => expect([...voice.options].map((o) => o.text)).toEqual(["Alloy", "Nova"]));
+    expect(voice.value).toBe("alloy");
+    fireEvent.change(voice, { target: { value: "nova" } });
+    await waitFor(() => expect(puts(fetchMock)).toContainEqual({ ttsVoice: "nova" }));
+    expect(screen.queryByRole("slider", { name: /Pitch/ })).toBeNull();
+    expect(screen.getByRole("slider", { name: /Speed/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview voice" }));
+    await waitFor(() => expect(serverSpoken.at(-1)?.opts).toMatchObject({ voice: "nova" }));
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+
+  it("Workers AI has no speed control; ElevenLabs asks for a voice from the account's list", async () => {
+    stubApi({ connections: [ELEVEN] });
+    renderSettings(engines(true));
+    const g = await ttsGroup();
+    fireEvent.click(g.getByRole("radio", { name: /Workers AI/ }));
+    await waitFor(() => expect(screen.queryByRole("slider", { name: /Speed/ })).toBeNull());
+
+    const eleven = g.getByRole("radio", { name: /^ElevenLabs/ }) as HTMLInputElement;
+    await waitFor(() => expect(eleven.disabled).toBe(false));
+    fireEvent.click(eleven);
+    const voice = screen.getByRole("combobox", { name: "Voice" }) as HTMLSelectElement;
+    await waitFor(() => expect(voice.options[0]?.text).toBe("Choose a voice"));
+    expect(voice.value).toBe("");
+    const speed = screen.getByRole("slider", { name: /Speed/ }) as HTMLInputElement;
+    expect([speed.min, speed.max]).toEqual(["0.7", "1.2"]);
+  });
+
+  it("uses the server's voices when this browser can't speak", async () => {
+    stubApi();
+    renderSettings({ ...engines(true), textToSpeech: [{ ...TTS, isSupported: () => false }, SERVER_TTS] });
+    expect(await screen.findByText(/Not available in this browser, so Workers AI speaks instead/)).toBeTruthy();
+    const voice = screen.getByRole("combobox", { name: "Voice" }) as HTMLSelectElement;
+    await waitFor(() => expect(voice.options.length).toBe(2));
+    expect(screen.queryByRole("slider", { name: /Pitch/ })).toBeNull();
   });
 });

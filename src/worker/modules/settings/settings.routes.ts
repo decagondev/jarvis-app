@@ -2,6 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { STT_ENGINES } from "../../../shared/speech/stt-engines";
+import { TTS_ENGINES } from "../../../shared/speech/tts-engines";
 import { DEFAULT_SETTINGS, type Settings, settingsUpdateSchema } from "../../../shared/validators/settings";
 import { providerConnections, userSettings } from "../../db/schema";
 import type { AuthedEnv, Db } from "../../types";
@@ -19,6 +20,9 @@ const columns = {
   ttsVoice: userSettings.ttsVoice,
   ttsRate: userSettings.ttsRate,
   ttsPitch: userSettings.ttsPitch,
+  ttsEngine: userSettings.ttsEngine,
+  ttsConnectionId: userSettings.ttsConnectionId,
+  ttsModel: userSettings.ttsModel,
 };
 
 /** The settings columns, for other modules that read a user's settings. */
@@ -52,22 +56,28 @@ export const settingsRoutes = new Hono<AuthedEnv>()
         );
       }
     }
-    if (update.sttConnectionId) {
-      // Speech-to-text may only use one of the caller's own server connections, of the engine's provider.
+    // Speech engines may only use one of the caller's own server connections, of the engine's provider.
+    for (const [field, idValue, engine] of [
+      ["sttConnectionId", update.sttConnectionId, update.sttEngine && STT_ENGINES[update.sttEngine]],
+      ["ttsConnectionId", update.ttsConnectionId, update.ttsEngine && TTS_ENGINES[update.ttsEngine]],
+    ] as const) {
+      if (!idValue) continue;
+      const saved = engine ? null : await read(db, userId);
+      const info =
+        engine || (field === "sttConnectionId" ? STT_ENGINES[saved!.sttEngine] : TTS_ENGINES[saved!.ttsEngine]);
       const conn = await db
         .select({ kind: providerConnections.kind, transport: providerConnections.transport })
         .from(providerConnections)
-        .where(and(eq(providerConnections.id, update.sttConnectionId), eq(providerConnections.userId, userId)))
+        .where(and(eq(providerConnections.id, idValue), eq(providerConnections.userId, userId)))
         .get();
-      const engine = STT_ENGINES[update.sttEngine ?? (await read(db, userId)).sttEngine];
-      if (!conn || conn.transport !== "server" || conn.kind !== engine.provider) {
+      if (!conn || conn.transport !== "server" || conn.kind !== info.provider) {
         return c.json(
           {
             error: "invalid_input" as const,
-            field: "sttConnectionId",
-            message: engine.provider
-              ? `Choose one of your ${engine.label} connections`
-              : `${engine.label} needs no connection`,
+            field,
+            message: info.provider
+              ? `Choose one of your ${info.label} connections`
+              : `${info.label} needs no connection`,
           },
           400,
         );

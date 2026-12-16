@@ -102,8 +102,14 @@ export interface VoiceEngines {
   recorder: AudioRecorder;
   /** Speech-to-text engines in order of preference; the first supported one is used. */
   speechToText: SpeechToTextEngine[];
-  /** Text-to-speech engines; the first supported one is used. */
+  /** Text-to-speech engines in order of preference; the first supported one is used. */
   textToSpeech: TextToSpeechEngine[];
+}
+
+/** The preferred text-to-speech engine if supported here, else the first that is, else none. */
+export function pickTextToSpeech(engines: Pick<VoiceEngines, "textToSpeech">, prefer?: string) {
+  const supported = engines.textToSpeech.filter((e) => e.isSupported());
+  return supported.find((e) => e.id === prefer) ?? supported[0] ?? null;
 }
 
 export type SpeechToTextChoice = { engine: SpeechToTextEngine; reason?: undefined } | { engine: null; reason: string };

@@ -27,3 +27,33 @@ export class SpeechError extends Error {
     this.name = "SpeechError";
   }
 }
+
+/** A voice a server text-to-speech engine offers. */
+export interface VoiceInfo {
+  id: string;
+  name: string;
+  /** BCP 47 tag or a description such as "British", when known. */
+  accent?: string;
+}
+
+export interface SynthesizeOptions {
+  model: string;
+  voice: string;
+  /** 1 is normal; each adapter clamps to what its provider allows. */
+  speed?: number;
+}
+
+export interface SpeechAudio {
+  stream: ReadableStream<Uint8Array>;
+  contentType: string;
+}
+
+export interface TextToSpeech {
+  /** Rejects with a {@link SpeechError}; never with a raw response body or a key. */
+  synthesize(text: string, opts: SynthesizeOptions, signal: AbortSignal): Promise<SpeechAudio>;
+}
+
+/** Engines whose voices are fetched from the provider (others have a fixed list). */
+export interface VoiceCatalog {
+  voices(signal: AbortSignal): Promise<VoiceInfo[]>;
+}

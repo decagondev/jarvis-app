@@ -1,8 +1,12 @@
 import type { FetchLike } from "../../shared/llm/http/url";
-import type { SpeechToText } from "../../shared/ports/speech";
+import type { SpeechToText, TextToSpeech, VoiceCatalog } from "../../shared/ports/speech";
 import { STT_ENGINES, type SttEngineId, type SttEngineInfo } from "../../shared/speech/stt-engines";
+import { TTS_ENGINES, type TtsEngineId, type TtsEngineInfo } from "../../shared/speech/tts-engines";
+import { createElevenLabsTextToSpeech, createElevenLabsVoices } from "../adapters/elevenlabs/tts";
 import { createOpenAICompatibleSpeechToText } from "../adapters/openai-compatible/stt";
+import { createOpenAITextToSpeech } from "../adapters/openai-compatible/tts";
 import { type AiLike, createWorkersAiSpeechToText } from "../adapters/workers-ai/stt";
+import { createWorkersAiTextToSpeech } from "../adapters/workers-ai/tts";
 import type { ResolvedConnection } from "../providers/registry";
 
 export type SpeechDeps = { fetch: FetchLike; ai?: AiLike };
@@ -12,9 +16,17 @@ export interface SttEngine extends SttEngineInfo {
   createSpeechToText(input: { conn: ResolvedConnection | null; model: string }, deps: SpeechDeps): SpeechToText;
 }
 
+export interface TtsEngine extends TtsEngineInfo {
+  createTextToSpeech(conn: ResolvedConnection | null, deps: SpeechDeps): TextToSpeech;
+  /** Present when the voices are fetched from the provider rather than listed in `voices`. */
+  createVoiceCatalog?(conn: ResolvedConnection | null, deps: SpeechDeps): VoiceCatalog;
+}
+
 export interface SpeechEngineRegistry {
   stt(id: SttEngineId): SttEngine | undefined;
   listStt(): SttEngine[];
+  tts(id: TtsEngineId): TtsEngine | undefined;
+  listTts(): TtsEngine[];
 }
 
 const needs = (conn: ResolvedConnection | null) => {
@@ -39,8 +51,34 @@ export function createSpeechEngineRegistry(): SpeechEngineRegistry {
     openai: openAIAudio(STT_ENGINES.openai),
     groq: openAIAudio(STT_ENGINES.groq),
   };
+  const voices: Partial<Record<TtsEngineId, TtsEngine>> = {
+    "workers-ai": {
+      ...TTS_ENGINES["workers-ai"],
+      createTextToSpeech: (_conn, deps) => createWorkersAiTextToSpeech({ ai: deps.ai }),
+    },
+    openai: {
+      ...TTS_ENGINES.openai,
+      createTextToSpeech: (conn, deps) => {
+        const c = needs(conn);
+        return createOpenAITextToSpeech({ baseUrl: c.baseUrl, apiKey: c.apiKey, fetch: deps.fetch });
+      },
+    },
+    elevenlabs: {
+      ...TTS_ENGINES.elevenlabs,
+      createTextToSpeech: (conn, deps) => {
+        const c = needs(conn);
+        return createElevenLabsTextToSpeech({ baseUrl: c.baseUrl, apiKey: c.apiKey, fetch: deps.fetch });
+      },
+      createVoiceCatalog: (conn, deps) => {
+        const c = needs(conn);
+        return createElevenLabsVoices({ baseUrl: c.baseUrl, apiKey: c.apiKey, fetch: deps.fetch });
+      },
+    },
+  };
   return {
     stt: (id) => engines[id],
     listStt: () => Object.values(engines),
+    tts: (id) => voices[id],
+    listTts: () => Object.values(voices),
   };
 }
