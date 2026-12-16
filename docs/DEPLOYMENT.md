@@ -1,0 +1,48 @@
+# Deployment
+
+Jarvis is one Cloudflare Worker (`jarvis`) serving the SPA and the API, with one D1 database (`jarvis-db`).
+
+**Live:** https://jarvis.tomtarpeydev.workers.dev
+
+## Deploy
+
+```powershell
+corepack pnpm exec wrangler login        # once per machine (or set CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID)
+corepack pnpm run deploy                 # resolve/create D1 → build → remote migrations → deploy → smoke test
+corepack pnpm run deploy -- --dry-run    # build and show what would be deployed; no migrations, no smoke test
+```
+
+`pnpm deploy` (`scripts/deploy/deploy.mjs`):
+
+1. If `wrangler.jsonc` still has the placeholder database id, finds `jarvis-db` on the account (creating it on the first deploy) and writes its id into `wrangler.jsonc`. Commit that change; the id is not a secret.
+2. Builds (typecheck + Vite). A failing build stops before anything changes remotely.
+3. Applies pending D1 migrations to the remote database. A failing migration stops before the Worker is deployed, so new code never runs against an old schema.
+4. Runs `wrangler deploy` and smoke-tests the deployed URL; the command fails if `/api/health` is not `ok` + `connected`.
+
+Use `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own workspace command).
+
+## Smoke test
+
+```powershell
+corepack pnpm smoke                                                # local dev server (http://localhost:5173)
+corepack pnpm smoke -- --url https://jarvis.tomtarpeydev.workers.dev   # the live deployment
+```
+
+Retries network errors for ~10 s (a fresh deploy can take a moment), then fails with the reason.
+
+## Secrets
+
+Set with `wrangler secret put <NAME>` (production) and in `.dev.vars` (local; copy `.dev.vars.example`). Never commit real values.
+
+| Secret | Needed from | Purpose |
+| :--- | :--- | :--- |
+| `BETTER_AUTH_SECRET` | S04 | Signs session cookies (32+ random bytes) |
+| `BETTER_AUTH_URL` | S04 | Public origin of the app, e.g. `https://jarvis.tomtarpeydev.workers.dev` |
+| `VAULT_KEY` | S06 | AES-256-GCM key for provider API keys (32 random bytes, base64). Keep a copy in a password manager: losing it means users re-enter their keys (ADR-0003) |
+| `SIGNUP_OPEN` | S04 | `true`/`false`; whether public sign-up is open |
+
+Generate a random value: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+
+## Rollback
+
+`corepack pnpm exec wrangler rollback` restores the previous Worker version. D1 migrations are forward-only: write a new migration to undo a schema change.

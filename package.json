@@ -17,7 +17,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply jarvis-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply jarvis-db --remote",
-    "eval:gate": "node scripts/eval/gate.mjs"
+    "eval:gate": "node scripts/eval/gate.mjs",
+    "deploy": "node scripts/deploy/deploy.mjs",
+    "smoke": "node scripts/smoke/health.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",

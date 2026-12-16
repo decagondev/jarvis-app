@@ -6,7 +6,7 @@ A voice-first AI assistant on Cloudflare's edge. Talk to it, and it answers out 
 
 **Stack:** Cloudflare Workers · Hono · D1 (Drizzle) · Vite + React 19 · Better Auth · Workers AI
 
-> Status: **Wave 0 in progress.** S01 walking skeleton done.
+> Status: **Wave 0 in progress.** Live at https://jarvis.tomtarpeydev.workers.dev
 >
 > A public devlog site, generated from this repo's living docs (devlog, bugs and mitigations, plan, quality, engineering notes), ships in Wave 0 (epic E12, S30–S32).
 
@@ -21,6 +21,7 @@ A voice-first AI assistant on Cloudflare's edge. Talk to it, and it answers out 
 | [Bugs & mitigations](docs/BUGS_AND_MITIGATIONS.md) | Living risk register and bug log |
 | [Known gaps](docs/KNOWN_GAPS.md) | Deliberately deferred items |
 | [ADRs](docs/adr/) | Architecture decisions |
+| [Deployment](docs/DEPLOYMENT.md) | Deploy, smoke test, secrets, rollback |
 | [GitHub setup](docs/GITHUB_PROJECT_SETUP.md) | Labels, milestones, issues and the `Jarvis delivery` board |
 
 ## Local development
