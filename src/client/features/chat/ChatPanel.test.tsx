@@ -81,6 +81,40 @@ describe("chat (S09)", () => {
     expect(window.location.pathname).toBe("/c/conv1");
   });
 
+  it("names the fallback that answered and why (S27)", async () => {
+    const [meta, ...rest] = reply("Backup here");
+    renderPanel(
+      scripted([
+        meta,
+        {
+          event: "fallback",
+          data: {
+            from: { connectionLabel: "Fast", model: "llama-x" },
+            to: { connectionId: "c2", connectionLabel: "Backup", providerKind: "openai", model: "gpt-x" },
+            reason: "rate_limit",
+          },
+        },
+        ...rest,
+      ]),
+    );
+    send("Hi");
+    expect(await screen.findByText("Fallback: llama-x on Fast was rate limited, so gpt-x answered.")).toBeTruthy();
+    expect(await screen.findByText(/^gpt-x · Backup/)).toBeTruthy();
+  });
+
+  it("explains a rate limit with the server's words (S27)", async () => {
+    const stream: StreamFn = async function* () {
+      yield* [];
+      throw new ChatStartFailure(
+        "rate_limited",
+        "You're sending requests faster than Jarvis allows. Try again in 12 seconds.",
+      );
+    };
+    renderPanel(stream);
+    send("Hi");
+    expect(await screen.findByText(/Try again in 12 seconds/)).toBeTruthy();
+  });
+
   it("keeps Shift+Enter for new lines and continues the same conversation next turn", async () => {
     const calls: ChatRequestBody[] = [];
     let n = 0;

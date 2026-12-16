@@ -20,10 +20,19 @@ export type ChatMessageView =
       status: ChatTurnStatus;
       error?: { kind: ProviderErrorKind | "start"; message: string; code?: string };
       meta?: { model: string; connectionLabel?: string };
+      /** S27: why a fallback answered instead of the assistant's own model. */
+      fallback?: string;
       ttftMs?: number | null;
       /** Tools the reply used (S23). */
       tools?: ToolRun[];
     };
+
+/** How the page says why a fallback answered (S27). */
+const FALLBACK_REASONS: Partial<Record<ProviderErrorKind, string>> = {
+  rate_limit: "was rate limited",
+  upstream: "had a problem",
+  network: "couldn't be reached",
+};
 
 let seq = 0;
 const nextId = () => `m${++seq}`;
@@ -126,6 +135,12 @@ export function useChat(
               navigate(`/c/${ev.data.conversationId}`, { replace: true });
             }
             void qc.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+          } else if (ev.event === "fallback") {
+            const { from, to, reason } = ev.data;
+            patch(assistantId, () => ({
+              meta: { model: to.model, connectionLabel: to.connectionLabel },
+              fallback: `${from.model} on ${from.connectionLabel} ${FALLBACK_REASONS[reason] ?? "failed"}, so ${to.model} answered`,
+            }));
           } else if (ev.event === "delta") patch(assistantId, (m) => ({ content: m.content + ev.data.text }));
           else if (ev.event === "tool") {
             const run = ev.data;

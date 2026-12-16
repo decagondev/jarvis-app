@@ -3,7 +3,12 @@ import { PROVIDER_PRESETS } from "../../../shared/providers/presets";
 import { STT_ENGINE_IDS, STT_ENGINES, type SttEngineId } from "../../../shared/speech/stt-engines";
 import { TTS_ENGINE_IDS, TTS_ENGINES, type TtsEngineId } from "../../../shared/speech/tts-engines";
 import { TOOL_IDS, TOOL_LABELS } from "../../../shared/tools/ids";
-import { type AssistantInput, type AssistantView, MAX_SYSTEM_PROMPT } from "../../../shared/validators/assistants";
+import {
+  type AssistantInput,
+  type AssistantView,
+  MAX_FALLBACKS,
+  MAX_SYSTEM_PROMPT,
+} from "../../../shared/validators/assistants";
 import type { ConnectionView } from "../../../shared/validators/connections";
 import { ModelPicker } from "../providers/ModelPicker";
 
@@ -25,6 +30,7 @@ export const blankAssistant = (): AssistantFormValues => ({
   wakeWord: null,
   tools: null,
   memoryScope: "shared",
+  fallbacks: null,
 });
 
 export const valuesOf = (a: AssistantView): AssistantFormValues => ({
@@ -41,6 +47,7 @@ export const valuesOf = (a: AssistantView): AssistantFormValues => ({
   wakeWord: a.wakeWord,
   tools: a.tools,
   memoryScope: a.memoryScope,
+  fallbacks: a.fallbacks,
 });
 
 /** The first connection for an engine's provider, so choosing an engine just works. */
@@ -62,6 +69,9 @@ export function AssistantForm(props: {
   const [errors, setErrors] = useState<Partial<Record<keyof AssistantFormValues, string>>>({});
   const id = useId();
   const set = (patch: Partial<AssistantFormValues>) => setV((cur) => ({ ...cur, ...patch }));
+  const serverChat = props.connections.filter(
+    (c) => c.transport === "server" && PROVIDER_PRESETS[c.kind].capabilities.includes("chat"),
+  );
   const errorFor = (field: keyof AssistantFormValues) =>
     errors[field] ?? (props.serverError?.field === field ? props.serverError.message : undefined);
 
@@ -71,9 +81,20 @@ export function AssistantForm(props: {
     if (!v.name.trim()) next.name = "Give the assistant a name";
     if (!v.systemPrompt.trim()) next.systemPrompt = "Describe how the assistant should behave";
     if (v.connectionId && !v.modelId) next.modelId = "Choose a model for this connection";
+    if ((v.fallbacks ?? []).some((f) => f.connectionId && !f.model.trim())) {
+      next.fallbacks = "Type a model for each fallback connection";
+    }
     setErrors(next);
+    const fallbacks = (v.fallbacks ?? [])
+      .filter((f) => f.connectionId && f.model.trim())
+      .map((f) => ({ connectionId: f.connectionId, model: f.model.trim() }));
     if (Object.keys(next).length === 0)
-      props.onSubmit({ ...v, name: v.name.trim(), systemPrompt: v.systemPrompt.trim() });
+      props.onSubmit({
+        ...v,
+        name: v.name.trim(),
+        systemPrompt: v.systemPrompt.trim(),
+        fallbacks: fallbacks.length ? fallbacks : null,
+      });
   };
 
   const tts = v.ttsEngine ? TTS_ENGINES[v.ttsEngine] : undefined;
@@ -319,6 +340,66 @@ export function AssistantForm(props: {
           What it remembers about you, and what it can recall. Its own memories are deleted with it.
         </p>
       </div>
+
+      <fieldset className="m-0 flex flex-col gap-2 border-0 p-0" aria-describedby={`${field("fallbacks")}-hint`}>
+        <legend className="mb-1 text-sm font-medium">Fallback models</legend>
+        <p id={`${field("fallbacks")}-hint`} className="m-0 text-sm text-muted">
+          If its model is rate limited, down or unreachable before it starts answering, Jarvis tries these in order.
+          Only connections that run on the server can be fallbacks.
+        </p>
+        {Array.from({ length: MAX_FALLBACKS }, (_, i) => {
+          const row = v.fallbacks?.[i] ?? { connectionId: "", model: "" };
+          const update = (patch: Partial<typeof row>) => {
+            const rows = Array.from(
+              { length: MAX_FALLBACKS },
+              (_, j) => v.fallbacks?.[j] ?? { connectionId: "", model: "" },
+            );
+            rows[i] = { ...row, ...patch };
+            set({ fallbacks: rows });
+          };
+          const n = i + 1;
+          return (
+            <div key={n} className="flex flex-wrap items-end gap-2">
+              <div className="flex min-w-40 flex-1 flex-col gap-1">
+                <label htmlFor={`${field("fallbacks")}-${n}-connection`} className="text-sm">
+                  Fallback {n} connection
+                </label>
+                <select
+                  id={`${field("fallbacks")}-${n}-connection`}
+                  className="input"
+                  value={row.connectionId}
+                  onChange={(e) => update({ connectionId: e.target.value })}
+                >
+                  <option value="">None</option>
+                  {serverChat.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label} ({PROVIDER_PRESETS[c.kind].label})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex min-w-40 flex-1 flex-col gap-1">
+                <label htmlFor={`${field("fallbacks")}-${n}-model`} className="text-sm">
+                  Fallback {n} model
+                </label>
+                <input
+                  id={`${field("fallbacks")}-${n}-model`}
+                  className="input"
+                  value={row.model}
+                  disabled={!row.connectionId}
+                  placeholder="Model id"
+                  onChange={(e) => update({ model: e.target.value })}
+                />
+              </div>
+            </div>
+          );
+        })}
+        {errorFor("fallbacks") && (
+          <p role="alert" className="m-0 text-sm text-danger">
+            {errorFor("fallbacks")}
+          </p>
+        )}
+      </fieldset>
 
       <div className="flex flex-col gap-1">
         <label htmlFor={field("wakeWord")} className="text-sm font-medium">

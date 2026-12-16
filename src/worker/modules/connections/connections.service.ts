@@ -36,10 +36,10 @@ export class ConnectionInputError extends Error {
 
 /** Additional authenticated data for a sealed key: binds it to its owner and row. */
 export const keyContext = (userId: string, id: string) => `provider_connections:${userId}:${id}`;
-const headersContext = (userId: string, id: string) => `${keyContext(userId, id)}:headers`;
+export const headersContext = (userId: string, id: string) => `${keyContext(userId, id)}:headers`;
 
 /** `extra_headers` column: header names in the clear (for display), values sealed. */
-type StoredHeaders = { names: string[]; sealed: SealedSecret };
+export type StoredHeaders = { names: string[]; sealed: SealedSecret };
 
 const isKind = (k: string): k is ProviderKind => (PROVIDER_KINDS as readonly string[]).includes(k);
 const parseStoredHeaders = (raw: string | null): StoredHeaders | null =>

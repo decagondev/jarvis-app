@@ -9,7 +9,7 @@ import { assistantsQuery, settingsWith, useAssistants } from "../assistants/useA
 import { CONVERSATIONS_KEY } from "../conversations/useConversations";
 import { connectionsQuery, useConnections } from "../providers/useConnections";
 import { modelsKey } from "../providers/useModels";
-import { settingsQuery, useSettings } from "../settings/useSettings";
+import { SAVE_SETTINGS_KEY, settingsQuery, useSettings } from "../settings/useSettings";
 import type { StreamFn } from "./useChat";
 
 /**
@@ -17,8 +17,14 @@ import type { StreamFn } from "./useChat";
  * connection such as Ollama on this computer (S12). Both yield the same events.
  *
  * The choice waits for the settings, assistants and connections to load (BUG-029): sent too early, a
- * browser-direct turn would otherwise go to the server, which refuses it.
+ * browser-direct turn would otherwise go to the server, which refuses it. It also waits for a settings save
+ * in flight (BUG-031): the page shows a new default model at once, but the server must have it first.
  */
+/** Resolves once `done()` is true, checking every 25 ms, and gives up waiting after `maxMs`. */
+export async function settled(done: () => boolean, maxMs = 5_000) {
+  for (let waited = 0; !done() && waited < maxMs; waited += 25) await new Promise((r) => setTimeout(r, 25));
+}
+
 export function useTurnStream(): StreamFn {
   // Subscribed so the lists stay loaded and fresh while the chat is on screen.
   useSettings();
@@ -29,6 +35,7 @@ export function useTurnStream(): StreamFn {
   return useCallback<StreamFn>(
     (body, signal) =>
       (async function* () {
+        await settled(() => qc.isMutating({ mutationKey: SAVE_SETTINGS_KEY }) === 0);
         const [settings, assistants, list, location] = await Promise.all([
           qc.ensureQueryData(settingsQuery).catch(() => undefined),
           qc.ensureQueryData(assistantsQuery).catch(() => undefined),

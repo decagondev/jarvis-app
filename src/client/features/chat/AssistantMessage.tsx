@@ -109,6 +109,7 @@ export function AssistantMessage({
               {typeof firstAudio === "number" ? ` · first audio ${firstAudio} ms` : ""}
             </span>
           )}
+          {message.fallback && <span className="w-full text-muted">Fallback: {message.fallback}.</span>}
         </div>
       )}
     </div>

@@ -7,7 +7,8 @@ import type { AppEnv } from "../types";
  * so a route added later is protected unless someone deliberately lists it here (route-table test).
  */
 const PUBLIC_EXACT = new Set(["/api/health", "/api/config"]);
-const PUBLIC_PREFIXES = ["/api/auth/"];
+// /api/admin/ answers 404 unless a rotation token is set, and then needs it (S27: admin.routes.ts).
+const PUBLIC_PREFIXES = ["/api/auth/", "/api/admin/"];
 
 export const isPublicPath = (path: string) => PUBLIC_EXACT.has(path) || PUBLIC_PREFIXES.some((p) => path.startsWith(p));
 

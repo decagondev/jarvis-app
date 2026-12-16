@@ -20,6 +20,7 @@
     "eval:gate": "node scripts/eval/gate.mjs",
     "app:audit": "node scripts/app/audit.mjs",
     "deploy": "node scripts/deploy/deploy.mjs",
+    "vault:rotate": "node scripts/vault/rotate.mjs",
     "site:build": "node scripts/site/build.mjs",
     "site:dev": "node scripts/site/dev.mjs",
     "site:audit": "node scripts/site/audit.mjs",

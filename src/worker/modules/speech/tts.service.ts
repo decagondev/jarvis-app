@@ -1,4 +1,5 @@
 import type { ProviderError } from "../../../shared/errors";
+import { RETRY_KINDS, type RetryOptions, withRetry } from "../../../shared/net/retry";
 import { type SpeechAudio, SpeechError, type VoiceInfo } from "../../../shared/ports/speech";
 import { ELEVENLABS_VOICE_ID, type TtsEngineId } from "../../../shared/speech/tts-engines";
 import type { Settings } from "../../../shared/validators/settings";
@@ -6,7 +7,12 @@ import type { ResolvedConnection } from "../../providers/registry";
 import type { SpeechDeps, SpeechEngineRegistry, TtsEngine } from "../../speech/registry";
 import { type ConnectionsDeps, connectionsService } from "../connections/connections.service";
 
-type Deps = { connections: ConnectionsDeps; speech: SpeechEngineRegistry; speechDeps: SpeechDeps };
+type Deps = {
+  connections: ConnectionsDeps;
+  speech: SpeechEngineRegistry;
+  speechDeps: SpeechDeps;
+  retry?: RetryOptions;
+};
 
 export type TtsFailure =
   | { ok: false; error: "no_connection" | "no_voice"; message: string }
@@ -77,12 +83,19 @@ export async function speakForUser(
   const model =
     settings.ttsModel && r.engine.models.includes(settings.ttsModel) ? settings.ttsModel : r.engine.models[0];
   try {
-    const audio = await r.engine
-      .createTextToSpeech(r.conn, deps.speechDeps)
-      .synthesize(input.text, { model, voice, speed: settings.ttsRate }, signal);
+    // Speaking the same text again is safe, so a busy or flaky provider gets two more tries (S27).
+    const tts = r.engine.createTextToSpeech(r.conn, deps.speechDeps);
+    const audio = await withRetry(
+      () => tts.synthesize(input.text, { model, voice, speed: settings.ttsRate }, signal),
+      retryableSpeech,
+      { signal, ...deps.retry },
+    );
     return { ok: true, audio, engine: r.id };
   } catch (error) {
     if (error instanceof SpeechError) return { ok: false, error: "provider_error", providerError: error.error };
     throw error;
   }
 }
+
+/** A speech failure worth another try: the provider was busy, broken or unreachable. */
+const retryableSpeech = (error: unknown) => error instanceof SpeechError && RETRY_KINDS.includes(error.error.kind);

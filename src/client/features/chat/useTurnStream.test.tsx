@@ -140,3 +140,58 @@ describe("where a turn runs (S12)", () => {
     expect(paths.some((p) => p.startsWith("localhost:11434"))).toBe(false);
   });
 });
+
+describe("a turn sent while settings are saving (BUG-031)", () => {
+  it("waits for the save to reach the server before the turn starts", async () => {
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { renderHook, act } = await import("@testing-library/react");
+    const { useSaveSettings } = await import("../settings/useSettings");
+    const { useTurnStream } = await import("./useTurnStream");
+    const order: string[] = [];
+    let finishSave!: () => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "http://localhost");
+        const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+        if (url.pathname === "/api/settings" && method === "PUT") {
+          order.push("save started");
+          await new Promise<void>((r) => {
+            finishSave = r;
+          });
+          order.push("save done");
+          return Response.json({ theme: "system", defaultConnectionId: "c1", defaultModelId: "gpt-x" });
+        }
+        if (url.pathname === "/api/settings")
+          return Response.json({ theme: "system", defaultConnectionId: null, defaultModelId: null });
+        if (url.pathname === "/api/assistants") return Response.json({ assistants: [], activeId: null });
+        if (url.pathname === "/api/connections") return Response.json([]);
+        if (url.pathname === "/api/chat") {
+          order.push("turn sent");
+          return Response.json({ error: "no_model", message: "stop here" }, { status: 400 });
+        }
+        return Response.json({}, { status: 404 });
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => ({ save: useSaveSettings(), stream: useTurnStream() }), {
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    act(() => result.current.save.mutate({ defaultModelId: "gpt-x" }));
+    await vi.waitFor(() => expect(order).toEqual(["save started"]));
+    const turn = (async () => {
+      try {
+        for await (const _ of result.current.stream({ content: "Hi" }, new AbortController().signal)) {
+          // drain
+        }
+      } catch {
+        // the stub answers no_model
+      }
+    })();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(order).toEqual(["save started"]);
+    finishSave();
+    await turn;
+    expect(order).toEqual(["save started", "save done", "turn sent"]);
+  });
+});

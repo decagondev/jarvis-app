@@ -3,6 +3,8 @@ import { DEFAULT_SETTINGS, type Settings, type SettingsUpdate } from "../../../s
 import { api } from "../../lib/api";
 
 export const SETTINGS_KEY = ["settings"] as const;
+/** Every settings save carries this key, so a turn can wait for one in flight (BUG-031). */
+export const SAVE_SETTINGS_KEY = ["settings", "save"] as const;
 
 export const settingsQuery = queryOptions({
   queryKey: SETTINGS_KEY,
@@ -19,6 +21,7 @@ export function useSettings() {
 export function useSaveSettings() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: SAVE_SETTINGS_KEY,
     mutationFn: async (next: SettingsUpdate): Promise<Settings> => {
       const res = await api.api.settings.$put({ json: next });
       if (!res.ok) throw new Error(`Saving settings failed (${res.status})`);

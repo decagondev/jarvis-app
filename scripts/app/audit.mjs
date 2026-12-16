@@ -934,6 +934,9 @@ try {
       await asst.getByLabel("Temperature", { exact: true }).selectOption("0.2");
       await asst.getByLabel("Model connection").selectOption({ label: "Fake local (Custom (OpenAI-compatible))" });
       await asst.getByRole("radio", { name: /^fake-model(?!-)/ }).check();
+      // S27: a fallback model for when fake-model is busy.
+      await asst.getByLabel("Fallback 1 connection").selectOption({ label: "Fake local (Custom (OpenAI-compatible))" });
+      await asst.getByLabel("Fallback 1 model").fill("fake-model-large");
       await axe(page, "assistant dialog");
       await shot(page, `assistant-dialog-${scheme}-${width}`);
       await asst.getByRole("button", { name: "Save" }).click();
@@ -978,6 +981,21 @@ try {
         fake.state.last.system.startsWith("AUDIT-PERSONA"),
         "a conversation keeps the assistant it started with after switching",
       );
+      // S27: fake-model answers 429, so the assistant's fallback takes the turn and the reply says so.
+      await page.getByRole("button", { name: "Send", exact: true }).waitFor();
+      await page.getByLabel("Message Jarvis").fill("overload check");
+      await page.keyboard.press("Enter");
+      await convo.getByText(/You said: "overload check"/).waitFor();
+      const fellBack = await convo
+        .getByText(/^Fallback: /)
+        .last()
+        .textContent({ timeout: 5_000 })
+        .catch(() => null);
+      check(
+        fellBack === "Fallback: fake-model on Fake local was rate limited, so fake-model-large answered.",
+        `a rate-limited model hands the turn to the assistant's fallback, and the reply names it (${fellBack})`,
+      );
+      check(fake.state.last.model === "fake-model-large", `the fallback model answered (${fake.state.last.model})`);
       // S23: tools. In this conversation (Audit Coder, through the Worker) the calculator runs between rounds and
       // shows above the reply; a timer runs on this device and chimes. Then a browser-direct turn runs the same loop.
       // Stop replaces Send while a reply streams; a message typed then would not be sent.

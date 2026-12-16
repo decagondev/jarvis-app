@@ -17,6 +17,9 @@ describe("route guard (S04)", () => {
     expect(isPublicPath("/api/me")).toBe(false);
     expect(isPublicPath("/api/healthz")).toBe(false);
     expect(isPublicPath("/api/authority")).toBe(false);
+    // Token-guarded, and a 404 without the token (S27).
+    expect(isPublicPath("/api/admin/vault")).toBe(true);
+    expect(isPublicPath("/api/administrator")).toBe(false);
   });
 
   it("finds the app's API routes to check", () => {

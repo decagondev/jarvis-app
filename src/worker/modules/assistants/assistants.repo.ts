@@ -21,6 +21,7 @@ export const toAssistantView = (r: AssistantRow): AssistantView => ({
   wakeWord: r.wakeWord,
   tools: r.tools ? [...new Set(r.tools)] : null,
   memoryScope: r.memoryScope,
+  fallbacks: r.fallbacks?.length ? r.fallbacks : null,
   createdAt: r.createdAt.getTime(),
   updatedAt: r.updatedAt.getTime(),
 });
@@ -55,6 +56,7 @@ export function assistantsRepo(db: Db) {
         wakeWord: input.wakeWord ?? null,
         tools: input.tools ?? null,
         memoryScope: input.memoryScope ?? "shared",
+        fallbacks: input.fallbacks?.length ? input.fallbacks : null,
         createdAt: now,
         updatedAt: now,
       };

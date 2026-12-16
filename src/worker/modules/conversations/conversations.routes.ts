@@ -9,6 +9,7 @@ import {
   saveReplySchema,
   trimReplySchema,
 } from "../../../shared/validators/conversations";
+import { rateLimit } from "../../middleware/rate-limit";
 import type { AuthedEnv } from "../../types";
 import { turnAssistant } from "../assistants/turn-assistant";
 import { personaWithMemory } from "../memories/turn-memory";
@@ -26,7 +27,7 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
   })
   // Browser-direct turns (S12): the browser calls the model, the server still owns history. Records the
   // user's message (or drops the last reply to regenerate) and returns the stored history to send.
-  .post("/turns", zValidator("json", chatRequestSchema), async (c) => {
+  .post("/turns", rateLimit("chat"), zValidator("json", chatRequestSchema), async (c) => {
     const db = c.get("db");
     const userId = c.get("user").id;
     const body = c.req.valid("json");

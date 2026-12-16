@@ -70,11 +70,11 @@ function fakeEngines() {
   return { engines, spoken, finishSentence, say: (t: string) => act(() => h?.onFinal(t)) };
 }
 
-function renderChat(engines: VoiceEngines, voice: Partial<VoicePrefs> = {}) {
+function renderChat(engines: VoiceEngines, voice: Partial<VoicePrefs> = {}, stream: StreamFn = reply) {
   renderWithProviders(
     <VoiceEnginesProvider engines={engines}>
       <main>
-        <ChatPanel stream={reply} empty={<p>Say hello</p>} voice={{ ...DEFAULT_VOICE_PREFS, ...voice }} />
+        <ChatPanel stream={stream} empty={<p>Say hello</p>} voice={{ ...DEFAULT_VOICE_PREFS, ...voice }} />
       </main>
     </VoiceEnginesProvider>,
   );
@@ -436,5 +436,52 @@ describe("barge-in (S20)", () => {
     await act(async () => vad?.onSpeechEnd());
     await waitFor(() => expect(screen.getByText("Actually, a joke")).toBeTruthy());
     expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+});
+
+describe("spoken errors (S27)", () => {
+  const failing: StreamFn = async function* () {
+    yield META;
+    yield { event: "error", data: { kind: "rate_limit", message: "429 from upstream: slow down" } };
+  };
+
+  async function talk(say: (t: string) => Promise<void> | void, text: string) {
+    const mic = screen.getByRole("button", { name: "Hold to talk" });
+    await act(async () => {
+      fireEvent.pointerDown(mic, { button: 0, pointerId: 1 });
+    });
+    await say(text);
+    await act(async () => {
+      fireEvent.pointerUp(mic, { pointerId: 1 });
+    });
+  }
+
+  it("says briefly that a spoken turn failed, never the provider's own message", async () => {
+    const f = fakeEngines();
+    renderChat(f.engines, {}, failing);
+    await talk(f.say, "Hello");
+    await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual(["The model is busy right now."]));
+    await f.finishSentence();
+    await waitFor(() =>
+      expect(f.spoken.map((s) => s.text)).toEqual(["The model is busy right now.", "Try again in a moment."]),
+    );
+    expect(await screen.findByText(/rate limiting you/)).toBeTruthy();
+  });
+
+  it("stays quiet for a typed turn, or when spoken replies are off", async () => {
+    const f = fakeEngines();
+    renderChat(f.engines, {}, failing);
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Jarvis" }), { target: { value: "Typed" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+    await screen.findByText(/rate limiting you/);
+    expect(f.spoken).toEqual([]);
+    cleanup();
+    const g = fakeEngines();
+    renderChat(g.engines, { autoSpeak: "never" }, failing);
+    await talk(g.say, "Hello");
+    await screen.findByText(/rate limiting you/);
+    expect(g.spoken).toEqual([]);
   });
 });

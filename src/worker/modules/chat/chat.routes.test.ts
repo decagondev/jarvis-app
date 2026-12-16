@@ -394,3 +394,156 @@ describe("tools in a chat turn (S23)", () => {
     expect("tools" in bodies[0]).toBe(false);
   });
 });
+
+describe("S27 resilience: fallbacks and rate limits", () => {
+  async function withFallback(cookie: string) {
+    const res = await call(env, "/api/connections", {
+      method: "POST",
+      cookie,
+      json: { kind: "openai", label: "Backup", apiKey: KEY },
+    });
+    const backupId = (await res.json()).id as string;
+    const created = await call(env, "/api/assistants", {
+      method: "POST",
+      cookie,
+      json: { name: "Steady", systemPrompt: "Be brief.", fallbacks: [{ connectionId: backupId, model: "gpt-x" }] },
+    });
+    expect(created.status).toBe(201);
+    const steady = await created.json();
+    expect(steady.fallbacks).toEqual([{ connectionId: backupId, model: "gpt-x" }]);
+    await call(env, "/api/settings", { method: "PUT", cookie, json: { assistantId: steady.id } });
+    return backupId;
+  }
+
+  it("answers from the fallback when the primary is rate limited, and says so", async () => {
+    const { cookie } = await setup();
+    const backupId = await withFallback(cookie);
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(String(url));
+        if (String(url).includes("groq"))
+          return new Response(JSON.stringify({ error: { message: "slow down" } }), { status: 429 });
+        return new Response(openAIWire.reply(["Back", "up"]), { headers: { "content-type": "text/event-stream" } });
+      }),
+    );
+    const evs = await events(await chat(cookie, HI));
+    expect(evs.map((e) => e.event)).toEqual(["meta", "fallback", "delta", "delta", "usage", "done"]);
+    expect(evs[1].data).toEqual({
+      from: { connectionLabel: "Fast", model: "llama-x" },
+      to: { connectionId: backupId, connectionLabel: "Backup", providerKind: "openai", model: "gpt-x" },
+      reason: "rate_limit",
+    });
+    expect(urls).toHaveLength(2);
+    const conversationId = (evs[0].data as { conversationId: string }).conversationId;
+    const saved = await env.DB.prepare(
+      "SELECT provider_kind, model_id, content FROM messages WHERE conversation_id = ? AND role = 'assistant'",
+    )
+      .bind(conversationId)
+      .first();
+    expect(saved).toEqual({ provider_kind: "openai", model_id: "gpt-x", content: "Backup" });
+    const usage = await env.DB.prepare(
+      "SELECT provider, model, connection_id FROM usage_events WHERE kind = 'chat'",
+    ).first();
+    expect(usage).toEqual({ provider: "openai", model: "gpt-x", connection_id: backupId });
+  });
+
+  it("does not fall back when the primary refuses the request itself", async () => {
+    const { cookie } = await setup();
+    await withFallback(cookie);
+    const fetchMock = stubProvider(JSON.stringify({ error: { message: "bad key" } }), 401);
+    const evs = await events(await chat(cookie, HI));
+    expect(evs.some((e) => e.event === "fallback")).toBe(false);
+    expect(evs.find((e) => e.event === "error")?.data).toMatchObject({ kind: "auth" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a fallback that is not the caller's own chat connection", async () => {
+    const { cookie } = await setup();
+    const { cookie: bob } = await signUp(env, "bob@example.com");
+    const theirs = await call(env, "/api/connections", {
+      method: "POST",
+      cookie: bob,
+      json: { kind: "openai", label: "Bob's", apiKey: KEY },
+    });
+    const bobId = (await theirs.json()).id as string;
+    const local = await call(env, "/api/connections", {
+      method: "POST",
+      cookie,
+      json: { kind: "ollama", label: "My Mac", baseUrl: "http://localhost:11434/v1/", transport: "browser" },
+    });
+    const browserId = (await local.json()).id as string;
+    for (const connectionId of [bobId, "missing", browserId]) {
+      const res = await call(env, "/api/assistants", {
+        method: "POST",
+        cookie,
+        json: { name: "Sneaky", systemPrompt: "x", fallbacks: [{ connectionId, model: "gpt-x" }] },
+      });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain("fallbacks");
+    }
+  });
+
+  it("skips a fallback whose connection was deleted, without breaking the turn", async () => {
+    const { cookie } = await setup();
+    const backupId = await withFallback(cookie);
+    await call(env, `/api/connections/${backupId}`, { method: "DELETE", cookie });
+    stubProvider();
+    const evs = await events(await chat(cookie, HI));
+    expect(evs.map((e) => e.event)).toEqual(["meta", "delta", "delta", "usage", "done"]);
+  });
+
+  async function userId(email: string) {
+    const row = await env.DB.prepare("SELECT id FROM user WHERE email = ?").bind(email).first<{ id: string }>();
+    return row?.id as string;
+  }
+
+  /** Fills the user's chat bucket for this minute and the next, so the test can't straddle a window edge. */
+  async function exhaust(id: string, bucket = "chat", count = 30) {
+    const start = Date.now() - (Date.now() % 60_000);
+    for (const w of [start, start + 60_000])
+      env.DB.exec(
+        `INSERT INTO rate_limits (user_id, bucket, window_start, count) VALUES ('${id}', '${bucket}', ${w}, ${count})`,
+      );
+  }
+
+  it("answers 429 with Retry-After once the user passes the chat limit, per user", async () => {
+    const { cookie } = await setup();
+    const fetchMock = stubProvider();
+    await exhaust(await userId("ada@example.com"));
+    const res = await chat(cookie, HI);
+    expect(res.status).toBe(429);
+    const retry = Number(res.headers.get("retry-after"));
+    expect(retry).toBeGreaterThanOrEqual(1);
+    expect(retry).toBeLessThanOrEqual(120);
+    expect(await res.json()).toMatchObject({ error: "rate_limited", retryAfter: retry });
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Browser-direct turns count against the same bucket.
+    const turns = await call(env, "/api/conversations/turns", { method: "POST", cookie, json: {} });
+    expect(turns.status).toBe(429);
+
+    // Someone else is unaffected.
+    const { cookie: bob } = await signUp(env, "bob@example.com");
+    const theirs = await chat(bob, HI);
+    expect(theirs.status).not.toBe(429);
+  });
+
+  it("counts requests and allows the last one under the limit", async () => {
+    const { cookie } = await setup();
+    stubProvider();
+    await exhaust(await userId("ada@example.com"), "chat", 28);
+    expect((await chat(cookie, HI)).status).toBe(200);
+    const row = await env.DB.prepare("SELECT MAX(count) AS c FROM rate_limits WHERE bucket = 'chat'").first<{
+      c: number;
+    }>();
+    expect(row?.c).toBe(29);
+  });
+
+  it("limits the web routes too", async () => {
+    const { cookie } = await setup();
+    await exhaust(await userId("ada@example.com"), "web", 60);
+    const res = await call(env, "/api/web/weather", { method: "POST", cookie, json: { place: "Paris" } });
+    expect(res.status).toBe(429);
+  });
+});

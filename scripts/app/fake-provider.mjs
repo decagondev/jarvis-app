@@ -35,6 +35,12 @@ export function startFakeProvider(port) {
       const lastMessage = body.messages.at(-1);
       const last = lastMessage?.content ?? "";
       const slow = /slow/i.test(last);
+      // S27: "overload" makes fake-model answer 429, so an assistant's fallback model takes the turn.
+      if (/\boverload\b/i.test(last) && body.model === "fake-model") {
+        res.writeHead(429, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "fake-model is overloaded" } }));
+        return;
+      }
       // S23: with tools offered, "times" asks for the calculator and "timer" for a 3-second timer (S24: "remember"
       // saves a fact); the next
       // request (ending with the tool's result) answers with it.

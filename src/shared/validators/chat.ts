@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ProviderError } from "../errors";
+import type { ProviderError, ProviderErrorKind } from "../errors";
 import type { FinishReason } from "../ports/chat";
 import type { ToolRun } from "../ports/tools";
 
@@ -43,6 +43,15 @@ export type ChatStreamEvent =
       };
     }
   | { event: "delta"; data: { text: string } }
+  /** S27: the assistant's model failed before answering, and a fallback answers instead. */
+  | {
+      event: "fallback";
+      data: {
+        from: { connectionLabel: string; model: string };
+        to: { connectionId: string; connectionLabel: string; providerKind: string; model: string };
+        reason: ProviderErrorKind;
+      };
+    }
   /** A tool call as it ran (S23); a `client` tool (a timer) is carried out by the page on receipt. */
   | { event: "tool"; data: ToolRun }
   | { event: "usage"; data: { inputTokens: number; outputTokens: number } }
@@ -51,6 +60,6 @@ export type ChatStreamEvent =
 
 /** Errors `/api/chat` answers with before any stream starts. */
 export type ChatStartError = {
-  error: "no_model" | "not_found" | "invalid_input" | "vault_not_configured" | "key_unreadable";
+  error: "no_model" | "not_found" | "invalid_input" | "vault_not_configured" | "key_unreadable" | "rate_limited";
   message?: string;
 };
