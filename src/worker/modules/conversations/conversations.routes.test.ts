@@ -99,4 +99,69 @@ describe("/api/conversations (S11)", () => {
     env = await createTestEnv();
     expect((await call(env, "/api/conversations")).status).toBe(401);
   });
+
+  describe("browser-direct turns (S12)", () => {
+    const turn = (cookie: string, json: unknown) =>
+      call(env, "/api/conversations/turns", { method: "POST", cookie, json });
+    const save = (cookie: string, id: string, json: unknown) =>
+      call(env, `/api/conversations/${id}/messages`, { method: "POST", cookie, json });
+    const REPLY = {
+      content: "Porto",
+      partial: false,
+      providerKind: "ollama",
+      modelId: "llama3",
+      ttftMs: 40,
+      latencyMs: 300,
+    };
+
+    it("creates a conversation, records the message, and returns the stored history", async () => {
+      const { ada } = await seed();
+      const res = await turn(ada.cookie, { content: "Where next?" });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.conversation.title).toBe("Where next?");
+      expect(body.history).toEqual([{ role: "user", content: "Where next?" }]);
+
+      const saved = await save(ada.cookie, body.conversation.id, REPLY);
+      expect(saved.status).toBe(201);
+      expect(await saved.json()).toMatchObject({
+        role: "assistant",
+        content: "Porto",
+        modelId: "llama3",
+        partial: false,
+      });
+
+      const next = await (
+        await turn(ada.cookie, { conversationId: body.conversation.id, content: "And after?" })
+      ).json();
+      expect(next.history).toEqual([
+        { role: "user", content: "Where next?" },
+        { role: "assistant", content: "Porto" },
+        { role: "user", content: "And after?" },
+      ]);
+    });
+
+    it("regenerate drops the last reply", async () => {
+      const { ada, a1 } = await seed();
+      const body = await (await turn(ada.cookie, { conversationId: a1.id, regenerate: true })).json();
+      expect(body.history).toEqual([{ role: "user", content: "Where should I go in May?" }]);
+    });
+
+    it("saves a stopped reply as partial and validates replies", async () => {
+      const { ada, a1, repo } = await seed();
+      expect((await save(ada.cookie, a1.id, { ...REPLY, partial: true })).status).toBe(201);
+      expect((await repo.messages(a1.id)).at(-1)).toMatchObject({ content: "Porto", partial: true });
+      for (const json of [{}, { content: "", partial: false }, { content: "x" }, { ...REPLY, ttftMs: -1 }]) {
+        expect((await save(ada.cookie, a1.id, json)).status).toBe(400);
+      }
+    });
+
+    it("never adds to another user's conversation (IDOR)", async () => {
+      const { bob, a1, repo } = await seed();
+      expect((await turn(bob.cookie, { conversationId: a1.id, content: "leak?" })).status).toBe(404);
+      expect((await turn(bob.cookie, { conversationId: a1.id, regenerate: true })).status).toBe(404);
+      expect((await save(bob.cookie, a1.id, REPLY)).status).toBe(404);
+      expect(await repo.messages(a1.id)).toHaveLength(2);
+    });
+  });
 });

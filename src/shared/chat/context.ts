@@ -35,3 +35,6 @@ export function titleFrom(text: string, max = 60): string {
   const space = cut.lastIndexOf(" ");
   return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:!?-]+$/, "")}…`;
 }
+
+/** Room to leave in the window: the reply plus the system prompt (about four characters per token). */
+export const replyReserve = (maxTokens: number, system: string) => maxTokens + Math.ceil(system.length / 4);

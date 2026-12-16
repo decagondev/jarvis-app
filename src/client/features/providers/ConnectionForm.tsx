@@ -1,5 +1,5 @@
 import { type FormEvent, useId, useState } from "react";
-import { PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind } from "../../../shared/providers/presets";
+import { PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind, type Transport } from "../../../shared/providers/presets";
 import {
   type ConnectionView,
   type CreateConnectionInput,
@@ -10,7 +10,7 @@ import {
 } from "../../../shared/validators/connections";
 import { TextField } from "../../components/TextField";
 
-type Field = "kind" | "label" | "apiKey" | "baseUrl" | "headers" | "form";
+type Field = "kind" | "label" | "apiKey" | "baseUrl" | "headers" | "transport" | "form";
 type Errors = Partial<Record<Field, string>>;
 
 export type ConnectionFormValues =
@@ -18,7 +18,7 @@ export type ConnectionFormValues =
 
 const fieldOf = (path: PropertyKey[]): Field => {
   const head = String(path[0] ?? "form");
-  return (["kind", "label", "apiKey", "baseUrl", "headers"].includes(head) ? head : "form") as Field;
+  return (["kind", "label", "apiKey", "baseUrl", "headers", "transport"].includes(head) ? head : "form") as Field;
 };
 
 /**
@@ -36,6 +36,9 @@ export function ConnectionForm(props: {
   const preset = PROVIDER_PRESETS[kind];
   const headersId = useId();
   const existing = props.existing;
+  const [transport, setTransport] = useState<Transport>(existing?.transport ?? "server");
+  const browser = transport === "browser";
+  const takesHeaders = preset.allowHeaders && !browser;
 
   const fail = (issues: { path: PropertyKey[]; message: string }[]) => {
     const next: Errors = {};
@@ -48,7 +51,7 @@ export function ConnectionForm(props: {
     const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     const blank = (v: string | undefined) => (v?.trim() ? v.trim() : undefined);
     let headers: Record<string, string> | undefined;
-    if (preset.allowHeaders && data.headers !== undefined) {
+    if (takesHeaders && data.headers !== undefined) {
       const parsed = parseHeaderLines(data.headers);
       if ("error" in parsed) return setErrors({ headers: parsed.error });
       headers = parsed.headers;
@@ -84,6 +87,7 @@ export function ConnectionForm(props: {
       apiKey: blank(data.apiKey),
       baseUrl: preset.baseUrl === "required" ? blank(data.baseUrl) : undefined,
       headers: headers && Object.keys(headers).length > 0 ? headers : undefined,
+      transport: preset.transports.length > 1 ? transport : undefined,
     });
     if (!parsed.success) return fail(parsed.error.issues);
     setErrors({});
@@ -118,6 +122,7 @@ export function ConnectionForm(props: {
             value={kind}
             onChange={(e) => {
               setKind(e.target.value as ProviderKind);
+              setTransport("server");
               setErrors({});
             }}
           >
@@ -129,7 +134,45 @@ export function ConnectionForm(props: {
           </select>
         </div>
       )}
-      {preset.help && <p className="m-0 text-sm text-muted">{preset.help}</p>}
+      {!existing && preset.transports.length > 1 && (
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="mb-1 text-sm font-medium">Where Jarvis calls it from</legend>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="transport"
+              value="server"
+              checked={!browser}
+              onChange={() => setTransport("server")}
+            />
+            <span>Through the server (a public or tunnelled address)</span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="transport"
+              value="browser"
+              checked={browser}
+              onChange={() => setTransport("browser")}
+            />
+            <span>From this browser (a server on this computer or your network)</span>
+          </label>
+        </fieldset>
+      )}
+      {(browser ? preset.browserHelp : preset.help) && (
+        <p className="m-0 text-sm text-muted">
+          {browser ? preset.browserHelp : preset.help}
+          {preset.guideUrl && (
+            <>
+              {" "}
+              <a href={preset.guideUrl} target="_blank" rel="noreferrer">
+                Setup guide
+              </a>
+              .
+            </>
+          )}
+        </p>
+      )}
       <TextField
         key={`label-${kind}`}
         name="label"
@@ -144,28 +187,35 @@ export function ConnectionForm(props: {
           label="Base URL"
           type="url"
           autoComplete="off"
+          key={`baseUrl-${kind}-${transport}`}
           defaultValue={existing?.baseUrl ?? ""}
-          placeholder={preset.defaultBaseUrl}
-          hint="Must be a public https:// address."
+          placeholder={browser ? preset.browserBaseUrl : preset.defaultBaseUrl}
+          hint={
+            browser
+              ? "This browser calls it directly, so http://localhost works. The server never calls it."
+              : "Must be a public https:// address."
+          }
           error={errorFor("baseUrl")}
         />
       )}
-      <TextField
-        name="apiKey"
-        label={`${existing ? "New API key" : "API key"}${preset.keyRequired ? "" : " (optional)"}`}
-        type="password"
-        autoComplete="off"
-        placeholder={existing ? "Leave blank to keep the current key" : preset.keyPlaceholder}
-        error={errorFor("apiKey")}
-        hint={keyHint}
-      />
-      {existing && !preset.keyRequired && existing.keyHint && (
+      {!browser && (
+        <TextField
+          name="apiKey"
+          label={`${existing ? "New API key" : "API key"}${preset.keyRequired ? "" : " (optional)"}`}
+          type="password"
+          autoComplete="off"
+          placeholder={existing ? "Leave blank to keep the current key" : preset.keyPlaceholder}
+          error={errorFor("apiKey")}
+          hint={keyHint}
+        />
+      )}
+      {!browser && existing && !preset.keyRequired && existing.keyHint && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="clearKey" />
           Remove the stored key
         </label>
       )}
-      {preset.allowHeaders && (
+      {takesHeaders && (
         <div className="flex flex-col gap-1">
           <label htmlFor={headersId} className="text-sm font-medium">
             Extra headers (optional)

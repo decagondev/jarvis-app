@@ -11,7 +11,13 @@ export const PROVIDER_ERROR_KINDS = [
 export type ProviderErrorKind = (typeof PROVIDER_ERROR_KINDS)[number];
 
 /** A failure safe to show: a kind and a short message. Never contains a key or a raw response body. */
-export type ProviderError = { kind: ProviderErrorKind; message: string; httpStatus?: number };
+export type ProviderError = {
+  kind: ProviderErrorKind;
+  message: string;
+  httpStatus?: number;
+  /** Extra advice shown after the friendly message (for example how to let the browser reach Ollama). */
+  hint?: string;
+};
 
 export const FRIENDLY_ERRORS: Record<ProviderErrorKind, string> = {
   auth: "The provider rejected your API key. Check the connection in Settings.",

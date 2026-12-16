@@ -1,5 +1,5 @@
-import { FRIENDLY_ERRORS, type ProviderError, providerErrorFromHttp } from "../../../shared/errors";
-import type { FetchLike } from "./test-request";
+import { FRIENDLY_ERRORS, type ProviderError, providerErrorFromHttp } from "../../errors";
+import type { FetchLike } from "./url";
 
 /** Time allowed for the provider to start answering (headers). Streaming itself has no wall-clock cap. */
 export const CONNECT_TIMEOUT_MS = 60_000;

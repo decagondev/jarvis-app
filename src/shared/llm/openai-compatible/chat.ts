@@ -1,8 +1,8 @@
-import type { ChatEvent, ChatModel, ChatRequest } from "../../../shared/ports/chat";
-import { parseOpenAIChatStream } from "../../../shared/streaming/openai-sse";
-import { decodeSse } from "../../../shared/streaming/sse";
+import type { ChatEvent, ChatModel, ChatRequest } from "../../ports/chat";
+import { parseOpenAIChatStream } from "../../streaming/openai-sse";
+import { decodeSse } from "../../streaming/sse";
 import { startStream } from "../http/stream-request";
-import { type FetchLike, joinUrl } from "../http/test-request";
+import { type FetchLike, joinUrl } from "../http/url";
 
 export type OpenAICompatibleChatOptions = {
   baseUrl: string;

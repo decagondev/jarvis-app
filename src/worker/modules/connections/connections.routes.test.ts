@@ -40,6 +40,7 @@ describe("provider connections (S06)", () => {
       "keyHint",
       "kind",
       "label",
+      "transport",
       "updatedAt",
     ]);
     const [row] = rawRows();

@@ -1,5 +1,5 @@
-import { CatalogError } from "../../../shared/ports/models";
-import type { FetchLike } from "./test-request";
+import { CatalogError } from "../../ports/models";
+import type { FetchLike } from "./url";
 
 export const CATALOG_TIMEOUT_MS = 15_000;
 const MAX_BYTES = 5_000_000;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_MESSAGE_CHARS } from "./chat";
 
 export const renameConversationSchema = z.object({
   title: z.string().trim().min(1, "Give the conversation a title").max(120, "Keep the title under 120 characters"),
@@ -20,3 +21,27 @@ export type StoredMessage = {
 };
 
 export type ConversationDetail = ConversationSummary & { messages: StoredMessage[] };
+
+const ms = z.number().int().min(0).max(3_600_000).nullable().optional();
+const tokens = z.number().int().min(0).max(10_000_000).nullable().optional();
+
+/** A reply produced in the browser (browser-direct connections, S12), saved after it streams. */
+export const saveReplySchema = z.object({
+  content: z
+    .string()
+    .min(1)
+    .max(MAX_MESSAGE_CHARS * 2),
+  partial: z.boolean(),
+  providerKind: z.string().max(40).nullable().optional(),
+  modelId: z.string().max(200).nullable().optional(),
+  ttftMs: ms,
+  latencyMs: ms,
+  inputTokens: tokens,
+  outputTokens: tokens,
+});
+export type SaveReplyInput = z.infer<typeof saveReplySchema>;
+
+export type PreparedTurnView = {
+  conversation: ConversationSummary;
+  history: { role: "user" | "assistant"; content: string }[];
+};

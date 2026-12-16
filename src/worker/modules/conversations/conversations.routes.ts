@@ -1,8 +1,14 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import { listConversationsQuery, renameConversationSchema } from "../../../shared/validators/conversations";
+import { chatRequestSchema } from "../../../shared/validators/chat";
+import {
+  listConversationsQuery,
+  renameConversationSchema,
+  saveReplySchema,
+} from "../../../shared/validators/conversations";
 import type { AuthedEnv } from "../../types";
 import { conversationsRepo, toStoredMessage } from "./conversations.repo";
+import { prepareTurn } from "./conversations.service";
 
 const notFound = { error: "not_found" as const };
 
@@ -11,6 +17,33 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
   .get("/", zValidator("query", listConversationsQuery), async (c) => {
     const { q } = c.req.valid("query");
     return c.json(await conversationsRepo(c.get("db")).list(c.get("user").id, q || undefined), 200);
+  })
+  // Browser-direct turns (S12): the browser calls the model, the server still owns history. Records the
+  // user's message (or drops the last reply to regenerate) and returns the stored history to send.
+  .post("/turns", zValidator("json", chatRequestSchema), async (c) => {
+    const turn = await prepareTurn(conversationsRepo(c.get("db")), c.get("user").id, c.req.valid("json"));
+    if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
+    return c.json({ conversation: turn.conversation, history: turn.history }, 200);
+  })
+  .post("/:id/messages", zValidator("json", saveReplySchema), async (c) => {
+    const repo = conversationsRepo(c.get("db"));
+    const conv = await repo.get(c.get("user").id, c.req.param("id"));
+    if (!conv) return c.json(notFound, 404);
+    const reply = c.req.valid("json");
+    const row = await repo.addMessage({
+      conversationId: conv.id,
+      role: "assistant",
+      content: reply.content,
+      partial: reply.partial,
+      providerKind: reply.providerKind ?? null,
+      modelId: reply.modelId ?? null,
+      ttftMs: reply.ttftMs ?? null,
+      latencyMs: reply.latencyMs ?? null,
+      inputTokens: reply.inputTokens ?? null,
+      outputTokens: reply.outputTokens ?? null,
+    });
+    await repo.touch(conv.id);
+    return c.json(toStoredMessage(row), 201);
   })
   .get("/:id", async (c) => {
     const repo = conversationsRepo(c.get("db"));

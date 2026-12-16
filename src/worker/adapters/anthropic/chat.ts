@@ -1,8 +1,8 @@
 import { DEFAULT_MAX_TOKENS } from "../../../shared/assistant/defaults";
+import { startStream } from "../../../shared/llm/http/stream-request";
 import type { ChatEvent, ChatModel, ChatRequest } from "../../../shared/ports/chat";
 import { parseAnthropicStream } from "../../../shared/streaming/anthropic-sse";
 import { decodeSse } from "../../../shared/streaming/sse";
-import { startStream } from "../http/stream-request";
 import { type FetchLike, joinUrl } from "../http/test-request";
 import { ANTHROPIC_VERSION } from "./tester";
 
