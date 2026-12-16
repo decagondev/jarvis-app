@@ -2,13 +2,12 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { stubApi } from "./test-utils/fetch";
 import { ADA, fakeAuthService, renderWithProviders } from "./test-utils/render";
 
 beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ status: "ok", db: "connected", timestamp: "2026-12-15T00:00:00.000Z" })),
-  );
+  window.history.replaceState(null, "", "/");
+  stubApi();
 });
 afterEach(() => {
   cleanup();
@@ -23,7 +22,7 @@ describe("App", () => {
 
   it("shows the signed-in user and the API health", async () => {
     renderWithProviders(<App />, fakeAuthService({ user: ADA }));
-    expect(await screen.findByText("Ada")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Hello, Ada." })).toBeTruthy();
     expect(await screen.findByText("API online · database connected")).toBeTruthy();
   });
 

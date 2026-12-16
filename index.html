@@ -4,7 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="color-scheme" content="light dark" />
     <title>Jarvis</title>
+    <script>
+      // Apply the remembered theme before first paint, so a dark-theme user never sees a light flash.
+      (() => {
+        try {
+          const t = localStorage.getItem("jarvis-theme");
+          if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+        } catch {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -189,3 +189,33 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S05 — App Shell, Design Tokens & Settings Layout (#16).**
+
+## Entry #008 — S05: App Shell, Design Tokens & Settings Layout (#16)
+**Date:** 2026-12-16 | **Slice(s):** `S05` | **Wave:** Wave 0 | **Status:** Completed
+
+### What Was Built
+- **Design tokens** (`src/client/styles/tokens.css`): `--jv-*` variables for light and dark themes, an OS-dark fallback when no theme is chosen, and reduced motion. Tailwind v4 is wired in through `@theme inline`, so utilities such as `bg-surface`, `text-muted` and `border-line` read the tokens. The devlog site (S30) will import the same file.
+- **Contrast test** (`tokens.test.ts`): computes WCAG contrast for 13 text/background pairs in each theme (AA, 4.5:1) and the focus ring against the canvas (3:1). It also checks that the OS-dark block matches the explicit dark block exactly.
+- **App shell** (`features/shell`): skip link, header with a conversations drawer toggle (`aria-expanded`) for small screens, Settings link and sign-out, a conversations sidebar with an empty state, and the main area wrapped in an error boundary. The assistant stage greets the user and shows API health.
+- **Tiny router** (`lib/router.tsx`): `navigate`, `usePathname` (`useSyncExternalStore`), `matchPath` and `Link`. There are only a handful of routes, so no router dependency.
+- **UI primitives** (`components/`): toast (a polite live region; errors stay until dismissed), dialog (native `<dialog>`), empty state and error boundary.
+- **Settings layout**: Providers, Voice, Assistants and Account tabs as a WAI-ARIA tablist. Arrow keys, Home and End move between tabs, and the URL follows the tab (`/settings/:tab`). The Account tab saves the theme to `/api/settings` and applies it at once. An inline script in `index.html` applies the remembered theme before first paint, so there's no light flash.
+- Sign-in screen restyled on the tokens.
+
+### Key Decisions & Trade-offs
+- **Tokens as CSS variables, Tailwind on top.** The tokens are the single source and Tailwind is only the delivery mechanism, so the static devlog site can use them without Tailwind.
+- **Theme lives on the account and in `localStorage`.** The account is the source of truth across devices. `localStorage` only prevents a flash on load.
+- **Contrast is checked from the tokens, not by axe.** jsdom has no layout, so axe runs with `color-contrast` off and the token test covers contrast instead.
+
+### Gotchas / Friction
+- Keying the error boundary by the full path remounted the settings page on every tab change, which threw away keyboard focus. The keyboard test caught it. The boundary is now keyed by the top-level section.
+- Biome needed `css.parser.tailwindDirectives` to parse `@theme`. It also rejects `tabIndex` on a tab panel; the panels always have content, so the attribute was dropped.
+
+### Verification
+- Gate green: 100 tests in 42 suites, covering contrast, router, toast, dialog, empty state, error boundary, shell landmarks, axe on the stage and on settings, the drawer, tab keyboard navigation with focus and URL, theme save and apply, and a theme saved on another device.
+- Mutation check: removing the focus call in tab navigation fails the keyboard test.
+- Build output checked: Tailwind utilities resolve to the tokens, and the dark-theme block and pre-paint theme script ship.
+- An in-browser visual pass is still to do; it will happen with the live deploy at the wave close-out.
+
+### Next Up
+- **S30 — Devlog Site Foundation (#44).**
