@@ -2,7 +2,7 @@
 
 Jarvis runs on Cloudflare, so its server cannot see `http://localhost:11434` on your computer. There are two ways to connect a model you run yourself. Pick one when you add the connection in **Settings → Providers**.
 
-| | From this browser | Through the server |
+| Question | From this browser | Through the server |
 |---|---|---|
 | Who calls the model | Your browser, directly | The Jarvis Worker |
 | Address | `http://localhost:11434/v1` or a LAN address | A public `https://` address, usually a tunnel |

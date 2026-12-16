@@ -19,6 +19,7 @@ A voice-first AI assistant on Cloudflare's edge. Talk to it, and it answers out 
 | [Methodology](docs/METHODOLOGY.md) | The slice loop, DoR/DoD, branching, commits, wave close-out |
 | [Devlog](docs/DEVLOG.md) | Living engineering journal |
 | [Bugs & mitigations](docs/BUGS_AND_MITIGATIONS.md) | Living risk register and bug log |
+| [Testing strategy](docs/TESTING.md) | Each test layer, what it can and cannot see, and the bugs it caught |
 | [Known gaps](docs/KNOWN_GAPS.md) | Deliberately deferred items |
 | [ADRs](docs/adr/) | Architecture decisions |
 | [Deployment](docs/DEPLOYMENT.md) | Deploy, smoke test, secrets, rollback |

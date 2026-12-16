@@ -600,3 +600,41 @@ A chronological engineering journal recording decisions, progress, surprises and
 ### Next Up
 - **S34:** engineering notes: the testing strategy page, known gaps, the ADR index and the check that every cited BUG and RISK id exists.
 
+
+## Entry #022 — S34: Engineering Notes (#48)
+**Date:** 2026-12-16 | **Slice(s):** `S34` | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **`docs/TESTING.md`**, the testing strategy. It covers the nine layers from static checks to the live smoke run. For each layer it says what the layer sees, what it cannot see, and which register bugs it caught, linked by id. It also states the rule that security-relevant tests are mutation-checked. The site serves it at `/engineering/testing/`.
+- **`docs/KNOWN_GAPS.md`** rewritten for where the app is now:
+  - nobody holds a copy of the production `VAULT_KEY`;
+  - browser-direct connections only reach models the browser can reach;
+  - saves that finish after the tab closes are capped at 60 KB;
+  - the context strategy drops the oldest messages;
+  - history search is a `LIKE`;
+  - there are no rate limits yet;
+  - the site's plan and quality pages are snapshots.
+
+  Each gap links its ADR, RISK id or guide.
+- **`docs/OLLAMA.md` is now a site page** (`/engineering/ollama/`), so links to it render as links.
+- **An "Engineering notes" block** on every engineering page links its sibling pages.
+- **`scripts/site/citations.test.mjs`** checks that every `BUG-NNN` and `RISK-NN` cited in the docs, the README, `src` and `scripts` exists in the register.
+
+### Key Decisions & Trade-offs
+- **Gaps are written down, not hidden.** Each one says what breaks, who it affects and what would close it, so a reader can judge the app's limits without reading code.
+- **The citation check excludes test files.** Tests use made-up ids on purpose.
+
+### Gotchas / Friction
+- The real-browser audit flagged `empty-table-header` on the new Ollama page. The comparison table's first header cell was blank. It is now "Question".
+- A quality snapshot that recorded a failure kept recording one ([BUG-018](BUGS_AND_MITIGATIONS.md)). The snapshot's own test run checks the snapshot being replaced, so the old failure kept failing it. `site:snapshot` now marks its run, and that check skips the "everything passed" assertion during it.
+
+### Verification
+- Gate green. Citing an id missing from the register fails the citation test (mutation check).
+- `pnpm site:audit` passed on all 49 pages in both themes at 1280 and 360 px. I checked the testing page by eye in screenshots.
+
+### Next Up
+- **Wave 1 close-out:**
+  - apply migrations 0002–0004 to production and deploy;
+  - run the smoke test and the live audit;
+  - walk the Stage 2 exit gate and write the retrospective;
+  - refresh the snapshots and publish the site.

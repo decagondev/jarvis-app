@@ -1,9 +1,9 @@
 {
   "snapshot": "2026-12-16",
-  "commit": "37295d1",
-  "total": 487,
-  "passed": 487,
-  "files": 49,
+  "commit": "3967e46",
+  "total": 489,
+  "passed": 489,
+  "files": 50,
   "layers": [
     {
       "id": "shared",
@@ -44,8 +44,8 @@
       "id": "site",
       "name": "Site generator",
       "how": "Every page, link and anchor of this site, axe on every page, the devlog and register parsers and the diagrams.",
-      "files": 5,
-      "tests": 75
+      "files": 6,
+      "tests": 77
     },
     {
       "id": "tooling",

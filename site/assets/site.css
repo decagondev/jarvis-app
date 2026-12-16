@@ -805,3 +805,27 @@ dialog::backdrop {
   margin: 0.25rem 0 0;
   color: var(--jv-text-muted);
 }
+
+/* Links between the engineering notes, under each one. */
+.related {
+  margin-top: 2.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--jv-border);
+}
+.related h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+}
+.related ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.related a[aria-current="page"] {
+  font-weight: 600;
+  color: var(--jv-text);
+  text-decoration: none;
+}
