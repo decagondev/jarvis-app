@@ -13,6 +13,7 @@ import { memoriesRoutes } from "./modules/memories/memories.routes";
 import { settingsRoutes } from "./modules/settings/settings.routes";
 import { sttRoutes } from "./modules/speech/stt.routes";
 import { ttsRoutes } from "./modules/speech/tts.routes";
+import { webRoutes } from "./modules/web/web.routes";
 import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>();
@@ -35,6 +36,7 @@ const apiRoutes = app
   .route("/conversations", conversationsRoutes)
   .route("/assistants", assistantsRoutes)
   .route("/memories", memoriesRoutes)
+  .route("/web", webRoutes)
   .route("/stt", sttRoutes)
   .route("/tts", ttsRoutes);
 

@@ -21,6 +21,8 @@ export const chatRequestSchema = z
     assistantId: z.string().min(1).max(100).optional(),
     /** The page's IANA time zone, for the date and time tool (S23); unknown zones fall back to UTC. */
     timeZone: z.string().min(1).max(64).optional(),
+    /** The device's coordinates for the weather tool, sent only when the user turns location on (S25). */
+    location: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).optional(),
   })
   .refine((v) => Boolean(v.content) !== Boolean(v.regenerate), { message: "Send a message or ask to regenerate" })
   .refine((v) => !v.regenerate || v.conversationId, { message: "Regenerate needs a conversation" });

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { applyAssistant } from "../../../shared/assistant/overlay";
 import type { AssistantInput, AssistantUpdate, AssistantView } from "../../../shared/validators/assistants";
 import { DEFAULT_SETTINGS, type Settings } from "../../../shared/validators/settings";
@@ -26,15 +26,17 @@ const send = (url: string, method: string, body?: unknown) =>
   });
 
 /** The user's assistants and which one is active (S22). */
+export const assistantsQuery = queryOptions({
+  queryKey: ASSISTANTS_KEY,
+  queryFn: async (): Promise<AssistantList> => {
+    const res = await send("/api/assistants", "GET");
+    if (!res.ok) return failure(res, "Loading assistants");
+    return res.json();
+  },
+});
+
 export function useAssistants() {
-  return useQuery({
-    queryKey: ASSISTANTS_KEY,
-    queryFn: async (): Promise<AssistantList> => {
-      const res = await send("/api/assistants", "GET");
-      if (!res.ok) return failure(res, "Loading assistants");
-      return res.json();
-    },
-  });
+  return useQuery(assistantsQuery);
 }
 
 /** The active assistant, if the list has loaded. */

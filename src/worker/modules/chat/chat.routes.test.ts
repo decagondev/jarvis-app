@@ -317,7 +317,8 @@ describe("tools in a chat turn (S23)", () => {
       args: { expression: "6*7" },
       summary: "6*7 = 42",
     });
-    expect(bodies[0].tools).toHaveLength(TOOL_IDS.length);
+    // Every tool but web search, which this test server has no key for (S25).
+    expect(bodies[0].tools).toHaveLength(TOOL_IDS.length - 1);
     expect((bodies[1].messages as { role: string; content: unknown }[]).at(-1)).toEqual({
       role: "tool",
       tool_call_id: "call_1",

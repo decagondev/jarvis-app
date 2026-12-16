@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConnectionTestResult } from "../../../shared/ports/connection-tester";
 import type {
   ConnectionView,
@@ -28,15 +28,17 @@ async function failure(res: Response, action: string): Promise<never> {
   throw new ApiError(`${action} failed (${res.status}).`);
 }
 
+export const connectionsQuery = queryOptions({
+  queryKey: CONNECTIONS_KEY,
+  queryFn: async (): Promise<ConnectionView[]> => {
+    const res = await api.api.connections.$get();
+    if (!res.ok) return failure(res, "Loading connections");
+    return res.json();
+  },
+});
+
 export function useConnections() {
-  return useQuery({
-    queryKey: CONNECTIONS_KEY,
-    queryFn: async (): Promise<ConnectionView[]> => {
-      const res = await api.api.connections.$get();
-      if (!res.ok) return failure(res, "Loading connections");
-      return res.json();
-    },
-  });
+  return useQuery(connectionsQuery);
 }
 
 export function useConnectionMutations() {

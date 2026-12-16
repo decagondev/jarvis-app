@@ -20,6 +20,8 @@ export type Bindings = {
   ALLOW_PRIVATE_BASE_URLS?: string;
   /** Workers AI binding: keyless speech-to-text (S14). Absent in tests unless a fake is given. */
   AI?: AiLike;
+  /** Brave Search API key: set it (a Worker secret) to offer the web search tool (S25). Never returned or logged. */
+  BRAVE_SEARCH_KEY?: string;
 };
 
 export type AuthUser = { id: string; name: string; email: string; image: string | null };

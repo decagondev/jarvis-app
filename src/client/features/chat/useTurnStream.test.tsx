@@ -79,9 +79,9 @@ function stub(transport: "browser" | "server", assistant?: Record<string, unknow
   return paths;
 }
 
-async function sendHi() {
+async function sendHi(wait = true) {
   // Let the settings and connections queries land before the first turn.
-  await new Promise((r) => setTimeout(r, 20));
+  if (wait) await new Promise((r) => setTimeout(r, 20));
   const box = screen.getByLabelText("Message Jarvis");
   fireEvent.change(box, { target: { value: "Hi" } });
   fireEvent.keyDown(box, { key: "Enter" });
@@ -100,6 +100,18 @@ describe("where a turn runs (S12)", () => {
     expect(paths).toContain("localhost:11434/v1/chat/completions");
     expect(paths).not.toContain("localhost/api/chat");
     expect(window.location.pathname).toBe("/c/conv1");
+  });
+
+  it("waits for the connections to load, so a turn sent at once still runs in the page (BUG-029)", async () => {
+    const paths = stub("browser");
+    renderWithProviders(
+      <main>
+        <ChatPanel empty={<p>Say hello</p>} />
+      </main>,
+    );
+    await sendHi(false);
+    expect(await screen.findByText("Local hello")).toBeTruthy();
+    expect(paths).not.toContain("localhost/api/chat");
   });
 
   it("sends a server connection's turn through /api/chat", async () => {

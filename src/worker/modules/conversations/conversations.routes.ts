@@ -1,5 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import { withoutUnavailable } from "../../../shared/tools/registry";
+import { unavailableWebTools } from "../../../shared/tools/web";
 import { chatRequestSchema } from "../../../shared/validators/chat";
 import {
   listConversationsQuery,
@@ -37,7 +39,8 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
         conversation: turn.conversation,
         history: turn.history,
         persona,
-        tools: chosen.assistant.tools,
+        // The assistant's tools, less any this server can't run (S25: web search without a key).
+        tools: withoutUnavailable(chosen.assistant.tools, unavailableWebTools(c.get("container").web)),
         // The page's memory tools use this assistant's memory scope (S24).
         assistantId: chosen.assistant.id,
       },
