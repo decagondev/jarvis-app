@@ -1,0 +1,6 @@
+# Keep LF line endings in the working tree on every OS, so Biome's formatter (LF) passes on Windows
+# checkouts too and diffs stay clean.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary

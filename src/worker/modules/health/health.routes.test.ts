@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
 import type { D1Database } from "@cloudflare/workers-types";
+import { describe, expect, it } from "vitest";
 import app from "../../index";
 import { createFailingD1, createTestD1 } from "../../test-utils/d1-sqlite";
 import type { Bindings } from "../../types";

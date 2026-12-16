@@ -111,3 +111,29 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S02 — Schema Pipeline, CI & Eval Gate (#13).**
+
+---
+
+## Entry #005 — S02: Schema Pipeline, CI & Eval Gate (#13)
+**Date:** 2026-12-15 | **Slice(s):** `S02` | **Wave:** Wave 0 | **Status:** Completed
+
+### What Was Built
+- Drizzle migration pipeline: `drizzle.config.ts`, first migration `0000_init_app_settings.sql` (an `app_settings` key/value table for operator settings such as the sign-up switch), and `db:generate`, `db:migrate:local`, `db:migrate:remote` scripts. Wrangler applies the same folder.
+- `pnpm eval:gate` (`scripts/eval/gate.mjs`): Biome lint/format → typecheck → Vitest (the JSON report must show no failed, skipped or todo tests) → production build.
+- GitHub Actions CI (`.github/workflows/ci.yml`) runs the gate on every PR and on main as the `eval-gate` job, which is then made a required check on `main`.
+- Source layout from ARCHITECTURE.md: `src/shared/{ports,validators,utils}`, `src/worker/adapters`, `src/client/features` (the health status moved to `features/health`).
+- Architecture test enforcing layer boundaries, and a schema-drift test that applies every migration and compares tables, columns and NOT NULLs with the Drizzle schema.
+
+### Key Decisions & Trade-offs
+- **Biome instead of ESLint** (BUG-005): typescript-eslint cannot run on TypeScript 7. Biome needs no TypeScript, and lints and formats in about 0.4 s.
+- **Boundaries as tests, not lint config.** Biome cannot allow type-only imports, so a small import parser in `src/architecture.test.ts` enforces "client imports only types from the Worker", "shared imports neither side" and "Worker never imports client". The same test will enforce "services never import adapters" once those exist.
+- **A drift test instead of trusting `drizzle-kit`.** Forgetting `db:generate` after a schema change now fails the suite.
+- **LF everywhere** via `.gitattributes` (BUG-006).
+
+### Verification
+- Gate green locally: 27 tests.
+- Mutation checks: a value import of Worker code from the client fails the architecture test; a schema column without a migration fails the drift test.
+- `pnpm db:migrate:local` applied the migration to the local D1 through Wrangler.
+
+### Next Up
+- **S03 — One-Command Cloudflare Deploy & Smoke Test (#14).**

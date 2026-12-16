@@ -11,7 +11,13 @@
     "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate:local": "wrangler d1 migrations apply jarvis-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply jarvis-db --remote",
+    "eval:gate": "node scripts/eval/gate.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
@@ -21,6 +27,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@cloudflare/vite-plugin": "1.72.2",
     "@cloudflare/workers-types": "^5.20261211.1",
     "@testing-library/dom": "^10.4.2",
@@ -29,6 +36,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "drizzle-kit": "^0.31.11",
     "jsdom": "^31.3.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.3",

@@ -44,7 +44,7 @@ Cloudflare Worker (single deployment)
 | **O — Open/Closed** | `ProviderRegistry`, `SpeechEngineRegistry` and `ToolRegistry` take registrations. Adding Mistral, Deepgram or a new tool is a new adapter file + one `register()` line; routes, services and UI read capabilities from the registry. | Registry tests; the connection form and model picker render from preset metadata. |
 | **L — Liskov Substitution** | Every `ChatModel` adapter passes the **same contract test suite** (streaming order, abort, error mapping, usage, tool calls). Same for STT and TTS adapters. A service never checks which adapter it has. | `src/shared/ports/__contracts__/*.contract.ts` run against each adapter with a fake HTTP server. |
 | **I — Interface Segregation** | Capabilities are separate ports: `ChatModel`, `ModelCatalog`, `SpeechToText`, `TextToSpeech`, `ConnectionTester`. ElevenLabs implements only `TextToSpeech`; Anthropic implements `ChatModel` + `ModelCatalog`. Presets declare `capabilities: ('chat' \| 'models' \| 'stt' \| 'tts')[]`. | Type system: a registry lookup returns `ChatModel \| undefined` per capability, never a god object. |
-| **D — Dependency Inversion** | Services depend on ports. A per-request `Container` (built in Hono middleware from `c.env`) wires adapters to ports. The client voice controller receives its engines through props/context, so tests inject fakes. | No `import` of an adapter from a service or a React feature component (lint rule `no-restricted-imports`). |
+| **D — Dependency Inversion** | Services depend on ports. A per-request `Container` (built in Hono middleware from `c.env`) wires adapters to ports. The client voice controller receives its engines through props/context, so tests inject fakes. | No `import` of an adapter from a service or a React feature component, enforced by the architecture test (`src/architecture.test.ts`) alongside the client/worker/shared boundaries. |
 
 ## 3. Core Ports (shared contracts)
 
@@ -220,4 +220,7 @@ src/
 | Runtime smoke | `wrangler dev` / live URL scripts | Real Workers runtime, D1, Workers AI binding |
 | Manual voice check | Real browser, mic, speakers | Echo, latency, barge-in feel — recorded in the devlog |
 
-`pnpm eval:gate` = typecheck + all automated layers + production build. CI runs it on every PR.
+| Architecture | Vitest (`src/architecture.test.ts`) | Layer boundaries: client imports only types from the Worker, shared imports neither side, the Worker never imports client code |
+| Schema drift | Vitest (`src/worker/db/migrations.test.ts`) | Migrations apply cleanly and produce exactly the tables, columns and NOT NULLs the Drizzle schema declares |
+
+`pnpm eval:gate` = Biome lint/format + typecheck + all automated layers (a skipped or todo test fails the gate) + production build. CI runs it on every PR and on main as the required `eval-gate` check.
