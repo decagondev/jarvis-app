@@ -1,8 +1,13 @@
 import type { ConnectionTester } from "../../shared/ports/connection-tester";
+import type { ModelCatalog } from "../../shared/ports/models";
 import { PROVIDER_PRESETS, type ProviderKind, type ProviderPresetInfo } from "../../shared/providers/presets";
+import { createAnthropicCatalog } from "../adapters/anthropic/catalog";
 import { createAnthropicTester } from "../adapters/anthropic/tester";
 import type { FetchLike } from "../adapters/http/test-request";
+import { createOllamaCatalog } from "../adapters/ollama/catalog";
+import { createOpenAICompatibleCatalog, OPENAI_NON_CHAT } from "../adapters/openai-compatible/catalog";
 import { createOpenAICompatibleTester } from "../adapters/openai-compatible/tester";
+import { createOpenRouterCatalog } from "../adapters/openrouter/catalog";
 
 /** A connection with its secrets opened, alive only for the current request. Never log or return it. */
 export type ResolvedConnection = {
@@ -17,6 +22,8 @@ export type AdapterDeps = { fetch: FetchLike; appOrigin: string };
 
 export interface ProviderPreset extends ProviderPresetInfo {
   createTester(conn: ResolvedConnection, deps: AdapterDeps): ConnectionTester;
+  /** Present when the preset has the `models` capability. */
+  createCatalog?(conn: ResolvedConnection, deps: AdapterDeps): ModelCatalog;
 }
 
 export interface ProviderRegistry {
@@ -27,9 +34,26 @@ export interface ProviderRegistry {
 /** One adapter family for five providers: quirks (test path, fixed headers) live here, not in `if (kind)`. */
 const openAICompatible = (
   info: ProviderPresetInfo,
-  quirks: { testPath?: string; headers?: (deps: AdapterDeps) => Record<string, string> } = {},
+  quirks: {
+    testPath?: string;
+    headers?: (deps: AdapterDeps) => Record<string, string>;
+    excludeModels?: RegExp;
+    catalog?: (conn: ResolvedConnection, deps: AdapterDeps, headers: Record<string, string>) => ModelCatalog;
+  } = {},
 ): ProviderPreset => ({
   ...info,
+  createCatalog: (conn, deps) => {
+    const headers = { ...quirks.headers?.(deps), ...conn.extraHeaders };
+    return quirks.catalog
+      ? quirks.catalog(conn, deps, headers)
+      : createOpenAICompatibleCatalog({
+          baseUrl: conn.baseUrl,
+          apiKey: conn.apiKey,
+          extraHeaders: headers,
+          exclude: quirks.excludeModels,
+          fetch: deps.fetch,
+        });
+  },
   createTester: (conn, deps) =>
     createOpenAICompatibleTester({
       baseUrl: conn.baseUrl,
@@ -44,21 +68,32 @@ const anthropic = (info: ProviderPresetInfo): ProviderPreset => ({
   ...info,
   createTester: (conn, deps) =>
     createAnthropicTester({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, fetch: deps.fetch }),
+  createCatalog: (conn, deps) =>
+    createAnthropicCatalog({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, fetch: deps.fetch }),
 });
 
 /** Kind → preset + adapter factories. Adding a provider is a registration here, not a `switch` (open/closed). */
 export function createProviderRegistry(): ProviderRegistry {
   const p = PROVIDER_PRESETS;
   const presets: Record<ProviderKind, ProviderPreset> = {
-    openai: openAICompatible(p.openai),
+    openai: openAICompatible(p.openai, { excludeModels: OPENAI_NON_CHAT }),
     anthropic: anthropic(p.anthropic),
     openrouter: openAICompatible(p.openrouter, {
       testPath: "/key",
       headers: (deps) => ({ "HTTP-Referer": deps.appOrigin, "X-Title": "Jarvis" }),
+      catalog: (conn, deps, headers) =>
+        createOpenRouterCatalog({
+          baseUrl: conn.baseUrl,
+          apiKey: conn.apiKey,
+          extraHeaders: headers,
+          fetch: deps.fetch,
+        }),
     }),
     groq: openAICompatible(p.groq),
     xai: openAICompatible(p.xai),
-    ollama: openAICompatible(p.ollama),
+    ollama: openAICompatible(p.ollama, {
+      catalog: (conn, deps) => createOllamaCatalog({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, fetch: deps.fetch }),
+    }),
     custom: openAICompatible(p.custom),
   };
   return {

@@ -4,14 +4,25 @@ import { call, createTestEnv, signUp, type TestEnv } from "../../test-utils/api"
 let env: TestEnv;
 afterEach(() => env?.DB.close());
 
-describe("user settings (S04)", () => {
+const DEFAULTS = { theme: "system", defaultConnectionId: null, defaultModelId: null };
+
+async function addConnection(cookie: string) {
+  const res = await call(env, "/api/connections", {
+    method: "POST",
+    cookie,
+    json: { kind: "openai", label: "Work", apiKey: "sk-test-0123456789abcd" },
+  });
+  return (await res.json()).id as string;
+}
+
+describe("user settings (S04, S08)", () => {
   it("returns defaults for a new user and saves changes", async () => {
     env = await createTestEnv();
     const { cookie } = await signUp(env, "ada@example.com");
-    expect(await (await call(env, "/api/settings", { cookie })).json()).toEqual({ theme: "system" });
+    expect(await (await call(env, "/api/settings", { cookie })).json()).toEqual(DEFAULTS);
     const put = await call(env, "/api/settings", { method: "PUT", cookie, json: { theme: "dark" } });
     expect(put.status).toBe(200);
-    expect(await (await call(env, "/api/settings", { cookie })).json()).toEqual({ theme: "dark" });
+    expect(await (await call(env, "/api/settings", { cookie })).json()).toEqual({ ...DEFAULTS, theme: "dark" });
   });
 
   it("never shows one user's settings to another (ownership)", async () => {
@@ -20,14 +31,65 @@ describe("user settings (S04)", () => {
     const bob = await signUp(env, "bob@example.com");
     await call(env, "/api/settings", { method: "PUT", cookie: ada.cookie, json: { theme: "dark" } });
     await call(env, "/api/settings", { method: "PUT", cookie: bob.cookie, json: { theme: "light" } });
-    expect(await (await call(env, "/api/settings", { cookie: ada.cookie })).json()).toEqual({ theme: "dark" });
-    expect(await (await call(env, "/api/settings", { cookie: bob.cookie })).json()).toEqual({ theme: "light" });
+    expect((await (await call(env, "/api/settings", { cookie: ada.cookie })).json()).theme).toBe("dark");
+    expect((await (await call(env, "/api/settings", { cookie: bob.cookie })).json()).theme).toBe("light");
   });
 
   it("rejects invalid settings with 400", async () => {
     env = await createTestEnv();
     const { cookie } = await signUp(env, "ada@example.com");
-    const res = await call(env, "/api/settings", { method: "PUT", cookie, json: { theme: "neon" } });
+    expect((await call(env, "/api/settings", { method: "PUT", cookie, json: { theme: "neon" } })).status).toBe(400);
+    expect((await call(env, "/api/settings", { method: "PUT", cookie, json: {} })).status).toBe(400);
+  });
+
+  it("saves a default connection and model, keeping the other settings", async () => {
+    env = await createTestEnv();
+    const { cookie } = await signUp(env, "ada@example.com");
+    await call(env, "/api/settings", { method: "PUT", cookie, json: { theme: "dark" } });
+    const id = await addConnection(cookie);
+    const res = await call(env, "/api/settings", {
+      method: "PUT",
+      cookie,
+      json: { defaultConnectionId: id, defaultModelId: "gpt-4.1-mini" },
+    });
+    expect(await res.json()).toEqual({ theme: "dark", defaultConnectionId: id, defaultModelId: "gpt-4.1-mini" });
+  });
+
+  it("refuses another user's connection as the default (IDOR)", async () => {
+    env = await createTestEnv();
+    const ada = await signUp(env, "ada@example.com");
+    const adaConn = await addConnection(ada.cookie);
+    const bob = await signUp(env, "bob@example.com");
+    const res = await call(env, "/api/settings", {
+      method: "PUT",
+      cookie: bob.cookie,
+      json: { defaultConnectionId: adaConn, defaultModelId: "x" },
+    });
     expect(res.status).toBe(400);
+    expect((await (await call(env, "/api/settings", { cookie: bob.cookie })).json()).defaultConnectionId).toBeNull();
+  });
+
+  it("clears the default when its connection is deleted, and clearing the connection clears the model", async () => {
+    env = await createTestEnv();
+    const { cookie } = await signUp(env, "ada@example.com");
+    const id = await addConnection(cookie);
+    await call(env, "/api/settings", { method: "PUT", cookie, json: { defaultConnectionId: id, defaultModelId: "m" } });
+    await call(env, `/api/connections/${id}`, { method: "DELETE", cookie });
+    expect(await (await call(env, "/api/settings", { cookie })).json()).toMatchObject({
+      defaultConnectionId: null,
+      defaultModelId: null,
+    });
+
+    const id2 = await addConnection(cookie);
+    await call(env, "/api/settings", {
+      method: "PUT",
+      cookie,
+      json: { defaultConnectionId: id2, defaultModelId: "m" },
+    });
+    await call(env, "/api/settings", { method: "PUT", cookie, json: { defaultConnectionId: null } });
+    expect(await (await call(env, "/api/settings", { cookie })).json()).toMatchObject({
+      defaultConnectionId: null,
+      defaultModelId: null,
+    });
   });
 });

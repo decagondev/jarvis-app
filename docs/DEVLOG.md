@@ -395,3 +395,36 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S08:** model discovery per kind (OpenAI-style `/models`, Anthropic `/models`, Ollama `/api/tags`, OpenRouter metadata), a 24 h cache, the model picker, and a default connection and model.
+
+## Entry #015 — S08: Model Discovery & Default Model (#19)
+**Date:** 2026-12-16 | **Slice(s):** `S08` | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **The `ModelCatalog` port** (`ModelInfo`: id, label, context window, tools, vision, price per million tokens) with a typed `CatalogError` (`auth`, `upstream`, `network`).
+- **Catalog adapters for every kind.** OpenAI-style `GET /models`, with OpenAI's embedding, audio and image models filtered out as a preset quirk. Anthropic `GET /models` with display names. Ollama `GET /api/tags`, found beside a `/v1` base URL. OpenRouter `/models` with context length, per-token prices converted to per-million, tool support and image input. All fetches share one helper: no redirects, a 15 s timeout, a 5 MB cap, and JSON checking.
+- **A `models` cache table** (migration 0003), keyed by connection and model and dropped with its connection. `GET /api/connections/:id/models` serves the cache for 24 h; `?refresh=1` refetches. A failed refresh returns the older list with the error, so a flaky provider does not empty the picker.
+- **A default connection and model** in `user_settings`. Settings saves are now partial updates. The default must be one of the caller's connections, deleting the connection clears it, and clearing the connection clears the model.
+- **The model picker:** a searchable radio list (native keyboard support) with Tools, Vision, context and price badges. It shows 50 at a time and asks the user to search for more. It has a refresh button, the time of the last fetch, and a hand-typed model id for anything the list lacks. A **Default model** section on the Providers tab saves as soon as something is picked.
+
+### Key Decisions & Trade-offs
+- **Unknown capabilities stay unknown.** OpenAI-style lists say nothing about tools or vision, so the picker shows no badge rather than guessing. Anthropic and OpenRouter publish them, and those are shown.
+- **Radio group, not a combobox.** With search and a 50-row cap, a radio group gives correct keyboard and screen-reader behaviour for free.
+- **Inserts are chunked in a single batch.** D1 limits bound parameters per statement, so a 137-model list goes in chunks of 10 rows, all or nothing.
+
+### Gotchas / Friction
+- **BUG-014.** drizzle-kit wrote the new foreign key without its `ON DELETE SET NULL`. Fixed by hand, and a test now deletes a default connection.
+- Hono RPC types do not include query strings unless the route validates them. The `refresh` query gets a zod validator, which also rejects junk values.
+- Biome reads any function named `use…` as a hook, so `useManual` (a submit handler) was renamed.
+
+### Verification
+- Gate green with 313 tests, including:
+  - the catalog contract for 7 kinds against recorded fixtures (parse, error kinds, malformed entries);
+  - capability parity (every preset with `models` has a catalog);
+  - routes: cache hit, refresh, TTL expiry, failed refresh keeps the cache, never-fetched error, OpenRouter metadata, a 137-model chunked insert, cascade on delete, IDOR;
+  - settings: partial save, the IDOR default, clearing on delete;
+  - the picker: search, badges, the 50 cap, manual id, failed refresh, axe.
+- Mutation checks: removing the default-ownership check fails the IDOR test, and ignoring the TTL fails the expiry test.
+- `pnpm app:audit` passed in real Chrome. A fake OpenAI key's model refresh is reported in the picker, and a hand-typed default is saved, at both widths.
+
+### Next Up
+- **S09:** the streaming `ChatModel` contract, the OpenAI-compatible streaming adapter, `POST /api/chat` over SSE with abort, and the chat UI.

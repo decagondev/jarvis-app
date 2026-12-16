@@ -1,6 +1,6 @@
 // Drizzle schema for D1. Conventions (docs/ARCHITECTURE.md §7): TEXT nanoid ids, integer-millisecond
 // timestamps, snake_case columns, user-owned tables cascade on user delete. Tables arrive with their slices.
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { type AnySQLiteColumn, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /** Instance-wide settings owned by the operator (e.g. whether sign-up is open), as key/value pairs. */
 export const appSettings = sqliteTable("app_settings", {
@@ -78,6 +78,11 @@ export const userSettings = sqliteTable("user_settings", {
   theme: text("theme", { enum: ["system", "light", "dark"] })
     .notNull()
     .default("system"),
+  /** Default chat connection and model (S08). Cleared if the connection is deleted. */
+  defaultConnectionId: text("default_connection_id").references((): AnySQLiteColumn => providerConnections.id, {
+    onDelete: "set null",
+  }),
+  defaultModelId: text("default_model_id"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 
@@ -107,4 +112,24 @@ export const providerConnections = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [index("provider_connections_user_id_idx").on(t.userId)],
+);
+
+// ---- Model catalogue cache (S08). Refreshed on demand or after 24 h; dropped with its connection. ----
+
+export const models = sqliteTable(
+  "models",
+  {
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => providerConnections.id, { onDelete: "cascade" }),
+    modelId: text("model_id").notNull(),
+    label: text("label").notNull(),
+    contextWindow: integer("context_window"),
+    supportsTools: integer("supports_tools", { mode: "boolean" }),
+    supportsVision: integer("supports_vision", { mode: "boolean" }),
+    /** `{ inputPerMTok, outputPerMTok }` in USD, when the provider publishes prices. */
+    pricingJson: text("pricing_json"),
+    fetchedAt: integer("fetched_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.modelId] })],
 );

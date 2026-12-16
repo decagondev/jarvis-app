@@ -4,8 +4,21 @@ export const THEMES = ["system", "light", "dark"] as const;
 
 export const settingsSchema = z.object({
   theme: z.enum(THEMES),
+  /** The connection and model new conversations use (S08). Null until chosen. */
+  defaultConnectionId: z.string().min(1).max(100).nullable(),
+  defaultModelId: z.string().trim().min(1, "Enter a model id").max(200, "That model id is too long").nullable(),
 });
 
+/** PUT body: any subset of the settings; fields left out keep their value. */
+export const settingsUpdateSchema = settingsSchema
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" })
+  .refine((v) => !(v.defaultConnectionId === null && v.defaultModelId), {
+    message: "A default model needs a default connection",
+    path: ["defaultModelId"],
+  });
+
 export type Settings = z.infer<typeof settingsSchema>;
+export type SettingsUpdate = z.infer<typeof settingsUpdateSchema>;
 export type Theme = Settings["theme"];
-export const DEFAULT_SETTINGS: Settings = { theme: "system" };
+export const DEFAULT_SETTINGS: Settings = { theme: "system", defaultConnectionId: null, defaultModelId: null };
