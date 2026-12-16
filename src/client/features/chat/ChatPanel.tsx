@@ -1,28 +1,38 @@
 import { useEffect, useRef } from "react";
 import { Link } from "../../lib/router";
 import type { VoicePrefs } from "../voice/prefs";
+import { DEFAULT_VOICE_PREFS } from "../voice/prefs";
+import { SpeakerProvider, useSpeaker } from "../voice/Speaker";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
 import { type LoadFn, type StreamFn, useChat } from "./useChat";
 import { useTurnStream } from "./useTurnStream";
 
-/** The conversation: transcript and composer. `empty` is shown until the first message. */
-export function ChatPanel({
-  empty,
-  conversationId = null,
-  stream,
-  load,
-  voice,
-}: {
+type ChatPanelProps = {
   empty: React.ReactNode;
   conversationId?: string | null;
   stream?: StreamFn;
   load?: LoadFn;
-  /** The user's voice settings: auto-send, preferred engine and language. */
+  /** The user's voice settings: auto-send, engines, language and spoken replies. */
   voice?: VoicePrefs;
-}) {
+};
+
+/** The conversation: transcript and composer. `empty` is shown until the first message. */
+export function ChatPanel(props: ChatPanelProps) {
+  return (
+    <SpeakerProvider prefs={props.voice ?? DEFAULT_VOICE_PREFS}>
+      <Conversation {...props} />
+    </SpeakerProvider>
+  );
+}
+
+function Conversation({ empty, conversationId = null, stream, load, voice = DEFAULT_VOICE_PREFS }: ChatPanelProps) {
   const routed = useTurnStream();
   const chat = useChat(conversationId, stream ?? routed, load);
+  const speaker = useSpeaker();
+  // Whether the message that started the current reply was spoken, for "speak replies after I speak".
+  const spoken = useRef(false);
+  const wasStreaming = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
   const last = chat.messages.at(-1);
   const lastText = last?.content.length ?? 0;
@@ -31,6 +41,22 @@ export function ChatPanel({
   useEffect(() => {
     if (lastText >= 0) endRef.current?.scrollIntoView?.({ block: "end" });
   }, [lastText]);
+
+  // When a reply finishes streaming, read it aloud if the user's setting says so.
+  const { speak } = speaker;
+  const { autoSpeak } = voice;
+  useEffect(() => {
+    const finished = wasStreaming.current && !chat.streaming;
+    wasStreaming.current = chat.streaming;
+    if (!finished || !last || last.role !== "assistant" || last.status !== "done" || !last.content) return;
+    if (autoSpeak === "always" || (autoSpeak === "after-voice" && spoken.current)) speak(last.id, last.content);
+  }, [chat.streaming, last, autoSpeak, speak]);
+
+  const send = (text: string, source: "typed" | "voice") => {
+    speaker.stop();
+    spoken.current = source === "voice";
+    chat.send(text);
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -78,7 +104,7 @@ export function ChatPanel({
       <p className="sr-only" role="status">
         {lastStatus === "done" ? "Jarvis replied." : lastStatus === "error" ? "The reply failed." : ""}
       </p>
-      <Composer streaming={chat.streaming} onSend={chat.send} onStop={chat.stop} voice={voice} />
+      <Composer streaming={chat.streaming} onSend={send} onStop={chat.stop} voice={voice} onVoiceStart={speaker.stop} />
     </div>
   );
 }

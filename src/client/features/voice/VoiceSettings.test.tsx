@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../../components/Toast";
 import { stubApi } from "../../test-utils/fetch";
 import { renderWithProviders } from "../../test-utils/render";
-import type { VoiceEngines } from "../../voice/ports";
+import type { TextToSpeechEngine, VoiceEngines } from "../../voice/ports";
 import { VoiceEnginesProvider } from "../../voice/VoiceEnginesContext";
 import { VoiceSettings } from "./VoiceSettings";
 
@@ -20,7 +20,23 @@ const engines = (browserSupported: boolean, serverSupported = true): VoiceEngine
     { id: "browser", label: "b", isSupported: () => browserSupported, start: vi.fn() },
     { id: "server", label: "s", isSupported: () => serverSupported, start: vi.fn() },
   ],
+  textToSpeech: [TTS],
 });
+
+const spoken: { text: string; opts: unknown; signal: AbortSignal }[] = [];
+const TTS: TextToSpeechEngine = {
+  id: "browser",
+  label: "voices",
+  isSupported: () => true,
+  voices: async () => [
+    { id: "us", name: "Samantha", lang: "en-US", local: true },
+    { id: "uk", name: "Daniel", lang: "en-GB", local: false },
+  ],
+  speak: (text, opts, signal) => {
+    spoken.push({ text, opts, signal });
+    return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+  },
+};
 
 const OPENAI = {
   id: "c-openai",
@@ -113,5 +129,44 @@ describe("voice settings (S13, S14)", () => {
     stubApi();
     renderSettings(engines(false, false));
     expect(await screen.findByText(/Voice input isn't available here/)).toBeTruthy();
+  });
+
+  it("spoken replies: when to speak, the voice, speed saved once on release, and a preview", async () => {
+    const fetchMock = stubApi();
+    renderSettings(engines(true));
+    const always = (await screen.findByRole("radio", { name: "Always" })) as HTMLInputElement;
+    fireEvent.click(always);
+    expect(always.checked).toBe(true);
+    await waitFor(() => expect(puts(fetchMock)).toContainEqual({ ttsAutoSpeak: "always" }));
+
+    const voice = screen.getByRole("combobox", { name: "Voice" }) as HTMLSelectElement;
+    await waitFor(() => expect(voice.options.length).toBe(3));
+    expect([...voice.options].map((o) => o.text)).toEqual([
+      "This browser's default voice",
+      "Daniel (en-GB), online",
+      "Samantha (en-US)",
+    ]);
+    fireEvent.change(voice, { target: { value: "uk" } });
+    await waitFor(() => expect(puts(fetchMock)).toContainEqual({ ttsVoice: "uk" }));
+
+    const speed = screen.getByRole("slider", { name: /Speed/ });
+    fireEvent.change(speed, { target: { value: "1.3" } });
+    fireEvent.change(speed, { target: { value: "1.5" } });
+    expect(puts(fetchMock).filter((p) => "ttsRate" in p)).toEqual([]);
+    fireEvent.pointerUp(speed);
+    await waitFor(() => expect(puts(fetchMock).filter((p) => "ttsRate" in p)).toEqual([{ ttsRate: 1.5 }]));
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview voice" }));
+    expect(spoken.at(-1)?.text).toMatch(/This is how I'll sound/);
+    expect(spoken.at(-1)?.opts).toMatchObject({ voice: "uk" });
+    fireEvent.click(await screen.findByRole("button", { name: "Stop preview" }));
+    expect(spoken.at(-1)?.signal.aborted).toBe(true);
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+
+  it("says when this browser can't read replies aloud", async () => {
+    stubApi();
+    renderSettings({ ...engines(true), textToSpeech: [] });
+    expect(await screen.findByText("This browser can't read replies aloud.")).toBeTruthy();
   });
 });

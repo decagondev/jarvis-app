@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { renderMarkdown } from "../../lib/markdown";
 import { Link } from "../../lib/router";
+import { useSpeaker } from "../voice/Speaker";
 import type { ChatMessageView } from "./useChat";
 
 type Assistant = Extract<ChatMessageView, { role: "assistant" }>;
@@ -17,6 +18,8 @@ export function AssistantMessage({
 }) {
   const html = useMemo(() => renderMarkdown(message.content), [message.content]);
   const [copied, setCopied] = useState(false);
+  const speaker = useSpeaker();
+  const reading = speaker.speakingId === message.id;
   const settingsHint =
     message.error &&
     (message.error.kind === "auth" || message.error.code === "no_model" || message.error.code === "not_found");
@@ -49,6 +52,15 @@ export function AssistantMessage({
               }}
             >
               {copied ? "Copied" : "Copy"}
+            </button>
+          )}
+          {message.content && speaker.available && (
+            <button
+              type="button"
+              className="btn-ghost px-2 py-1"
+              onClick={() => (reading ? speaker.stop() : speaker.speak(message.id, message.content))}
+            >
+              {reading ? "Stop reading" : "Read aloud"}
             </button>
           )}
           {isLast && (

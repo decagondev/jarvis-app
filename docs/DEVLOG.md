@@ -790,3 +790,56 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S15:** browser TTS and spoken replies.
+
+## Entry #026 — S15: Browser TTS & Spoken Replies (#26)
+**Date:** 2026-12-16 | **Slice(s):** `S15` | **Wave:** Wave 2 | **Status:** Completed
+
+### What Was Built
+- **`toSpeakable()` and `splitForSpeech()`** (`src/shared/speech/speakable.ts`), both pure.
+  - `toSpeakable` turns Markdown into words worth saying:
+    - code blocks become "The code is on screen.";
+    - links are read by their text, images by their description, and bare URLs as "a link";
+    - list items, headings and table rows become separate phrases;
+    - emphasis, quote markers, HTML and rules are dropped.
+  - `splitForSpeech` cuts text into pieces of at most 180 characters at sentence ends, then commas, then spaces, because Chrome stops long utterances after about 15 seconds.
+- **A client `TextToSpeechEngine` port**, with `BrowserTextToSpeech` on `speechSynthesis`.
+  - It waits for Chrome's late voice list and speaks piece by piece with the chosen voice, rate and pitch (clamped).
+  - Aborting stops it; being interrupted isn't treated as a failure.
+- **`SpeakerProvider`:** one reply is read at a time, with the user's settings. It stops when you leave the conversation.
+  - Each reply gets a **Read aloud / Stop reading** button.
+  - **Auto-speak** has three choices: never, when I asked by voice (the default), or always.
+  - **Starting to talk stops the reading** (a first barge-in).
+- **Voice settings → Spoken replies:**
+  - when to read replies aloud;
+  - the voice, listed by language and marked when online;
+  - speed and pitch sliders that save once, when released;
+  - a preview button.
+  - New settings `ttsAutoSpeak`, `ttsVoice`, `ttsRate` and `ttsPitch` (migration `0007`).
+- Checkboxes, radios and sliders now use the app's accent colour.
+
+### Key Decisions & Trade-offs
+- **"When I asked by voice" is the default.** Replies are spoken when the conversation is already spoken, and stay quiet when you type. Nobody gets surprise audio at a desk, and voice users need no setup.
+- **Speak after the reply finishes, for now.** Speaking while the model is still writing needs the sentence chunker and playback queue from S17. The port already takes `AbortSignal` and resolves on completion, so the queue can be built on it.
+- **Sliders save on release.** Saving on every step would send dozens of requests while dragging.
+
+### Gotchas / Friction
+- `useToast` throws without a `ToastProvider`, and the chat panel is rendered without one in tests. An optional variant (`useOptionalToast`) covers components that may live outside it.
+- The first barge-in mutation check didn't fail, because the sed pattern didn't match the reformatted line. It was redone against the actual line, and the test then failed as it should.
+
+### Verification
+- Gate green. New tests:
+  - `toSpeakable` and `splitForSpeech`;
+  - the `speechSynthesis` engine against a fake: the voice list arriving late, pieces in order with the voice, rate and pitch applied, aborting, interrupted vs failed, unsupported;
+  - spoken replies through the real chat panel: after voice, typed, always, never with Read aloud and Stop, barge-in, leaving stops speech, no engine;
+  - the Spoken replies settings, including the slider saving once.
+- Mutation checks:
+  - removing the speaker's unmount cleanup fails "leaving the conversation stops speech";
+  - removing the composer's voice-start hook fails the barge-in test.
+- `pnpm app:audit` passed in real Chrome, with a recording `speechSynthesis` because headless Chrome is silent:
+  - after a spoken question the reply is read aloud without Markdown symbols;
+  - pressing Space to talk cancels the reading;
+  - the voice preview speaks with the chosen voice;
+  - axe passes on the new settings.
+
+### Next Up
+- **S16:** server TTS engines (OpenAI, ElevenLabs, Workers AI), the voice picker and preview.

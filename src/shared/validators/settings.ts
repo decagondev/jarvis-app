@@ -2,6 +2,8 @@ import { z } from "zod";
 import { STT_ENGINE_IDS } from "../speech/stt-engines";
 
 export const THEMES = ["system", "light", "dark"] as const;
+/** When replies are spoken (S15): never, after a spoken message, or always. */
+export const AUTO_SPEAK = ["never", "after-voice", "always"] as const;
 
 export const settingsSchema = z.object({
   theme: z.enum(THEMES),
@@ -21,6 +23,11 @@ export const settingsSchema = z.object({
     .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, "Use a language tag such as en-GB")
     .max(35)
     .nullable(),
+  ttsAutoSpeak: z.enum(AUTO_SPEAK),
+  /** The engine's voice id; null means its default voice. */
+  ttsVoice: z.string().min(1).max(300).nullable(),
+  ttsRate: z.number().min(0.5).max(2),
+  ttsPitch: z.number().min(0).max(2),
 });
 
 /** PUT body: any subset of the settings; fields left out keep their value. */
@@ -44,4 +51,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sttConnectionId: null,
   sttModel: null,
   sttLanguage: null,
+  ttsAutoSpeak: "after-voice",
+  ttsVoice: null,
+  ttsRate: 1,
+  ttsPitch: 1,
 };

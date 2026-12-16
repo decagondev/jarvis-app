@@ -50,6 +50,13 @@
       "when": 1797441134131,
       "tag": "0006_speech_to_text_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797442228994,
+      "tag": "0007_spoken_replies",
+      "breakpoints": true
     }
   ]
 }

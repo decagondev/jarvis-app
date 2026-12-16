@@ -6,6 +6,7 @@ import type { SpeechToTextEngine, SpeechToTextHandlers, VoiceEngines } from "../
 import { VoiceError } from "../../voice/ports";
 import { VoiceEnginesProvider } from "../../voice/VoiceEnginesContext";
 import { Composer } from "../chat/Composer";
+import { DEFAULT_VOICE_PREFS } from "./prefs";
 
 afterEach(cleanup);
 
@@ -32,7 +33,7 @@ function fakeVoice(opts: { deny?: VoiceError; sttSupported?: boolean } = {}) {
       return session;
     }),
   };
-  const engines: VoiceEngines = { recorder, speechToText: [engine] };
+  const engines: VoiceEngines = { recorder, speechToText: [engine], textToSpeech: [] };
   const say = (interim: string, final?: string) =>
     act(() => {
       if (final) h?.onFinal(final);
@@ -50,7 +51,7 @@ function renderComposer(engines: VoiceEngines, props: { autoSend?: boolean; stre
           streaming={props.streaming ?? false}
           onSend={onSend}
           onStop={vi.fn()}
-          voice={{ autoSend: props.autoSend ?? true, prefer: "browser" }}
+          voice={{ ...DEFAULT_VOICE_PREFS, autoSend: props.autoSend ?? true }}
         />
       </main>
     </VoiceEnginesProvider>,
@@ -81,7 +82,7 @@ describe("push-to-talk in the composer (S13)", () => {
     await v.say("", "What's the weather?");
     await letGo(mic);
     expect(v.session.stop).toHaveBeenCalledOnce();
-    expect(onSend).toHaveBeenCalledWith("What's the weather?");
+    expect(onSend).toHaveBeenCalledWith("What's the weather?", "voice");
     expect(v.recorder.stop).toHaveBeenCalled();
     expect(mic.getAttribute("aria-pressed")).toBe("false");
   });
@@ -122,7 +123,7 @@ describe("push-to-talk in the composer (S13)", () => {
     await act(async () => {
       fireEvent.keyUp(document.body, { key: " ", code: "Space" });
     });
-    expect(onSend).toHaveBeenCalledWith("Hello");
+    expect(onSend).toHaveBeenCalledWith("Hello", "voice");
 
     const box = screen.getByRole("textbox", { name: "Message Jarvis" });
     await act(async () => {
@@ -141,7 +142,7 @@ describe("push-to-talk in the composer (S13)", () => {
     await act(async () => {
       fireEvent.keyUp(mic, { key: "Enter" });
     });
-    expect(onSend).toHaveBeenCalledWith("Hi there");
+    expect(onSend).toHaveBeenCalledWith("Hi there", "voice");
   });
 
   it("Escape cancels and discards what was heard, releasing the microphone", async () => {

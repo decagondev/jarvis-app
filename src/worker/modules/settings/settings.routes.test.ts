@@ -13,6 +13,10 @@ const DEFAULTS = {
   sttConnectionId: null,
   sttModel: null,
   sttLanguage: null,
+  ttsAutoSpeak: "after-voice",
+  ttsVoice: null,
+  ttsRate: 1,
+  ttsPitch: 1,
 };
 
 async function addConnection(cookie: string) {
@@ -43,6 +47,27 @@ describe("user settings (S04, S08)", () => {
     expect((await call(env, "/api/settings", { method: "PUT", cookie, json: { voiceAutoSend: "no" } })).status).toBe(
       400,
     );
+  });
+
+  it("saves spoken-reply settings within their ranges (S15)", async () => {
+    env = await createTestEnv();
+    const { cookie } = await signUp(env, "ada@example.com");
+    const put = (json: unknown) => call(env, "/api/settings", { method: "PUT", cookie, json });
+    const ok = await put({
+      ttsAutoSpeak: "always",
+      ttsVoice: "Google UK English Female",
+      ttsRate: 1.25,
+      ttsPitch: 0.8,
+    });
+    expect(await ok.json()).toMatchObject({
+      ttsAutoSpeak: "always",
+      ttsVoice: "Google UK English Female",
+      ttsRate: 1.25,
+      ttsPitch: 0.8,
+    });
+    for (const bad of [{ ttsAutoSpeak: "sometimes" }, { ttsRate: 3 }, { ttsRate: 0.1 }, { ttsPitch: -1 }]) {
+      expect((await put(bad)).status).toBe(400);
+    }
   });
 
   it("never shows one user's settings to another (ownership)", async () => {
