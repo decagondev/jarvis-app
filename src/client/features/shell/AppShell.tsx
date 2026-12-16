@@ -4,6 +4,7 @@ import { Link, matchPath, navigate, usePathname } from "../../lib/router";
 import type { SessionUser } from "../auth/auth-service";
 import { isSettingsTab, SettingsPage } from "../settings/SettingsPage";
 import { useApplySavedTheme } from "../settings/theme";
+import { Shortcuts } from "../shortcuts/Shortcuts";
 import { AssistantStage } from "../stage/AssistantStage";
 import { TimersProvider } from "../tools/timers";
 import { Sidebar } from "./Sidebar";
@@ -72,6 +73,7 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
           <span className="sr-only sm:not-sr-only">Jarvis</span>
         </Link>
         <nav aria-label="Main" className="ml-auto flex items-center gap-1 sm:gap-2">
+          <Shortcuts />
           <Link
             to="/settings/providers"
             aria-current={onSettings ? "page" : undefined}

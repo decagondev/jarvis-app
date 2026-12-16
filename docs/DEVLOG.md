@@ -1781,3 +1781,81 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S28: PWA, Shortcuts & Accessibility Pass (#39).**
+
+---
+
+## Entry #042 — S28: PWA, Shortcuts & Accessibility Audit (#39)
+**Date:** 2026-12-16 | **Slice(s):** `S28` | **Wave:** Wave 5 | **Status:** Completed
+
+### What Was Built
+- **Installable app.**
+  - A web app manifest: standalone, with 192 and 512 px icons, a maskable icon and shortcuts for a new conversation and Settings.
+  - An Apple touch icon, and theme colours for light and dark.
+  - The icons are rendered from the favicon's mark in headless Chrome by `scripts/pwa/icons.mjs`.
+- **A shell-caching service worker** (`public/sw.js`), registered only in production builds:
+  - pages are network-first, with the cached shell when offline;
+  - hashed `/assets/*` are cache-first, keeping at most 60;
+  - icons and the manifest refresh in the background.
+
+  It never handles the API, audio, non-GET requests or other origins, so nothing personal or spoken is stored on the device ([RISK-21](BUGS_AND_MITIGATIONS.md#risk-21)). `/sw.js` is served `no-cache`, and a new worker takes over at once and drops older caches.
+- **Command palette** (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd>, or the Commands button). It's a dialog with an ARIA combobox and listbox: arrow keys, Home and End move, Enter runs, and a status line counts the matches. Its commands:
+  - a new conversation, and going to the message box;
+  - switching to each other assistant;
+  - every settings tab;
+  - the three themes;
+  - the shortcuts help.
+- **Shortcuts.** One table drives both the handlers and the <kbd>?</kbd> help dialog:
+  - <kbd>Alt</kbd>/<kbd>Option</kbd> + <kbd>N</kbd>: new conversation;
+  - <kbd>Alt</kbd>/<kbd>Option</kbd> + <kbd>A</kbd>: the palette narrowed to "switch to";
+  - <kbd>/</kbd>: the message box;
+  - <kbd>?</kbd>: help;
+  - plus the existing hold <kbd>Space</kbd> to talk and <kbd>Escape</kbd> to stop.
+
+  Letters match by key code, so Option on a Mac works. Single keys never fire while typing, and keys inside an open dialog belong to it. The README lists them.
+- **The signed-in app loads after sign-in** (`React.lazy`). The sign-in page no longer downloads the whole app: its entry script is 128 KB gzipped, and the shell (69 KB gzipped) loads after sign-in.
+- **`robots.txt`**, keeping crawlers off `/api/`.
+- **Non-voice equivalents.** Every voice action already had one: typing for talking, the Stop button and <kbd>Escape</kbd>, Read aloud and Stop reading, and the hands-free and wake-word toggles in Settings. Captions of both sides show whenever voice is active, with no setting to turn them off, so they are on by default.
+
+### Lighthouse (production preview, mobile emulation, signed-out page)
+| Category | Score |
+| :--- | :--- |
+| Accessibility | **100** |
+| Best Practices | 96 (the expected 401 from the signed-out session check) |
+| SEO | 100 (92 before `robots.txt`) |
+| Performance | 84 (73 before the lazy shell). First contentful paint 3.0 s, largest contentful paint 3.6 s, no blocking time, no layout shift |
+| PWA | Lighthouse 12 dropped the PWA category. Chrome's own check (`Page.getInstallabilityErrors`) reports **no installability errors** and no manifest errors |
+
+The service worker controlled the page after one load. Cache Storage held the shell, CSS, JS, favicon, manifest and an icon, and no `/api/` entry. Offline, a deep link (`/settings/voice`) still opened the app shell.
+
+### Key Decisions & Trade-offs
+- **A hand-written service worker, not a plugin.** The policy is about 100 lines and is tested directly in a Node VM with fake caches. A generated worker would precache by manifest, but the exclusions here are the point.
+- **Network-first pages.** A deploy is picked up on the next load. Hashed assets can be cache-first because their names change with their contents.
+- **No offline features.** Conversations and keys stay on the server. Offline, the app opens, and that's all ([KNOWN_GAPS](KNOWN_GAPS.md)).
+- **The Commands button hides on phone widths.** The header has no room at 360 px, and touch users already have every command on screen.
+
+### Gotchas / Friction
+- Cloudflare's asset server redirects `/index.html` to `/`, and a redirected response can't answer a navigation. The shell is cached under `/`, and only unredirected `200` HTML is stored.
+- `import.meta.env` wasn't typed in this setup. The check reads it through a narrow cast; the built bundle shows the production flag replaced (`t=!0`).
+- **Four mutants survived the first run:**
+  - The service worker tests asked about paths that fell through to "not handled" anyway. They now use the real cases: a hashed `/assets/*.mp3`, audio destinations and a POST to an asset.
+  - The `/vad/` and `/wake/` exclusion was redundant, so it was removed.
+  - The guard that leaves keys inside an open dialog to that dialog got its own test.
+
+### Verification
+- Gate green: 1040 tests. New tests:
+  - **shortcuts:** key mapping, typing left alone, platform labels, command building and filtering;
+  - **palette:** Ctrl+K, filtering, `aria-activedescendant`, Enter runs a command, wrap-around arrows, no matches, Alt+A narrowing and switching, keys inside a dialog, Alt+N, `/`, `?`, axe;
+  - **service worker:** never the API, audio, models or POST; offline shell; failed pages not cached; cache-first assets; pruning; old caches removed; production-only registration.
+- Mutation checks: 10 run, all caught. They covered:
+  - the API, audio and method exclusions, and caching only OK responses;
+  - pruning and removing only older Jarvis caches;
+  - typing, repeat and dialog guards;
+  - production-only registration.
+- `pnpm app:audit` passed (155 checks) in real Chrome at 1280 px light and 360 px dark:
+  - Ctrl+K opened the palette, typing "usage" plus Enter opened Settings → Usage, and the palette passed axe;
+  - `?` listed the shortcuts and passed axe;
+  - the manifest named the app, with 192 and 512 px icons that load.
+- A real microphone and speakers remain the owner's manual check.
+
+### Next Up
+- **S29: Documentation, Screenshots & v0.1.0 Release (#40).**

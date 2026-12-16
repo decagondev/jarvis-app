@@ -1177,6 +1177,43 @@ try {
       await page.getByRole("radio", { name: "Match my device" }).check();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
     }
+    // S28: the command palette, the shortcuts help and the web app manifest.
+    await page
+      .locator("body")
+      .click({ position: { x: 5, y: 5 } })
+      .catch(() => {});
+    await page.keyboard.press("Control+k");
+    const palette = page.getByRole("dialog", { name: "Commands" });
+    await palette.waitFor();
+    await axe(page, "command palette");
+    await shot(page, `palette-${scheme}-${width}`);
+    await palette.getByRole("combobox", { name: "Search commands" }).fill("usage");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\/settings\/usage$/);
+    check(true, "Ctrl+K opens the command palette, and a typed command runs with Enter");
+    await page.locator("main").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press("Shift+Slash");
+    const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await help.waitFor();
+    check((await help.getByRole("row").count()) >= 8, "? lists the keyboard shortcuts");
+    await axe(page, "keyboard shortcuts");
+    await page.keyboard.press("Escape");
+    await help.waitFor({ state: "hidden" });
+    const manifest = await page.evaluate(async () => {
+      const href = document.querySelector('link[rel="manifest"]')?.getAttribute("href");
+      if (!href) return null;
+      const m = await (await fetch(href)).json();
+      const icons = await Promise.all(m.icons.map(async (i) => (await fetch(i.src)).ok));
+      return { name: m.name, display: m.display, sizes: m.icons.map((i) => i.sizes), icons: icons.every(Boolean) };
+    });
+    check(
+      manifest?.name === "Jarvis" &&
+        manifest.display === "standalone" &&
+        manifest.sizes.includes("192x192") &&
+        manifest.sizes.includes("512x512") &&
+        manifest.icons,
+      `the web app manifest names the app with 192 and 512 px icons (${JSON.stringify(manifest)})`,
+    );
     await page
       .getByRole("button", { name: /sign out/i })
       .first()

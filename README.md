@@ -6,9 +6,22 @@ A voice-first AI assistant on Cloudflare's edge. Talk to it, and it answers out 
 
 **Stack:** Cloudflare Workers · Hono · D1 (Drizzle) · Vite + React 19 · Better Auth · Workers AI
 
-> Status: **Wave 0 in progress.** Live at https://jarvis.tomtarpeydev.workers.dev
->
-> A public devlog site, generated from this repo's living docs (devlog, bugs and mitigations, plan, quality, engineering notes), ships in Wave 0 (epic E12, S30–S32). How it is built: [docs/SITE.md](docs/SITE.md). Address once the owner approves publishing: <https://jarvis-site.tomtarpeydev.workers.dev>.
+> Status: **Wave 5 (hardening and release) in progress.** Live at https://jarvis.tomtarpeydev.workers.dev. Devlog site: <https://jarvis-site.tomtarpeydev.workers.dev> ([how it is built](docs/SITE.md)).
+
+## Keyboard shortcuts
+
+Jarvis installs as an app (from the browser's install button) and works fully by keyboard. Everything you can say, you can also type or click. Press <kbd>?</kbd> in the app for this list.
+
+| Keys | Action |
+| :--- | :--- |
+| <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on a Mac) | Command palette: new conversation, switch assistant, any settings tab, theme, shortcuts |
+| Hold <kbd>Space</kbd> (when not typing) | Talk |
+| <kbd>Escape</kbd> | Stop listening, the reply, or the speech |
+| <kbd>Alt</kbd> + <kbd>N</kbd> (<kbd>Option</kbd> + <kbd>N</kbd>) | New conversation |
+| <kbd>Alt</kbd> + <kbd>A</kbd> (<kbd>Option</kbd> + <kbd>A</kbd>) | Switch assistant |
+| <kbd>/</kbd> | Go to the message box |
+| <kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd> | Send / new line |
+| <kbd>?</kbd> | Show the shortcuts |
 
 ## Plan & process
 
