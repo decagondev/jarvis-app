@@ -17,6 +17,7 @@ export function stubApi(initial: { theme?: "system" | "light" | "dark"; failPut?
       settings = JSON.parse(String(body));
       return Response.json(settings);
     }
+    if (url.pathname === "/api/connections" && method === "GET") return Response.json([]);
     return Response.json({ error: "not_found" }, { status: 404 });
   });
   vi.stubGlobal("fetch", fetchMock);

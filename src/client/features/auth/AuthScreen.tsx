@@ -1,50 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { signInSchema, signUpSchema } from "../../../shared/validators/auth";
+import { TextField } from "../../components/TextField";
 import { useAuthService } from "./AuthServiceContext";
 import { useRefreshSession } from "./useSession";
 
 type Mode = "sign-in" | "sign-up";
 type Field = "name" | "email" | "password";
 type Errors = Partial<Record<Field, string>>;
-
-function FormField(props: {
-  name: Field;
-  label: string;
-  type: string;
-  autoComplete: string;
-  error?: string;
-  hint?: string;
-}) {
-  const id = useId();
-  const describedBy = [props.hint && `${id}-hint`, props.error && `${id}-error`].filter(Boolean).join(" ") || undefined;
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium">
-        {props.label}
-      </label>
-      <input
-        id={id}
-        className="input"
-        name={props.name}
-        type={props.type}
-        autoComplete={props.autoComplete}
-        aria-invalid={props.error ? true : undefined}
-        aria-describedby={describedBy}
-      />
-      {props.hint && (
-        <p id={`${id}-hint`} className="m-0 text-sm text-muted">
-          {props.hint}
-        </p>
-      )}
-      {props.error && (
-        <p id={`${id}-error`} className="m-0 text-sm text-danger">
-          {props.error}
-        </p>
-      )}
-    </div>
-  );
-}
 
 /** Sign in or create an account. Validation runs client-side first with the same schemas the server rules mirror. */
 export function AuthScreen() {
@@ -109,10 +72,10 @@ export function AuthScreen() {
         )}
         <form key={activeMode} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           {activeMode === "sign-up" && (
-            <FormField name="name" label="Name" type="text" autoComplete="name" error={errors.name} />
+            <TextField name="name" label="Name" type="text" autoComplete="name" error={errors.name} />
           )}
-          <FormField name="email" label="Email" type="email" autoComplete="email" error={errors.email} />
-          <FormField
+          <TextField name="email" label="Email" type="email" autoComplete="email" error={errors.email} />
+          <TextField
             name="password"
             label="Password"
             type="password"

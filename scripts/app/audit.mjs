@@ -1,0 +1,205 @@
+// `pnpm app:audit`: a real-browser check of the app itself, using the installed Chrome (or Edge).
+// By default it applies the local D1 migrations, starts the Vite dev server (the Worker runs in local
+// workerd with a local D1) and drives it; `--url <origin>` checks a running deployment instead.
+// Signs up a throwaway @example.invalid account, then at desktop width (light) and phone width (dark):
+// axe on each screen (including colour contrast, which jsdom cannot check), horizontal overflow, the
+// phone drawer, keyboard tabs, adding/testing/deleting a provider connection (the key must never appear
+// on the page), saving the theme, and signing out with no console errors.
+// `--shots <dir>` saves screenshots. Against a deployment, delete the printed account afterwards.
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+
+const ROOT = resolve(import.meta.dirname, "../..");
+const require = createRequire(import.meta.url);
+const axeSource = require("axe-core").source;
+const arg = (name) => {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : undefined;
+};
+const shotsDir = arg("--shots") ? resolve(arg("--shots")) : null;
+const remote = arg("--url");
+const base = (remote ?? "http://localhost:5173").replace(/\/$/, "");
+const email = `app-audit-${Date.now()}@example.invalid`;
+const password = "correct-horse-battery-audit";
+const FAKE_KEY = "sk-audit-NOTAREALKEY-0000000000-zzzz";
+
+const failures = [];
+const check = (ok, what) => {
+  console.log(`  ${ok ? "✓" : "✗"} ${what}`);
+  if (!ok) failures.push(what);
+};
+
+async function waitForHealth(url, ms) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    try {
+      if ((await fetch(`${url}/api/health`)).ok) return true;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
+async function launch() {
+  for (const channel of ["chrome", "msedge"]) {
+    try {
+      return await chromium.launch({ channel, headless: true });
+    } catch {}
+  }
+  throw new Error("Neither Chrome nor Edge could be launched.");
+}
+
+async function axe(page, label) {
+  await page.evaluate(axeSource);
+  const r = await page.evaluate(() => window.axe.run(document));
+  const bad = r.violations.map(
+    (v) =>
+      `${v.id}: ${v.nodes
+        .map((n) => n.target.join(" "))
+        .slice(0, 3)
+        .join(" | ")}`,
+  );
+  check(bad.length === 0, `${label} axe${bad.length ? ` -> ${bad.join("; ")}` : ""}`);
+}
+
+async function shot(page, name) {
+  if (shotsDir) await page.screenshot({ path: join(shotsDir, `${name}.png`) });
+}
+
+let server;
+if (!remote) {
+  const wrangler = join(ROOT, "node_modules/wrangler/bin/wrangler.js");
+  const migrate = spawnSync(process.execPath, [wrangler, "d1", "migrations", "apply", "jarvis-db", "--local"], {
+    cwd: ROOT,
+    stdio: "inherit",
+  });
+  if (migrate.status !== 0) process.exit(migrate.status ?? 1);
+  if (await waitForHealth(base, 500)) {
+    console.error(`Something is already serving ${base}. Stop it, or pass --url ${base} to check it as is.`);
+    process.exit(1);
+  }
+  server = spawn(process.execPath, [join(ROOT, "node_modules/vite/bin/vite.js"), "--port", "5173", "--strictPort"], {
+    cwd: ROOT,
+    stdio: "ignore",
+  });
+}
+
+if (shotsDir) mkdirSync(shotsDir, { recursive: true });
+let browser;
+let current;
+try {
+  if (!(await waitForHealth(base, 60_000))) throw new Error(`${base}/api/health did not answer`);
+  browser = await launch();
+  for (const [scheme, width] of [
+    ["light", 1280],
+    ["dark", 360],
+  ]) {
+    console.log(`\n${scheme} @ ${width}px`);
+    const ctx = await browser.newContext({ viewport: { width, height: 860 }, colorScheme: scheme });
+    const page = await ctx.newPage();
+    current = page;
+    page.setDefaultTimeout(15_000);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    // The signed-out session probe answers 401 by design.
+    page.on("console", (m) => m.type() === "error" && !/status of 401/.test(m.text()) && errors.push(m.text()));
+
+    await page.goto(base, { waitUntil: "networkidle" });
+    await page.getByRole("heading", { name: "Sign in" }).waitFor();
+    await axe(page, "sign-in");
+    if (scheme === "light") {
+      await page.getByRole("button", { name: /create an account/i }).click();
+      await page.getByLabel(/name/i).fill("App Audit");
+      await page.getByLabel(/email/i).fill(email);
+      await page.getByLabel(/password/i).fill(password);
+      await page.getByRole("button", { name: /create account/i }).click();
+    } else {
+      await page.getByLabel(/email/i).fill(email);
+      await page.getByLabel(/password/i).fill(password);
+      await page.getByRole("button", { name: /^sign in$/i }).click();
+    }
+    await page.getByRole("heading", { name: /Hello, App Audit/ }).waitFor();
+    await page.getByText("API online · database connected").waitFor();
+    check(true, "signed in; the stage shows API health");
+    await axe(page, "shell");
+    await shot(page, `shell-${scheme}-${width}`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check(overflow <= 0, `no horizontal overflow (${overflow}px)`);
+
+    if (width < 700) {
+      const toggle = page.getByRole("button", { name: "Conversations", exact: true });
+      await toggle.click();
+      check((await toggle.getAttribute("aria-expanded")) === "true", "phone drawer opens");
+      await page.keyboard.press("Escape");
+      check((await toggle.getAttribute("aria-expanded")) === "false", "Escape closes the drawer");
+    }
+
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "Providers" }).waitFor();
+
+    // Providers (S06): add, test, delete. The key must never be rendered.
+    await page.getByRole("button", { name: "Add connection" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add a connection" });
+    await dialog.getByLabel("Name").fill(`Audit ${scheme}`);
+    await dialog.getByLabel("API key").fill(FAKE_KEY);
+    await axe(page, "add-connection dialog");
+    await shot(page, `providers-dialog-${scheme}-${width}`);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("heading", { name: `Audit ${scheme}` }).waitFor();
+    check(await page.getByText("key sk-…zzzz").isVisible(), "the connection shows only the masked key");
+    check(!(await page.content()).includes("NOTAREALKEY"), "the key never appears in the page");
+    await page.getByRole("button", { name: `Test Audit ${scheme}` }).click();
+    const status = page.getByText(/Key rejected|Unreachable|Provider error|Connected/);
+    await status.waitFor();
+    check(
+      !/Connected/.test(await status.textContent()),
+      `a fake key does not test as connected (${await status.textContent()})`,
+    );
+    await axe(page, "providers with a connection");
+    await shot(page, `providers-${scheme}-${width}`);
+    await page.getByRole("button", { name: `Delete Audit ${scheme}` }).click();
+    await page
+      .getByRole("dialog", { name: `Delete Audit ${scheme}?` })
+      .getByRole("button", { name: "Delete" })
+      .click();
+    await page.getByText("No providers connected").waitFor();
+    check(true, "the connection is deleted");
+
+    await page.getByRole("tab", { name: "Providers" }).focus();
+    await page.keyboard.press("End");
+    check(page.url().endsWith("/settings/account"), "End key moves to the Account tab");
+    await axe(page, "account settings");
+    if (scheme === "light") {
+      await page.getByRole("radio", { name: "Dark" }).check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await page.reload({ waitUntil: "networkidle" });
+      check((await page.getAttribute("html", "data-theme")) === "dark", "the theme is saved and survives a reload");
+      await page.getByRole("radio", { name: "Match my device" }).check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+    }
+    await page
+      .getByRole("button", { name: /sign out/i })
+      .first()
+      .click();
+    await page.getByRole("heading", { name: "Sign in" }).waitFor();
+    check(true, "signs out");
+    check(errors.length === 0, `no console or page errors${errors.length ? `: ${errors[0]}` : ""}`);
+    await ctx.close();
+  }
+} catch (err) {
+  check(false, `flow error: ${String(err.message).split("\n").slice(0, 4).join(" | ")}`);
+  if (shotsDir) await current?.screenshot({ path: join(shotsDir, "failure.png") }).catch(() => {});
+} finally {
+  await browser?.close();
+  server?.kill();
+}
+
+console.log(`\nAccount used: ${email}${remote ? " (delete it from the deployment's D1)" : ""}`);
+if (failures.length) {
+  console.error(`\n${failures.length} check(s) failed.`);
+  process.exit(1);
+}
+console.log("\nApp audit passed.");

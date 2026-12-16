@@ -30,6 +30,15 @@ corepack pnpm smoke -- --url https://jarvis.tomtarpeydev.workers.dev   # the liv
 
 Retries network errors for ~10 s (a fresh deploy can take a moment), then fails with the reason.
 
+## Real-browser app check
+
+```powershell
+corepack pnpm app:audit                                               # local: migrations, dev server (workerd + local D1), Chrome
+corepack pnpm app:audit -- --url https://jarvis.tomtarpeydev.workers.dev --shots .\shots   # a deployment
+```
+
+Signs up a throwaway `@example.invalid` account and walks the app at 1280 px (light) and 360 px (dark) with axe. Against a deployment, delete the account it prints from the remote D1 afterwards. Run it before merging any UI slice.
+
 ## Secrets
 
 Secrets are set with `wrangler secret put <NAME>` (production) and in `.dev.vars` (local; copy `.dev.vars.example`). Never commit real values. `BETTER_AUTH_URL` and `SIGNUP_OPEN` are plain variables in `wrangler.jsonc` `vars` (`.dev.vars` overrides them locally).

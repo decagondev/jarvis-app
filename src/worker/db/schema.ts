@@ -80,3 +80,31 @@ export const userSettings = sqliteTable("user_settings", {
     .default("system"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+// ---- Provider connections (S06). Keys are sealed by the vault; only `key_hint` is ever shown. ----
+
+export const providerConnections = sqliteTable(
+  "provider_connections",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    label: text("label").notNull(),
+    /** Null means the preset's default base URL. */
+    baseUrl: text("base_url"),
+    transport: text("transport", { enum: ["server", "browser"] })
+      .notNull()
+      .default("server"),
+    keyCiphertext: text("key_ciphertext"),
+    keyIv: text("key_iv"),
+    keyVersion: integer("key_version"),
+    keyHint: text("key_hint"),
+    /** JSON object of extra request headers (sealed later if any are secret). */
+    extraHeaders: text("extra_headers"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("provider_connections_user_id_idx").on(t.userId)],
+);

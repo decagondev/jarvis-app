@@ -5,6 +5,8 @@ import { createTestD1, type TestD1Database } from "./d1-sqlite";
 import { applyMigrations } from "./migrations";
 
 export const ORIGIN = "https://jarvis.test";
+/** 32 bytes of 7s, base64: a fixed vault key for tests only. */
+export const TEST_VAULT_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
 export const PASSWORD = "correct-horse-battery";
 
 export type TestEnv = Bindings & { DB: TestD1Database };
@@ -17,6 +19,7 @@ export async function createTestEnv(overrides: Partial<Bindings> = {}): Promise<
     BETTER_AUTH_SECRET: "test-secret-0123456789abcdef0123456789abcdef",
     BETTER_AUTH_URL: ORIGIN,
     SIGNUP_OPEN: "true",
+    VAULT_KEY: TEST_VAULT_KEY,
     ...overrides,
   } as TestEnv;
 }

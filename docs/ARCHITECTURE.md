@@ -84,10 +84,18 @@ export interface TextToSpeech {
 }
 
 // src/shared/ports/vault.ts
+// `context` (e.g. `provider_connections:<userId>:<id>`) is bound as AES-GCM additional data, so a sealed
+// value copied to another row will not open.
 export interface SecretVault {
-  seal(plaintext: string): Promise<{ ciphertext: string; iv: string; keyVersion: number }>;
-  open(sealed: { ciphertext: string; iv: string; keyVersion: number }): Promise<string>;
+  seal(plaintext: string, context: string): Promise<SealedSecret>;
+  open(sealed: SealedSecret, context: string): Promise<string>;
 }
+
+// src/shared/ports/connection-tester.ts
+export type ConnectionTestResult =
+  | { status: 'ok'; latencyMs: number } | { status: 'auth_error'; message: string }
+  | { status: 'upstream_error'; message: string; httpStatus: number } | { status: 'network_error'; message: string };
+export interface ConnectionTester { test(signal: AbortSignal): Promise<ConnectionTestResult> }
 
 // src/shared/ports/tools.ts
 export interface Tool<A = unknown, R = unknown> {
@@ -174,7 +182,7 @@ All ids are TEXT nanoids; timestamps are integer ms; every user-owned table has 
 
 ## 8. Security Model
 
-- **Secrets:** API keys sealed with AES-256-GCM (WebCrypto) under `VAULT_KEY` (Worker secret, 32 random bytes, base64). Random IV per seal. `key_version` supports rotation. Plaintext keys exist only in Worker memory for the duration of a request and are never logged or returned; responses carry `key_hint` only. See ADR-0003.
+- **Secrets:** API keys sealed with AES-256-GCM (WebCrypto) under `VAULT_KEY` (Worker secret, 32 random bytes, base64). Random IV per seal; the owner and row are bound as additional authenticated data. `key_version` supports rotation. Plaintext keys exist only in Worker memory for the duration of a request and are never logged or returned; responses carry `key_hint` only. See ADR-0003.
 - **SSRF:** server-transport base URLs must be `https:` and must not resolve to private, loopback, link-local or metadata ranges; redirects are not followed to such hosts. Local endpoints must use the `browser` transport. See ADR-0005.
 - **Auth:** Better Auth per request; `requireUser` on every non-public route; route-table test asserts coverage. Ownership checks on every id (`WHERE id = ? AND user_id = ?`).
 - **Abuse/cost:** per-user rate limits on chat/STT/TTS; request size limits on audio and text; max tool-loop iterations.
@@ -218,6 +226,7 @@ src/
 | API integration | Vitest + `node:sqlite` D1 harness + Hono `app.request` | Auth, ownership, validation, SSE framing, error mapping |
 | Component | Testing Library + axe | Forms, pickers, orb states, accessibility |
 | Runtime smoke | `wrangler dev` / live URL scripts | Real Workers runtime, D1, Workers AI binding |
+| Real browser | `pnpm app:audit` (Chrome via playwright-core, local workerd + D1, or `--url` for a deployment) | axe with real colour contrast, phone width, keyboard flows, secrets never rendered |
 | Manual voice check | Real browser, mic, speakers | Echo, latency, barge-in feel — recorded in the devlog |
 
 | Architecture | Vitest (`src/architecture.test.ts`) | Layer boundaries: client imports only types from the Worker, shared imports neither side, the Worker never imports client code |

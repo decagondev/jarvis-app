@@ -1,16 +1,18 @@
 import { Hono } from "hono";
 import { createAuth } from "./lib/auth";
 import { requireUser, sessionMiddleware } from "./middleware/auth";
+import { containerMiddleware } from "./middleware/container";
 import { dbMiddleware } from "./middleware/db";
 import { configRoutes, meRoutes } from "./modules/auth/auth.routes";
+import { connectionsRoutes } from "./modules/connections/connections.routes";
 import { healthRoutes } from "./modules/health/health.routes";
 import { settingsRoutes } from "./modules/settings/settings.routes";
 import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>();
 
-// Order matters: DB → session → default-deny guard, for every API request.
-app.use("/api/*", dbMiddleware, sessionMiddleware, requireUser);
+// Order matters: DB → session → default-deny guard → per-request container, for every API request.
+app.use("/api/*", dbMiddleware, sessionMiddleware, requireUser, containerMiddleware);
 
 // Better Auth owns /api/auth/* (sign-up, sign-in, sign-out, session).
 app.on(["GET", "POST"], "/api/auth/*", (c) => createAuth(c.env, c.get("db")).handler(c.req.raw));
@@ -21,7 +23,8 @@ const apiRoutes = app
   .route("/health", healthRoutes)
   .route("/config", configRoutes)
   .route("/me", meRoutes)
-  .route("/settings", settingsRoutes);
+  .route("/settings", settingsRoutes)
+  .route("/connections", connectionsRoutes);
 
 // Unknown /api paths get JSON, not the SPA's index.html (after the guard, so only signed-in users see 404s).
 app.notFound((c) => c.json({ error: "not_found" as const }, 404));

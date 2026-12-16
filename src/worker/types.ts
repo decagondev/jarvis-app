@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
+import type { Container } from "./container";
 import type * as schema from "./db/schema";
 
 export type Bindings = {
@@ -10,6 +11,10 @@ export type Bindings = {
   BETTER_AUTH_URL: string;
   /** "false" closes public sign-up; anything else (or unset) leaves it open. */
   SIGNUP_OPEN?: string;
+  /** 32 random bytes, base64. Seals provider API keys (ADR-0003). Worker secret, never committed. */
+  VAULT_KEY?: string;
+  /** Version number of VAULT_KEY, for rotation. Defaults to 1. */
+  VAULT_KEY_VERSION?: string;
 };
 
 export type AuthUser = { id: string; name: string; email: string; image: string | null };
@@ -19,6 +24,7 @@ export type Db = DrizzleD1Database<typeof schema>;
 export type Variables = {
   db: Db;
   user: AuthUser | null;
+  container: Container;
 };
 
 export type AppEnv = {
