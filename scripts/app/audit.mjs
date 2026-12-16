@@ -199,6 +199,22 @@ try {
         /Key rejected/.test(await anth.textContent()),
         `Anthropic rejects a fake key (${await anth.textContent()})`,
       );
+      // S10: a chat turn through the real Anthropic Messages endpoint maps the 401 to a friendly error.
+      await page.getByLabel("Connection", { exact: true }).selectOption({ label: "Anthropic (Anthropic)" });
+      await page.getByLabel("Or enter a model id").fill("claude-sonnet-4-5");
+      await page.getByRole("button", { name: "Use this model" }).click();
+      await page.getByText("New conversations use claude-sonnet-4-5 on Anthropic.").waitFor();
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      await page.getByLabel("Message Jarvis").fill("Hello Claude");
+      await page.keyboard.press("Enter");
+      const chatAlert = page.getByRole("alert").filter({ hasText: "rejected your API key" });
+      await chatAlert.waitFor();
+      check(
+        await chatAlert.getByRole("link", { name: "Open provider settings" }).isVisible(),
+        "an Anthropic chat with a fake key shows a friendly error and a settings link",
+      );
+      await chatAlert.getByRole("link", { name: "Open provider settings" }).click();
+      await page.getByRole("tab", { name: "Providers" }).waitFor();
       await page.getByRole("button", { name: "Delete Anthropic" }).click();
       await page.getByRole("dialog", { name: "Delete Anthropic?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByText("No providers connected").waitFor();

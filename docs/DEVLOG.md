@@ -471,3 +471,24 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S10:** the Anthropic Messages streaming adapter, passing the same contract.
+
+## Entry #017 — S10: Anthropic Streaming Adapter (#21)
+**Date:** 2026-12-16 | **Slice(s):** `S10` | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **A pure Anthropic stream parser** (`src/shared/streaming/anthropic-sse.ts`). It handles `message_start` (input usage), text deltas, `tool_use` blocks with their streamed input JSON, `message_delta` (stop reason, output usage), `message_stop`, pings and mid-stream errors. Stop reasons map to the normalised finish reasons: `end_turn` to stop, `max_tokens` to length, `tool_use` to tool_calls.
+- **`AnthropicChatModel`.** The system prompt goes in its own field, `max_tokens` is always sent (the API requires it), only user and assistant turns are sent, and consecutive same-role turns are merged because the API requires them to alternate. Headers are `x-api-key` and `anthropic-version`.
+- **The same `ChatModel` contract suite** now runs for Anthropic with a recorded Messages wire format: order, request shape, the auth, rate-limit, context-length and overloaded failures, unreachable, and both aborts. Every chat preset now has a chat adapter, so the temporary "pending" list is gone.
+- **No UI changes.** Anthropic models are selectable through the registry and picker already built.
+
+### Key Decisions & Trade-offs
+- **Usage is reported once, at the end.** Anthropic splits usage between `message_start` and `message_delta`, so the parser combines them into a single `usage` event before `done`, matching the contract.
+- **Tool-use parsing now.** Tools arrive in S23, but parsing `tool_use` blocks costs little and keeps the parser complete.
+
+### Verification
+- Gate green with 425 tests: the contract × 7 kinds, parser tests (tool-use JSON, stop reasons, errors) and request-mapping tests.
+- Mutation check: dropping the separate `system` field fails the contract's request-shape test and the mapping test.
+- `pnpm app:audit` passed in real Chrome. A chat turn through the real Anthropic Messages endpoint with a fake key showed the friendly "rejected your API key" message and its settings link.
+
+### Next Up
+- **S11:** conversation persistence and history (conversations and messages in D1, a partial flag on stop, a context strategy, the sidebar list, rename, delete, search and auto-title).
