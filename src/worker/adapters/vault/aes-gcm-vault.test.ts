@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAesGcmVault, VaultConfigError, VaultOpenError, vaultFromEnv } from "./aes-gcm-vault";
+import { createAesGcmVault, VaultConfigError, VaultOpenError, vaultFromEnv, vaultVersions } from "./aes-gcm-vault";
 import { base64ToBytes, bytesToBase64 } from "./base64";
 
 const key = (fill: number) => bytesToBase64(new Uint8Array(32).fill(fill));
@@ -59,5 +59,37 @@ describe("AES-256-GCM vault (S06)", () => {
     expect(() => vaultFromEnv({ VAULT_KEY: "not base64!!" })).toThrow(VaultConfigError);
     expect(() => vaultFromEnv({ VAULT_KEY: bytesToBase64(new Uint8Array(16)) })).toThrow(/32 bytes/);
     expect(() => vaultFromEnv({ VAULT_KEY: KEY_A })).not.toThrow();
+  });
+});
+
+describe("rotation keys (S27)", () => {
+  it("seals with VAULT_KEY_NEXT while still opening what VAULT_KEY sealed", async () => {
+    const old = vaultFromEnv({ VAULT_KEY: KEY_A });
+    const sealed = await old.seal("sk-old", "ctx");
+    const rotating = vaultFromEnv({ VAULT_KEY: KEY_A, VAULT_KEY_NEXT: KEY_B });
+    expect(await rotating.open(sealed, "ctx")).toBe("sk-old");
+    const fresh = await rotating.seal("sk-new", "ctx");
+    expect(fresh.keyVersion).toBe(2);
+    const after = vaultFromEnv({ VAULT_KEY: KEY_B, VAULT_KEY_VERSION: "2" });
+    expect(await after.open(fresh, "ctx")).toBe("sk-new");
+    await expect(after.open(sealed, "ctx")).rejects.toThrow(VaultOpenError);
+  });
+
+  it("checks the versions make sense", () => {
+    expect(vaultVersions({ VAULT_KEY: KEY_A })).toEqual({ currentVersion: 1, nextVersion: null });
+    expect(vaultVersions({ VAULT_KEY: KEY_A, VAULT_KEY_VERSION: "3", VAULT_KEY_NEXT: KEY_B })).toEqual({
+      currentVersion: 3,
+      nextVersion: 4,
+    });
+    expect(() =>
+      vaultVersions({ VAULT_KEY: KEY_A, VAULT_KEY_VERSION: "3", VAULT_KEY_NEXT: KEY_B, VAULT_KEY_NEXT_VERSION: "2" }),
+    ).toThrow(/newer/);
+    expect(() => vaultVersions({ VAULT_KEY: KEY_A, VAULT_KEY_NEXT: KEY_B, VAULT_KEY_NEXT_VERSION: "1" })).toThrow(
+      /differ/,
+    );
+    expect(vaultVersions({ VAULT_KEY: KEY_B, VAULT_KEY_NEXT: KEY_B, VAULT_KEY_NEXT_VERSION: "1" }).nextVersion).toBe(1);
+    expect(() => vaultVersions({ VAULT_KEY: KEY_A, VAULT_KEY_NEXT: KEY_B, VAULT_KEY_NEXT_VERSION: "x" })).toThrow(
+      VaultConfigError,
+    );
   });
 });

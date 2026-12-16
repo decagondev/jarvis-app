@@ -10,6 +10,7 @@ import { type LiveSpeech, SpeakerProvider, useSpeaker } from "../voice/Speaker";
 import { VoiceSessionContext } from "../voice/usePushToTalk";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
+import { spokenError } from "./spoken-error";
 import type { TrimReplyFn } from "./trim-reply";
 import { type LoadFn, type StreamFn, useChat } from "./useChat";
 import { useTurnStream } from "./useTurnStream";
@@ -79,11 +80,19 @@ function Conversation({
   }, [lastText]);
 
   // S17: read the reply aloud while it streams, sentence by sentence, if the user's setting says so.
-  const { live } = speaker;
+  const { live, speak } = speaker;
   useEffect(() => {
     if (!last || last.role !== "assistant") return;
     let speech = liveSpeech.current?.id === last.id ? liveSpeech.current.speech : null;
     const settled = last.status !== "streaming";
+    // S27: a reply that would have been spoken and fails says so aloud, briefly, instead of going quiet.
+    if (last.status === "error" && wantsSpeech.current) {
+      speech?.cancel();
+      liveSpeech.current = null;
+      wantsSpeech.current = false;
+      speak(last.id, spokenError(last.error));
+      return;
+    }
     if (!speech && wantsSpeech.current && last.content && (!settled || last.status === "done")) {
       speech = live(last.id, sentAt.current);
       liveSpeech.current = { id: last.id, speech };
@@ -97,7 +106,7 @@ function Conversation({
       speech.update(last.content);
       speech.end();
     } else speech.cancel(); // stopped or failed: say no more
-  }, [last, live]);
+  }, [last, live, speak]);
 
   // S26: once the reply is saved and has started speaking, add its time to first audio to the usage record.
   const reported = useRef<Set<string>>(new Set());

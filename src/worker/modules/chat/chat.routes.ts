@@ -2,6 +2,8 @@ import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { fallbackChatModel } from "../../../shared/chat/fallback";
+import type { ProviderError } from "../../../shared/errors";
 import { roundCoordinate } from "../../../shared/ports/web";
 import { isTimeZone } from "../../../shared/tools/datetime";
 import { createToolRegistry, withoutUnavailable } from "../../../shared/tools/registry";
@@ -9,6 +11,7 @@ import { unavailableWebTools } from "../../../shared/tools/web";
 import { chatRequestSchema } from "../../../shared/validators/chat";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
 import { models } from "../../db/schema";
+import { rateLimit } from "../../middleware/rate-limit";
 import type { AuthedEnv } from "../../types";
 import { turnAssistant } from "../assistants/turn-assistant";
 import { ConnectionInputError } from "../connections/connections.service";
@@ -16,7 +19,9 @@ import { connectionDeps } from "../connections/deps";
 import { conversationsRepo } from "../conversations/conversations.repo";
 import { personaWithMemory } from "../memories/turn-memory";
 import { recordChatUsage } from "../usage/record";
-import { planChat, prepareTurn, runChat, saveReply, type TurnOutcome } from "./chat.service";
+import { type ChatPlan, planChat, prepareTurn, runChat, saveReply, type TurnOutcome } from "./chat.service";
+
+type Plan = Extract<ChatPlan, { ok: true }>;
 
 /**
  * `POST /api/chat`: validates, picks the connection and model, records the user's message, then
@@ -32,7 +37,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
     }
     throw err;
   })
-  .post("/", zValidator("json", chatRequestSchema), async (c) => {
+  .post("/", rateLimit("chat"), zValidator("json", chatRequestSchema), async (c) => {
     const body = c.req.valid("json");
     const db = c.get("db");
     const userId = c.get("user").id;
@@ -52,6 +57,24 @@ export const chatRoutes = new Hono<AuthedEnv>()
       .get();
 
     const { persona, memory } = await personaWithMemory(db, userId, chosen.assistant, turn.history);
+    // The assistant's fallbacks (S27): each a server chat connection of the caller's. One that no longer exists
+    // or can't be opened is skipped, so a stale fallback never breaks the turn.
+    const candidates: Plan[] = [plan];
+    for (const f of chosen.assistant.fallbacks ?? []) {
+      try {
+        const next = await planChat(
+          connectionDeps(c),
+          userId,
+          { connectionId: f.connectionId, model: f.model },
+          chosen.settings,
+        );
+        if (next.ok) candidates.push(next);
+      } catch {
+        // unreadable key or refused base URL: leave it out
+      }
+    }
+    const switches: { from: Plan; to: Plan; error: ProviderError }[] = [];
+    const chain = fallbackChatModel(candidates, (from, to, error) => switches.push({ from, to, error }));
     const web = c.get("container").web;
     const upstream = new AbortController();
     const signal = AbortSignal.any([c.req.raw.signal, upstream.signal]);
@@ -80,7 +103,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
         }),
       });
       let metrics = { ttftMs: null as number | null, totalMs: 0 };
-      const run = runChat(plan, turn.history, {
+      const run = runChat({ ...plan, chat: chain }, turn.history, {
         signal,
         contextWindow: cached?.contextWindow,
         persona,
@@ -113,6 +136,22 @@ export const chatRoutes = new Hono<AuthedEnv>()
             break;
           }
           const event = step.value;
+          // A fallback took over before the reply started: say which model answers instead, and why.
+          for (const { from, to, error } of switches.splice(0)) {
+            await stream.writeSSE({
+              event: "fallback",
+              data: JSON.stringify({
+                from: { connectionLabel: from.row.label, model: from.model },
+                to: {
+                  connectionId: to.row.id,
+                  connectionLabel: to.row.label,
+                  providerKind: to.row.kind,
+                  model: to.model,
+                },
+                reason: error.kind,
+              }),
+            });
+          }
           if (stream.aborted || signal.aborted) {
             upstream.abort();
             continue; // drain so the adapter reports `done: aborted` and the outcome is complete
@@ -137,14 +176,16 @@ export const chatRoutes = new Hono<AuthedEnv>()
         }
       } finally {
         try {
-          await saveReply(repo, turn.conversation.id, plan, outcome);
+          // Saved and counted against the model that actually answered.
+          const used = chain.current();
+          await saveReply(repo, turn.conversation.id, used, outcome);
           // Every turn that produced something is counted (S26), stopped ones included: the tokens were used.
           if (outcome.text.trim() || outcome.tools.length || outcome.usage) {
             await recordChatUsage(db, userId, {
               transport: "server",
-              provider: plan.row.kind,
-              model: plan.model,
-              connectionId: plan.row.id,
+              provider: used.row.kind,
+              model: used.model,
+              connectionId: used.row.id,
               conversationId: turn.conversation.id,
               inputTokens: outcome.usage?.inputTokens ?? null,
               outputTokens: outcome.usage?.outputTokens ?? null,

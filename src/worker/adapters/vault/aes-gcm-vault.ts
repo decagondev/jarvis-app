@@ -78,11 +78,42 @@ export function createAesGcmVault(opts: { keys: Record<number, string>; currentV
   };
 }
 
-/** The vault from the Worker's secrets: `VAULT_KEY` is the current key (version 1 unless `VAULT_KEY_VERSION`). */
-export function vaultFromEnv(env: { VAULT_KEY?: string; VAULT_KEY_VERSION?: string }): SecretVault {
+export type VaultEnv = {
+  VAULT_KEY?: string;
+  VAULT_KEY_VERSION?: string;
+  VAULT_KEY_NEXT?: string;
+  VAULT_KEY_NEXT_VERSION?: string;
+};
+
+const version = (raw: string | undefined, fallback: number, name: string) => {
+  const v = Number(raw ?? fallback);
+  if (!Number.isInteger(v) || v < 1) throw new VaultConfigError(`${name} is invalid`);
+  return v;
+};
+
+/**
+ * Which key versions the Worker's secrets hold. During a rotation (S27, `pnpm vault:rotate`) `VAULT_KEY_NEXT`
+ * is the new key: it seals everything new, while `VAULT_KEY` still opens what it sealed until it is re-sealed.
+ */
+export function vaultVersions(env: VaultEnv): { currentVersion: number; nextVersion: number | null } {
   if (!env.VAULT_KEY) throw new VaultConfigError("VAULT_KEY is not set");
-  const currentVersion = Number(env.VAULT_KEY_VERSION ?? "1");
-  if (!Number.isInteger(currentVersion) || currentVersion < 1)
-    throw new VaultConfigError("VAULT_KEY_VERSION is invalid");
-  return createAesGcmVault({ keys: { [currentVersion]: env.VAULT_KEY }, currentVersion });
+  const currentVersion = version(env.VAULT_KEY_VERSION, 1, "VAULT_KEY_VERSION");
+  if (!env.VAULT_KEY_NEXT) return { currentVersion, nextVersion: null };
+  const nextVersion = version(env.VAULT_KEY_NEXT_VERSION, currentVersion + 1, "VAULT_KEY_NEXT_VERSION");
+  // Equal versions are the moment the rotation finishes (both name the new key); anything else must be newer.
+  if (nextVersion < currentVersion) throw new VaultConfigError("VAULT_KEY_NEXT_VERSION must be newer");
+  if (nextVersion === currentVersion && env.VAULT_KEY_NEXT.trim() !== env.VAULT_KEY.trim())
+    throw new VaultConfigError("VAULT_KEY and VAULT_KEY_NEXT share a version but differ");
+  return { currentVersion, nextVersion };
+}
+
+/**
+ * The vault from the Worker's secrets: `VAULT_KEY` is the current key (version 1 unless `VAULT_KEY_VERSION`).
+ * With `VAULT_KEY_NEXT` set, that key seals and both open.
+ */
+export function vaultFromEnv(env: VaultEnv): SecretVault {
+  const { currentVersion, nextVersion } = vaultVersions(env);
+  const keys: Record<number, string> = { [currentVersion]: env.VAULT_KEY as string };
+  if (nextVersion !== null) keys[nextVersion] = env.VAULT_KEY_NEXT as string;
+  return createAesGcmVault({ keys, currentVersion: nextVersion ?? currentVersion });
 }

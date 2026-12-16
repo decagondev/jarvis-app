@@ -119,6 +119,41 @@ describe("Settings → Assistants (S22)", () => {
     await waitFor(() => expect(calls(fetchMock, "PATCH", "/api/assistants/coder")[1]).toMatchObject({ tools: null }));
   });
 
+  it("saves fallback models, checking each has a model and dropping empty rows (S27)", async () => {
+    const OPENAI = {
+      id: "c-openai",
+      kind: "openai",
+      label: "Work OpenAI",
+      baseUrl: null,
+      transport: "server",
+      keyHint: "sk-…abcd",
+      headerNames: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const DIRECT = { ...OPENAI, id: "c-direct", label: "Laptop", transport: "browser" };
+    const fetchMock = stubApi({ assistants: [CODER], connections: [OPENAI, DIRECT] });
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Coder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Coder" });
+    const group = within(dialog).getByRole("group", { name: "Fallback models" });
+    const first = (await within(group).findByLabelText("Fallback 1 connection")) as HTMLSelectElement;
+    await waitFor(() => expect(within(first).queryByRole("option", { name: /Work OpenAI/ })).toBeTruthy());
+    // Browser-direct connections can't be fallbacks: the Worker runs them.
+    expect(within(first).queryByRole("option", { name: /Laptop/ })).toBeNull();
+    fireEvent.change(first, { target: { value: "c-openai" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText("Type a model for each fallback connection")).toBeTruthy();
+    expect(calls(fetchMock, "PATCH", "/api/assistants/coder")).toHaveLength(0);
+
+    fireEvent.change(within(group).getByLabelText("Fallback 1 model"), { target: { value: " gpt-x " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Coder saved.");
+    expect(calls(fetchMock, "PATCH", "/api/assistants/coder")[0]).toMatchObject({
+      fallbacks: [{ connectionId: "c-openai", model: "gpt-x" }],
+    });
+  });
+
   it("switches the active assistant through settings", async () => {
     const fetchMock = stubApi({ assistants: [{ id: "jarvis", name: "Jarvis", systemPrompt: "x" }, CODER] });
     renderSettings();

@@ -1705,3 +1705,79 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **Wave 5 — Hardening & Release**, starting with **S27: Rate Limits, Provider Fallback & Resilient Errors (#38)**.
+
+---
+
+## Entry #041 — S27: Rate Limits, Provider Fallback & Resilient Errors (#38)
+**Date:** 2026-12-16 | **Slice(s):** `S27` | **Wave:** Wave 5 | **Status:** Completed
+
+### What Was Built
+- **Per-user rate limits** (migration `0016`, `rate_limits`). Each user gets fixed one-minute windows per bucket:
+  - chat: 30 (Worker and browser-direct turns count together);
+  - speech-to-text: 30;
+  - text-to-speech: 240 (one call per spoken sentence);
+  - web tools: 60.
+
+  Over the limit, the route answers `429` with `Retry-After` and a message saying how many seconds to wait, which the page shows as it is. One upsert counts each request and returns the new count; a user's older windows are pruned when a new one starts.
+- **Fallback models per assistant.** Settings → Assistants has up to two "Fallback models", each one of your own server chat connections plus a model id.
+  - If the assistant's model is rate limited, failing upstream or unreachable before it writes anything, the next one takes the turn.
+  - The stream sends a `fallback` event, and the reply reads "Fallback: llama-x on Fast was rate limited, so gpt-x answered."
+  - The saved reply and its usage record name the model that actually answered.
+  - A fallback whose connection was deleted is skipped. A refused key or a bad request never falls back, because another model wouldn't fix it.
+- **Retries for speech.** Transcription and spoken replies are retried twice, with full-jitter exponential backoff (at most 250 ms, then 500 ms). They retry only on rate limits, upstream errors and network failures, and stop at once if the request is aborted (`withRetry`, `src/shared/net/retry.ts`).
+- **Spoken errors.** When a reply that would have been read aloud fails, Jarvis says so in one short, fixed sentence (`spokenError`), such as "The model is busy right now. Try again in a moment." It never reads out the provider's message. The full message stays on screen.
+- **Vault key rotation:** `pnpm vault:rotate` ([RISK-03](BUGS_AND_MITIGATIONS.md#risk-03), DEPLOYMENT.md).
+  - The vault loads `VAULT_KEY_NEXT` as the next version, which seals while both keys open.
+  - A token-guarded `/api/admin/vault` (a 404 without its one-off token, compared in constant time) reports counts per key version, and re-seals connection keys and headers in batches.
+  - The script adds the token and the next key, re-seals until none remain, swaps keys in a single `wrangler secret bulk` call, then removes the token.
+  - Keys travel on stdin and are never printed. `--save-key` writes a copy for the owner.
+- **BUG-031 fixed.** A turn waits (up to 5 s) for any settings save still in flight, so choosing a default model and sending straight away uses the model just chosen.
+
+### Key Decisions & Trade-offs
+- **Fixed windows in D1, not a Durable Object.** The limits are there to stop a leaked session or a runaway page, not to meter precisely. A D1 upsert is one round trip and needs no new binding. A burst across a window edge can briefly double the limit (KNOWN_GAPS).
+- **Fallback only before the first output.** Switching models mid-sentence would splice two voices into one reply. Once a model has started, a failure ends the turn with an error, as before. The chain commits to the first model that produces anything.
+- **Retries for speech, fallbacks for chat.** Speech calls are idempotent and short, so retrying is safe. A chat turn has a cost and a stream, so it isn't repeated; another model answers instead.
+- **The rotation route is public but closed by default.** It sits outside the session guard, because no user should be able to re-seal everyone's secrets, and answers 404 unless a long token is set. The token lives only for the length of a run.
+- **Errors are spoken only when the reply would have been.** The spoken-replies setting decides, so a typed question with "after I speak" stays quiet.
+
+### Gotchas / Friction
+- **Rolling back after a rotation would break every key.** A Worker version carries its secrets, so `wrangler rollback` past a rotation restores the old `VAULT_KEY`. DEPLOYMENT.md now says to roll forward instead.
+- **Two mutants survived at first:**
+  - The retry test didn't check that an already-aborted request skips the wait. The test now checks it.
+  - The spoken-error check tested "started by voice" on top of "would be spoken". That was redundant, so the code was simplified to the setting alone.
+
+  A third check showed the assistant route test didn't cover a browser-direct fallback; that case was added.
+- Playwright's `isVisible()` doesn't wait, so the audit's fallback check read the page before the note arrived. It now waits for the text.
+
+### Verification
+- Gate green: 1023 tests. New tests:
+  - **routes:**
+    - fallback on a 429, with the event, the saved model and usage;
+    - no fallback on a refused key;
+    - another user's, missing or browser-direct fallback connections refused on save;
+    - a deleted fallback skipped;
+    - 429 with `Retry-After` for chat, browser-direct turns, speech and web, isolated per user and counted correctly;
+    - text-to-speech retried after a 503 but not after a 401;
+  - **rotation:**
+    - 404 without the token, 401 with a wrong one or with only a session;
+    - a full rotation that keeps keys and headers opening, mid-rotation and after the swap;
+    - unreadable secrets left alone;
+    - inconsistent versions refused;
+    - the script's steps against a fake Worker, including a half-done rotation and secrets that won't re-seal, with nothing secret logged;
+  - **unit:** `withRetry`, backoff, the rate decision, `fallbackChatModel`, `spokenError` and the vault's next key;
+  - **the page:**
+    - the fallback form (server connections only, a model required, empty rows dropped);
+    - the fallback note;
+    - the rate-limit message;
+    - spoken errors (said for a spoken turn, quiet for a typed one or with spoken replies off).
+- Mutation checks: 16 run, all caught. They covered:
+  - the limit comparison, `Retry-After`, the count increment and the web limiter;
+  - retry on abort and which speech errors retry;
+  - the fallback error kinds and the server-only fallback check;
+  - the token comparison and minimum length;
+  - header re-sealing, sealing with the next key and the script's swap;
+  - the spoken-error condition.
+- `pnpm app:audit` passed (145 checks) in real Chrome. The fake provider answers 429 for "overload". The audit's assistant has a fallback, and the reply read "Fallback: fake-model on Fake local was rate limited, so fake-model-large answered." The fake provider confirmed the fallback model ran.
+
+### Next Up
+- **S28: PWA, Shortcuts & Accessibility Pass (#39).**

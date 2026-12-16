@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { STT_MAX_BYTES, sttAudioType } from "../../../shared/speech/stt-engines";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
+import { rateLimit } from "../../middleware/rate-limit";
 import type { AuthedEnv } from "../../types";
 import { settingsFor } from "../assistants/assistants.service";
 import { ConnectionInputError } from "../connections/connections.service";
@@ -48,7 +49,7 @@ export const sttRoutes = new Hono<AuthedEnv>()
     }
     throw err;
   })
-  .post("/", async (c) => {
+  .post("/", rateLimit("stt"), async (c) => {
     const mimeType = sttAudioType(c.req.header("content-type"));
     if (!mimeType) {
       return c.json({ error: "unsupported_audio" as const, message: "Send webm, ogg, wav, mp4 or mp3 audio." }, 415);

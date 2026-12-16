@@ -45,6 +45,14 @@ export async function checkReferences(
     const chat = conn && PROVIDER_PRESETS[conn.kind as ProviderKind]?.capabilities.includes("chat");
     if (!chat) return { field: "connectionId", message: "Choose one of your chat connections" };
   }
+  // Fallbacks run through the Worker, so each must be one of the caller's own server chat connections (S27).
+  for (const f of input.fallbacks ?? []) {
+    const conn = find(f.connectionId);
+    const chat = conn && PROVIDER_PRESETS[conn.kind as ProviderKind]?.capabilities.includes("chat");
+    if (!chat || conn.transport !== "server") {
+      return { field: "fallbacks", message: "Fallbacks must be your own chat connections that run on the server" };
+    }
+  }
   const speech = [
     ["sttConnectionId", input.sttConnectionId, input.sttEngine ?? current?.sttEngine, STT_ENGINES],
     ["ttsConnectionId", input.ttsConnectionId, input.ttsEngine ?? current?.ttsEngine, TTS_ENGINES],

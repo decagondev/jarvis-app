@@ -34,7 +34,7 @@ async function prepare(body: ChatRequestBody, fetchImpl: FetchLike): Promise<Pre
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { message?: string };
     throw new ChatStartFailure(
-      res.status === 404 ? "not_found" : "http",
+      res.status === 404 ? "not_found" : res.status === 429 ? "rate_limited" : "http",
       err.message ?? `The chat request failed (${res.status}).`,
     );
   }

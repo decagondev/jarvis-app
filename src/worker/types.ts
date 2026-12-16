@@ -16,6 +16,10 @@ export type Bindings = {
   VAULT_KEY?: string;
   /** Version number of VAULT_KEY, for rotation. Defaults to 1. */
   VAULT_KEY_VERSION?: string;
+  /** Only while `pnpm vault:rotate` runs (S27): the new key, its version, and the token for /api/admin/vault. */
+  VAULT_KEY_NEXT?: string;
+  VAULT_KEY_NEXT_VERSION?: string;
+  VAULT_ROTATE_TOKEN?: string;
   /** "true" lets http:// and private/local base URLs through the SSRF guard. Local development only. */
   ALLOW_PRIVATE_BASE_URLS?: string;
   /** Workers AI binding: keyless speech-to-text (S14). Absent in tests unless a fake is given. */

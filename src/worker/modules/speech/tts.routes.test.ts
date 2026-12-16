@@ -192,3 +192,40 @@ describe("assistant voices (S22)", () => {
     expect(voices.engine).toBe("workers-ai");
   });
 });
+
+describe("POST /api/tts retries (S27)", () => {
+  it("tries again after a busy provider, but never after a refused key", async () => {
+    env = await createTestEnv();
+    const { cookie } = await signUp(env, "ada@example.com");
+    const id = await addConnection(cookie, "openai");
+    await putSettings(cookie, { ttsEngine: "openai", ttsConnectionId: id, ttsVoice: "nova" });
+    const statuses = [503, 200];
+    const busy = vi.fn(async () => {
+      const status = statuses.shift() ?? 200;
+      return status === 200
+        ? new Response(MP3, { headers: { "content-type": "audio/mpeg" } })
+        : new Response("busy", { status });
+    });
+    vi.stubGlobal("fetch", busy);
+    const res = await tts(cookie, { text: "Hello." });
+    expect(res.status).toBe(200);
+    expect(busy).toHaveBeenCalledTimes(2);
+
+    const refused = vi.fn(async () => new Response("no", { status: 401 }));
+    vi.stubGlobal("fetch", refused);
+    expect((await tts(cookie, { text: "Hello." })).status).toBe(502);
+    expect(refused).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 429 once the user passes the speech limit", async () => {
+    env = await createTestEnv({ AI: fakeAi().ai });
+    const { cookie } = await signUp(env, "ada@example.com");
+    const user = await env.DB.prepare("SELECT id FROM user").first<{ id: string }>();
+    const start = Date.now() - (Date.now() % 60_000);
+    for (const w of [start, start + 60_000])
+      env.DB.exec(`INSERT INTO rate_limits VALUES ('${user?.id}', 'tts', ${w}, 240)`);
+    const res = await tts(cookie, { text: "Hi" });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBeTruthy();
+  });
+});

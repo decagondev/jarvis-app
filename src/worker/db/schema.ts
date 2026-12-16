@@ -197,6 +197,8 @@ export const assistants = sqliteTable(
     wakeWord: integer("wake_word", { mode: "boolean" }),
     /** The tools it may use (S23); null means every built-in tool. */
     tools: text("tools", { mode: "json" }).$type<ToolId[]>(),
+    /** Models to try in order when the assistant's own fails before its first word (S27); null or [] = none. */
+    fallbacks: text("fallbacks", { mode: "json" }).$type<{ connectionId: string; model: string }[]>(),
     /** "shared": it reads and writes the user's shared memories; "own": only its own (S24). */
     memoryScope: text("memory_scope", { enum: ["shared", "own"] })
       .notNull()
@@ -297,4 +299,19 @@ export const usageEvents = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [index("usage_events_user_created_idx").on(t.userId, t.createdAt)],
+);
+
+// ---- Rate limits (S27): one fixed-window counter per user, bucket and window; old windows are pruned. ----
+
+export const rateLimits = sqliteTable(
+  "rate_limits",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    bucket: text("bucket").notNull(),
+    windowStart: integer("window_start").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.bucket, t.windowStart] })],
 );

@@ -2,6 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { roundCoordinate, WebToolError } from "../../../shared/ports/web";
 import { type WebErrorBody, webFetchBody, webSearchBody, webWeatherBody } from "../../../shared/validators/web";
+import { rateLimit } from "../../middleware/rate-limit";
 import type { AuthedEnv } from "../../types";
 
 /**
@@ -10,6 +11,7 @@ import type { AuthedEnv } from "../../types";
  * callers only (default-deny guard).
  */
 export const webRoutes = new Hono<AuthedEnv>()
+  .use("*", rateLimit("web"))
   .onError((err, c) => {
     if (err instanceof WebToolError)
       return c.json({ error: "web_failed", message: err.message } satisfies WebErrorBody, 422);

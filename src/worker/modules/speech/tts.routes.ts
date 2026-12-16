@@ -3,6 +3,7 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { TTS_MAX_CHARS } from "../../../shared/speech/tts-engines";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
+import { rateLimit } from "../../middleware/rate-limit";
 import type { AuthedEnv } from "../../types";
 import { settingsFor } from "../assistants/assistants.service";
 import { ConnectionInputError } from "../connections/connections.service";
@@ -53,7 +54,7 @@ export const ttsRoutes = new Hono<AuthedEnv>()
     }
     throw err;
   })
-  .post("/", zValidator("json", ttsRequestSchema), async (c) => {
+  .post("/", rateLimit("tts"), zValidator("json", ttsRequestSchema), async (c) => {
     const input = c.req.valid("json");
     const { deps, userId, settings } = await context(c, { assistantId: input.assistantId });
     const result = await speakForUser(deps, userId, settings, input, c.req.raw.signal);
