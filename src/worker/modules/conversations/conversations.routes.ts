@@ -12,6 +12,7 @@ import {
 import type { AuthedEnv } from "../../types";
 import { turnAssistant } from "../assistants/turn-assistant";
 import { personaWithMemory } from "../memories/turn-memory";
+import { recordChatUsage } from "../usage/record";
 import { conversationsRepo, toStoredMessage } from "./conversations.repo";
 import { prepareTurn, trimLastReply } from "./conversations.service";
 
@@ -66,6 +67,18 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
       toolCallsJson: reply.tools?.length ? JSON.stringify(reply.tools) : null,
     });
     await repo.touch(conv.id);
+    // A browser-direct turn's usage, as the page measured it (S26). Bounded by the save schema.
+    await recordChatUsage(c.get("db"), c.get("user").id, {
+      transport: "browser",
+      provider: reply.providerKind ?? "unknown",
+      model: reply.modelId ?? null,
+      connectionId: null,
+      conversationId: conv.id,
+      inputTokens: reply.inputTokens ?? null,
+      outputTokens: reply.outputTokens ?? null,
+      ttftMs: reply.ttftMs ?? null,
+      totalMs: reply.latencyMs ?? null,
+    });
     return c.json(toStoredMessage(row), 201);
   })
   // Barge-in (S20): the user talked over the reply, so keep only what Jarvis had said.

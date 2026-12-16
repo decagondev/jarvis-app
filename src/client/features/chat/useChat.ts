@@ -210,5 +210,5 @@ export function useChat(
     else void run(history, { conversationId: current ?? undefined, content: user.content }, user.id);
   }, [messages, run, streaming, current]);
 
-  return { messages, streaming, state, send, stop, retry, interrupt };
+  return { messages, streaming, state, send, stop, retry, interrupt, conversationId: current };
 }

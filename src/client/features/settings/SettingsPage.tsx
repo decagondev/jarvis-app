@@ -4,6 +4,7 @@ import { AssistantsSettings } from "../assistants/AssistantsSettings";
 import type { SessionUser } from "../auth/auth-service";
 import { MemorySettings } from "../memory/MemorySettings";
 import { ProvidersSettings } from "../providers/ProvidersSettings";
+import { UsageSettings } from "../usage/UsageSettings";
 import { VoiceSettings } from "../voice/VoiceSettings";
 import { AccountSettings } from "./AccountSettings";
 
@@ -12,6 +13,7 @@ export const SETTINGS_TABS = [
   { id: "voice", label: "Voice" },
   { id: "assistants", label: "Assistants" },
   { id: "memory", label: "Memory" },
+  { id: "usage", label: "Usage" },
   { id: "account", label: "Account" },
 ] as const;
 
@@ -76,6 +78,8 @@ export function SettingsPage({ tab, user, onSignOut }: { tab: SettingsTab; user:
           <VoiceSettings />
         ) : tab === "memory" ? (
           <MemorySettings />
+        ) : tab === "usage" ? (
+          <UsageSettings />
         ) : (
           <AssistantsSettings />
         )}

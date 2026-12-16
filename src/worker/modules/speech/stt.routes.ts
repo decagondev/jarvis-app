@@ -5,6 +5,7 @@ import type { AuthedEnv } from "../../types";
 import { settingsFor } from "../assistants/assistants.service";
 import { ConnectionInputError } from "../connections/connections.service";
 import { connectionDeps } from "../connections/deps";
+import { recordSttUsage } from "../usage/record";
 import { transcribeForUser } from "./stt.service";
 
 /** Reads at most `max` bytes, whatever Content-Length claims; null when the body is larger. */
@@ -75,5 +76,6 @@ export const sttRoutes = new Hono<AuthedEnv>()
         : c.json({ error: result.error, kind: result.providerError.kind, message: result.providerError.message }, 502);
     }
     const { text, language, durationSec } = result.transcript;
+    await recordSttUsage(db, userId, result.engine, settings.sttModel, durationSec ?? null);
     return c.json({ text, language: language ?? null, durationSec: durationSec ?? null, engine: result.engine }, 200);
   });

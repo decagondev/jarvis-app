@@ -1117,6 +1117,25 @@ try {
       const locationBox = page.getByRole("checkbox", { name: "Use this device's location for the weather" });
       check(!(await locationBox.isChecked()), "location is off until the user turns it on");
       await axe(page, "account settings with location");
+      // S26: the usage dashboard counts the turns this audit ran, through the Worker and from the page.
+      await page.getByRole("tab", { name: "Usage" }).click();
+      const byModel = page.getByRole("table", { name: "By provider and model" });
+      await byModel.waitFor();
+      const modelRows = await byModel.locator("tbody tr").allTextContents();
+      check(
+        modelRows.some((r) => r.includes("fake-model")) && modelRows.some((r) => r.includes("fake-model-large")),
+        `usage lists the models this audit used (${modelRows.length} rows)`,
+      );
+      check(/Turns\d+/.test((await page.getByLabel("Totals").textContent()) ?? ""), "usage totals show the turns");
+      await axe(page, "usage dashboard");
+      await shot(page, `usage-${scheme}-${width}`);
+      const csvDownload = page.waitForEvent("download");
+      await page.getByRole("link", { name: "Export CSV" }).click();
+      const csv = readFileSync(await (await csvDownload).path(), "utf8");
+      check(
+        csv.startsWith("time,kind,transport,provider,model,") && csv.split("\r\n").length > 3,
+        `the CSV export downloads (${csv.split("\r\n").length - 2} events)`,
+      );
 
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Providers" }).click();
