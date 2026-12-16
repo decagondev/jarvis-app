@@ -1315,3 +1315,72 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **Wave 3 close-out:** remote migrations 0009–0012, deploy, live audit and voice check, the Stage 4 gate and retrospective.
+
+## Entry #035 — Wave 3 Close-Out: Hands-Free Jarvis Live, Verified and Retrospective
+**Date:** 2026-12-16 | **Slice(s):** Wave 3 close-out (S18–S22) | **Wave:** Wave 3 | **Status:** Completed
+
+### What Was Built
+- **Production is up to date with Wave 3.**
+  - Migrations `0009`–`0012` were applied to the remote D1: hands-free, barge-in, the wake word and assistants.
+  - `main` was deployed to <https://jarvis.tomtarpeydev.workers.dev>, and `pnpm smoke --url` passes.
+- **The live app passed `pnpm app:audit --url`** in real Chrome (39 checks, axe on every screen). The voice and assistant parts need the local fake chat provider, which a deployed Worker can't reach, so they ran against local dev in each slice (123 checks for S22).
+- **Wave 3 checked on production through the API** with a throwaway account (17 checks):
+  - the hands-free, barge-in and wake word settings save, which shows `0009`–`0011` are in;
+  - a new account gets the default Jarvis as its active assistant (`0012`);
+  - an assistant with its own Aura voice is created and made active;
+  - another user's connection or assistant is refused with 400;
+  - the export has no ids and imports back;
+  - `POST /api/tts` spoke with the active assistant's voice: 13,009 bytes of `audio/mpeg` in 618 ms;
+  - the three wake word models are served with a one-year immutable cache;
+  - another user's conversation can't be trimmed (404);
+  - anonymous calls get 401.
+- **The wake word on production in real Chrome.** The fake microphone played the committed "Hey Jarvis, what time is it?" recording:
+  - production's worker, WebAssembly and models loaded and were waiting in 6.7 s on a cold cache;
+  - it woke on "Hey Jarvis";
+  - Workers AI transcribed the words after it as "What time is it?";
+  - the turn went to `/api/chat`, which answered `no_model` because the throwaway account had no provider;
+  - then it woke again on the next loop of the recording.
+- Every throwaway account was deleted from the production D1. Users, sessions, settings, assistants, connections and conversations all count zero.
+
+### Stage 4 exit gate (Hands-Free Jarvis, v0.1-beta)
+- [x] **"Hey Jarvis" → question → spoken answer → interrupt → follow-up, with no keyboard.**
+  - In real Chrome (`app:audit`, local), each part passed with real audio through the fake microphone:
+    - a Workers AI voice saying "Hey Jarvis! Turn on the kitchen lights" woke it, and the words after it were sent at the pause (S21);
+    - the reply was spoken sentence by sentence;
+    - talking over it stopped the speech after the 400 ms guard, kept only what was said, and sent the new words at the pause (S20);
+    - hands-free then went back to waiting (S19, S21).
+  - On production, the wake word, speech-to-text and speech were each checked live (above).
+- [x] **Personas switchable.** In the audit, an assistant made active from the main screen ran the turn with its own instructions, model and temperature. A conversation kept its assistant after switching (S22). On production, the active assistant's voice spoke.
+- [ ] **A real voice in a real room.** Automation can't cover it. This is the owner's manual check:
+  - turn on hands-free with the wake word;
+  - say "Hey Jarvis", ask something, and talk over the answer (with headphones);
+  - leave it waiting for a while to see false wakes.
+
+### Retrospective
+- **What went well:**
+  - The Wave 2 action held. Every timing-heavy slice started from a pure reducer or pipeline with exhaustive tests:
+    - the voice session (S18);
+    - hands-free (S19);
+    - barge-in (S20);
+    - the wake word pipeline (S21).
+  - The real-Chrome step then found only wiring problems, never logic ones.
+  - Running the real wake word models in Node before any browser work found the input scaling on day one.
+  - Measuring CPU in the audit made RISK-17 a number (4% of one core), not a guess.
+- **What hurt:**
+  - CI failed on S19 while the merge command still moved the ticket to Done (BUG-020). Merges are gated on a successful check run now.
+  - jsdom missed things only real Chrome shows: the nested form (BUG-026) and the duplicated 14.8 MB WebAssembly (BUG-022, found in the build output).
+  - drizzle-kit dropped `ON DELETE SET NULL` from an added foreign key a second time.
+- **Change for Wave 4:** tools and memory let a model act and remember, so the risks shift from timing to trust:
+  - each tool gets a contract test for its input schema;
+  - each tool gets an ownership test, and an SSRF test where it fetches;
+  - memory gets an IDOR test before any UI;
+  - every generated migration is diffed against the schema's foreign key actions before commit.
+
+### Decisions waiting on the owner
+- Close sign-up (`SIGNUP_OPEN=false`) once the owner has created an account (RISK-20). Production currently has no users.
+- Whether to make the `Jarvis delivery` board public.
+- Nobody holds a copy of the production `VAULT_KEY` (see Known Gaps).
+- The wake word models are for non-commercial use (CC BY-NC-SA 4.0), which fits a personal project (see Known Gaps).
+
+### Next Up
+- **Wave 4 — Capable Assistant**, starting with **S23: Tool-Calling Framework & Built-in Tools (#34)**.
