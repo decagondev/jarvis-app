@@ -57,6 +57,9 @@ The waves are grouped into stages. A stage ends only when its **exit gate** is m
 | **Stage 4 — Hands-Free Jarvis (v0.1-beta)** | Wave 3 | "Hey Jarvis" → question → spoken answer → interrupt → follow-up, all without touching the keyboard; personas switchable. |
 | **Stage 5 — Capable Assistant** | Wave 4 | Jarvis uses tools and remembers facts across conversations; usage dashboard shows real numbers. |
 | **Stage 6 — Release v0.1.0** | Wave 5 | Hardening done, PWA installable, a11y audit clean, docs, screenshots, voice demos and latency pages on the site, `v0.1.0` tagged with a GitHub Release. |
+| **Stage 7 — Rich Replies** | Wave 6 | Replies show polished Markdown, syntax-highlighted code in at least 25 languages, Mermaid diagrams and maths, safely for untrusted output and smoothly while streaming; checked in real Chrome in both themes and at phone width. |
+| **Stage 8 — Natural Voice** | Wave 7 | Spoken replies are written for the ear, with code, tables and diagrams mentioned naturally; long replies give the gist with "keep going" to continue; Groq voices and voice previews available; before and after transcripts in the devlog. |
+| **Stage 9 — Release v0.2.0** | Wave 8 | Attachments, the conversation library and message actions shipped; `v0.2.0` tagged with a GitHub Release, deployed, and shown on the site. |
 
 ## Critical Path & Dependencies
 
@@ -445,6 +448,126 @@ _Rate limits, provider fallback, PWA and accessibility, screenshot docs the v0.1
       - [ ] Short recorded voice demo clips (wake word → answer, barge-in) with full transcripts
       - [ ] Latency page charting time-to-first-token and time-to-first-audio per provider from a committed usage snapshot
       - [ ] Changelog and release pages generated from `CHANGELOG.md`; site linked from the GitHub Release
+
+---
+
+## Wave 6 — Rich Replies
+
+_Replies rendered the way a developer expects: polished Markdown, syntax-highlighted code, Mermaid diagrams and maths, all safe for untrusted model output and smooth while streaming (S36–S39)._
+
+### Epic E13: Rich Replies
+*Goal: Show code, Markdown, diagrams and maths properly in every reply, safely for untrusted model output and without jank while a reply streams.*
+
+* **User Story US-13.1:** As a user, I want replies formatted like a good chat app, with clear headings, lists, tables, quotes and code, so long answers are easy to read.
+  * **Feature F13.1:** Rich Markdown
+    * **S36 — Markdown Rendering Polish & Streaming-Safe Blocks** *(Size: M, Priority: P0)*
+      - [ ] Replies render GitHub-flavoured Markdown with app-styled typography: headings, nested and ordered lists, read-only task lists, tables in a scrollable wrapper, blockquotes, rules, strikethrough and footnotes; checked in both themes and at 360 px with axe
+      - [ ] Streaming-safe: an unclosed code fence, table or list renders as a partial block without layout jumps, and a finished reply renders exactly like a fresh render of the same text (tested)
+      - [ ] While streaming, only the blocks that changed re-render (tested), so a 20 KB reply streams without visible jank
+      - [ ] Every code block has a header with its language name and a keyboard-reachable Copy button that announces "Copied"; the reply's own Copy still copies the raw Markdown
+      - [ ] The sanitiser's guarantees hold for every new renderer hook (raw HTML shown as text, only http(s) and mailto links, no remote images), with mutation-checked tests
+  * **Feature F13.2:** Syntax highlighting
+    * **S37 — Syntax Highlighting for Code Blocks** *(Size: M, Priority: P0)*
+      - [ ] Fenced code is highlighted by language with a lazily loaded highlighter (choice recorded in an ADR); the first page load does not grow, checked by a bundle budget in the gate
+      - [ ] Covers at least TypeScript, JavaScript, JSX/TSX, Python, Go, Rust, Java, C, C++, C#, Ruby, PHP, Swift, Kotlin, SQL, Bash, PowerShell, JSON, YAML, TOML, HTML, CSS, Markdown, Dockerfile and diff; common aliases (`ts`, `py`, `sh`, `ps1`, `yml`) map correctly; unknown or missing languages stay plain monospace
+      - [ ] Light and dark themes follow the app theme, and every token colour meets WCAG AA contrast on its background (tested)
+      - [ ] A block is highlighted once its fence closes, so streaming text stays plain until then; highlighting never blocks typing or speech, and a highlighter failure leaves the plain block
+      - [ ] Line numbers and a wrap toggle for blocks over 10 lines; diff blocks colour added and removed lines
+* **User Story US-13.2:** As a user, I want diagrams the model writes in Mermaid to appear as real diagrams alongside the rest of the reply.
+  * **Feature F13.3:** Diagrams
+    * **S38 — Mermaid Diagrams in Replies** *(Size: M, Priority: P1)*
+      - [ ] A ```mermaid block renders as an SVG diagram in place, between the surrounding Markdown; Mermaid is lazy-loaded only when a reply contains a diagram
+      - [ ] Model output is untrusted: strict security level, no HTML labels or click handlers; tests show scripts, `javascript:` links and HTML inside labels are removed (mutation-checked)
+      - [ ] A diagram draws once its block closes. While streaming, or on a syntax error, the source shows as a highlighted code block with a short "Couldn't draw this diagram" note, and the rest of the reply is unaffected
+      - [ ] Matches the app theme in light and dark; wide diagrams scroll sideways; a toggle switches between diagram and source, with Copy source and Download SVG actions
+      - [ ] Each diagram has a text alternative (its type and title or first labels), and the source stays reachable by keyboard
+      - [ ] Render tests cover flowchart, sequence, class, state, ER, Gantt and pie diagrams
+* **User Story US-13.3:** As a user asking technical questions, I want equations and callouts shown properly.
+  * **Feature F13.4:** Maths and callouts
+    * **S39 — Maths & Callout Blocks** *(Size: S, Priority: P2)*
+      - [ ] Inline `$...$` and display `$$...$$` maths render with a lazily loaded TeX renderer; prices like "$5 and $10" are left alone (tested)
+      - [ ] Invalid TeX shows as its source and never throws
+      - [ ] GitHub-style alerts (`> [!NOTE]`, `[!TIP]`, `[!WARNING]`, `[!CAUTION]`) render as callouts with an icon and a text label, not colour alone
+      - [ ] Maths and callouts are left out of speech cleanly for now; S41 gives them natural spoken notes
+
+---
+
+## Wave 7 — Natural Voice
+
+_Spoken replies that sound like a person talking: written for the ear, code and diagrams mentioned naturally, long answers summarised with voice commands to continue, and better voices (S40–S43)._
+
+### Epic E14: Natural Spoken Delivery
+*Goal: Make spoken replies sound like a person talking: written for the ear, with code, tables and diagrams mentioned naturally, length under the user's control, and voices worth listening to.*
+
+* **User Story US-14.1:** As a user talking to Jarvis, I want spoken replies to sound like a person talking, not a document read aloud.
+  * **Feature F14.1:** Voice-aware prompting
+    * **S40 — Replies Written for the Ear** *(Size: M, Priority: P0)*
+      - [ ] When a turn will be spoken, the system prompt gains short voice guidance: lead with the answer, use short conversational sentences, describe rather than recite code, tables and links, and say what has been put on screen. Typed turns are unchanged. Tested for Worker and browser-direct turns
+      - [ ] A per-assistant Voice style setting: Conversational (default), Brief or Off, saved with the assistant (migration)
+      - [ ] The guidance follows the assistant's own persona prompt without replacing it, and survives tool rounds and provider fallback (order tested)
+      - [ ] An eval set of 10 prompts (a code question, a list, a comparison, a how-to, a diagram request and others) is run before and after, measuring spoken length and symbols left in the speech; results in the devlog
+  * **Feature F14.2:** Speakable text
+    * **S41 — Natural Spoken Notes & Text Normalisation** *(Size: M, Priority: P0)*
+      - [ ] Code blocks are announced by language and with variety ("I've put the Python on screen", "The SQL's on screen"), never the same phrase twice in a row; neighbouring blocks merge into one note ("I've put three snippets on screen")
+      - [ ] Diagrams, tables, maths and callouts get their own notes ("There's a flowchart on screen", "a table with four rows comparing price and speed" from the header row); inline code is read only when short and word-like
+      - [ ] Text is normalised before speaking: version numbers, units (5 GB, 10 ms, 3.5 GHz), percentages, ranges, common abbreviations, arrows and symbols, file paths and long identifiers, with emoji dropped; table-driven tests
+      - [ ] One implementation serves the streaming sentence chunker and `toSpeakable`, so streamed and replayed speech say the same thing, and the on-screen highlight of the sentence being spoken still lines up (highlight tests extended)
+      - [ ] Listened to in a real browser with at least two engines; before and after transcripts of the S40 eval set in the devlog
+* **User Story US-14.2:** As a user, I want Jarvis to give me the gist out loud, leave the detail on screen, and let me ask for more.
+  * **Feature F14.3:** Spoken length control
+    * **S42 — Long Replies: Spoken Summary & Voice Commands** *(Size: M, Priority: P1)*
+      - [ ] A per-assistant speaking limit (first paragraph, about 30 seconds, or everything); when a reply is cut, Jarvis ends with a natural cue ("The rest is on screen") and the unspoken part is marked
+      - [ ] "Keep going" carries on from where it stopped, "read the code" reads the last code block aloud in a code-friendly way, and "stop" and "say that again" work hands-free. They are recognised from the transcript on the device before any model call (tested)
+      - [ ] Speaking speed from 0.75x to 1.5x per assistant, applied by every engine that supports it, with a short pause between paragraphs
+      - [ ] Barge-in and the wake word keep working with all of the above (session controller tests)
+* **User Story US-14.3:** As a user, I want a voice I enjoy listening to, chosen by hearing it first.
+  * **Feature F14.4:** Voices
+    * **S43 — More Natural Voices: Groq Text-to-Speech & Voice Previews** *(Size: M, Priority: P1)*
+      - [ ] A Groq text-to-speech engine, as an adapter and registry entry that passes the shared TTS contract suite, using the existing Groq connection's key; its models and voices are checked against Groq's current docs when built and listed in the voice picker
+      - [ ] The voice picker plays a short sample of any voice before it's saved, for every engine, with the sample counted in usage
+      - [ ] Time to first audio is tuned and measured for each server engine; Groq's appears in the usage dashboard and on the site's latency page
+      - [ ] The browser voice list puts the device's higher-quality voices (Natural, Enhanced or Premium) first and prefers them as the default
+      - [ ] If a server voice fails mid-reply, Jarvis says so once and finishes that reply in the browser voice (S27 retry rules kept)
+
+---
+
+## Wave 8 — Daily Driver & v0.2.0
+
+_Image and file attachments, a conversation library, message editing and model comparison, then the v0.2.0 release (S44–S47)._
+
+### Epic E15: Daily Driver
+*Goal: The everyday conveniences of a mature assistant: attachments, a conversation library, message actions and the v0.2.0 release.*
+
+* **User Story US-15.1:** As a user, I want to show Jarvis a screenshot or a file and ask about it.
+  * **Feature F15.1:** Attachments
+    * **S44 — Image & File Attachments** *(Size: L, Priority: P1)*
+      - [ ] Paste, drop or pick images (PNG, JPEG or WebP up to 5 MB, downscaled in the browser) and text files (code, Markdown, CSV or JSON up to 200 KB); shown as chips in the composer and thumbnails in the message
+      - [ ] Images go only to vision-capable models, in each provider's own format, as part of the shared ChatModel contract; a model without vision says so before sending
+      - [ ] Where attachments are stored (R2 or D1) is recorded in an ADR; they belong to one user, are deleted with their conversation and are never served to anyone else (IDOR tests, mutation-checked)
+      - [ ] Text files are fenced as untrusted content in the prompt, like fetched web pages (S25)
+      - [ ] Attachments count towards rate limits and usage
+* **User Story US-15.2:** As a daily user, I want to find, organise and keep my conversations.
+  * **Feature F15.2:** Conversation library
+    * **S45 — Conversation Library: Pin, Export & Search in Context** *(Size: M, Priority: P2)*
+      - [ ] Pin conversations to the top of the sidebar (migration); pins survive reloads and devices
+      - [ ] Search results show the matching snippet with the match highlighted, and opening one scrolls to that message; search is also available from the command palette
+      - [ ] Export a conversation as Markdown (code, diagrams and maths kept as source) or JSON
+      - [ ] Short automatic titles from the first exchange, which a rename overrides
+      - [ ] Every query is scoped to its user (tests), and it works at 360 px with axe
+* **User Story US-15.3:** As a user, I want to fix my question or try another model without starting over.
+  * **Feature F15.3:** Message actions
+    * **S46 — Message Actions: Edit, Regenerate & Compare Models** *(Size: M, Priority: P2)*
+      - [ ] Edit a sent message and resend it; the later turns are replaced after a confirmation, and history stays consistent in D1
+      - [ ] Regenerate any reply, optionally with a different model or assistant; earlier versions are kept and switchable (1 of 2)
+      - [ ] Each action has a keyboard shortcut and a command palette entry, and works for Worker and browser-direct turns
+      - [ ] Usage records which model produced each version
+* **User Story US-15.4:** As the owner, I want the second release documented, demonstrated and shown on the site.
+  * **Feature F15.4:** Release
+    * **S47 — Release v0.2.0 & Site Refresh** *(Size: M, Priority: P1)*
+      - [ ] `pnpm docs:screenshots` refreshes the screenshots and tour, now including highlighted code, a Mermaid diagram and maths in a reply
+      - [ ] A new demo clip of a spoken reply with code, with a transcript showing the natural spoken notes
+      - [ ] The latency page uses a real usage export if the owner provides one; otherwise it stays labelled as stand-in data
+      - [ ] Changelog generated, production deployed and checked live, `v0.2.0` tagged with a GitHub Release (no attribution lines) and the release linked from the site
 
 ---
 
