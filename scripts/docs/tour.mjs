@@ -6,9 +6,13 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { latencySnapshot } from "../site/showcase.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 export const OUT = join(ROOT, "docs/screenshots");
+export const DEMOS = join(ROOT, "docs/demos");
+export const LATENCY_SOURCE =
+  "From the app audit's own turns on localhost: a stand-in model provider and a recording stand-in for the browser's speech, so these times show how the page reads, not how fast any real provider is. Real numbers replace them when the owner exports usage from Settings → Usage on the live app and runs pnpm site:latency on the CSV.";
 
 /** The tour, in order. `shot` is the audit's screenshot name. */
 export const TOUR = [
@@ -116,7 +120,8 @@ export function indexEntry(stop) {
 
 function main() {
   const tmp = mkdtempSync(join(tmpdir(), "jarvis-tour-"));
-  const run = spawnSync(process.execPath, [join(ROOT, "scripts/app/audit.mjs"), "--shots", tmp], {
+  const demoTmp = mkdtempSync(join(tmpdir(), "jarvis-demos-"));
+  const run = spawnSync(process.execPath, [join(ROOT, "scripts/app/audit.mjs"), "--shots", tmp, "--demos", demoTmp], {
     cwd: ROOT,
     stdio: "inherit",
   });
@@ -132,8 +137,19 @@ function main() {
   writeFileSync(join(OUT, "index.json"), `${JSON.stringify(index, null, 2)}\n`);
   const readmePath = join(ROOT, "README.md");
   writeFileSync(readmePath, replaceTour(readFileSync(readmePath, "utf8"), tourMarkdown(index)));
+  // S35: the demo clips and their transcripts, and a latency snapshot from the audit's usage export.
+  mkdirSync(DEMOS, { recursive: true });
+  const demos = JSON.parse(readFileSync(join(demoTmp, "index.json"), "utf8"));
+  for (const d of demos) copyFileSync(join(demoTmp, d.file), join(DEMOS, d.file));
+  writeFileSync(join(DEMOS, "index.json"), `${JSON.stringify(demos, null, 2)}\n`);
+  const date = new Date().toISOString().slice(0, 10);
+  const latency = latencySnapshot(readFileSync(join(demoTmp, "usage.csv"), "utf8"), { source: LATENCY_SOURCE, date });
+  writeFileSync(join(ROOT, "site/data/latency.json"), `${JSON.stringify(latency, null, 2)}\n`);
   rmSync(tmp, { recursive: true, force: true });
-  console.log(`Kept ${index.length} screenshots in docs/screenshots and refreshed the README tour.`);
+  rmSync(demoTmp, { recursive: true, force: true });
+  console.log(
+    `Kept ${index.length} screenshots, ${demos.length} demo clips and a latency snapshot; refreshed the README tour.`,
+  );
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

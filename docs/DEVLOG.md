@@ -1899,3 +1899,57 @@ The service worker controlled the page after one load. Cache Storage held the sh
 ### Next Up
 - Merge, deploy, tag `v0.1.0`, publish the Release.
 - Then **S35: Gallery, Voice Demos, Latency & Release Pages (#49)** and the Wave 5 close-out.
+
+---
+
+## Entry #044 — S35: Gallery, Voice Demos, Latency & Release Pages (#49)
+**Date:** 2026-12-16 | **Slice(s):** `S35` | **Wave:** Wave 5 | **Status:** Completed
+
+### What Was Built
+- **Gallery and tour** on the site, from `docs/screenshots/index.json`:
+  - `/gallery/` is a grid of the 13 screens, each linking to its stop on `/tour/`;
+  - the tour shows every screen at full size with its caption, numbered;
+  - the gallery is in the header navigation.
+- **Voice demos** (`/demos/`): two clips, "Wake word to answer" (8 s) and "Barge-in: talking over Jarvis" (13 s), each with a full transcript tied to its video.
+  - The audit's new `--demos` mode records them during its real wake-word and barge-in steps. Chrome's screencast supplies the frames, which are drawn on a canvas and encoded to WebM by the browser's own `MediaRecorder`, so no video tools are needed.
+  - The page says plainly how they were made: a synthetic voice into a fake microphone, real on-device detectors, scripted recognition, a stand-in model and no sound.
+- **Latency** (`/latency/`): horizontal bar charts of median time to first token and time to first audio per provider and model, from a committed snapshot (`site/data/latency.json`).
+  - Hovering or focusing a bar shows its p95 and sample count, and a table under each chart has every value.
+  - `pnpm docs:screenshots` writes the snapshot from the audit's usage CSV. `pnpm site:latency -- <export.csv>` replaces it with a real export from Settings → Usage, keeping only chat-turn times.
+  - The current snapshot is stand-in data, and the page says so.
+- **Releases and changelog** (`/releases/`, `/changelog/`), generated from `CHANGELOG.md`. Each release card shows its date and counts per group, and links to the GitHub Release and its changelog heading. Releases are in the header navigation.
+- **`pnpm docs:screenshots` now refreshes all of it in one audit run:** screenshots, the README tour, demo clips with transcripts, and the latency snapshot.
+
+### Key Decisions & Trade-offs
+- **The clips come from the audit, like the screenshots.** The clips show flows the audit has just checked. Real audio needs a person at a microphone; that stays the owner's job (KNOWN_GAPS).
+- **Encoding in the browser.** There's no ffmpeg on the machine, and Playwright's video needs its own download, so frames are replayed onto a canvas at their real times, with pauses over 1.5 s shortened, and recorded with `MediaRecorder` (VP9, about 1 Mbit/s). The two clips are 2.1 MB in all.
+- **Charts per the data-viz rules.** One series per chart, so there's no legend:
+  - thin bars, square at the baseline with a 4 px rounded end;
+  - hairline gridlines and clean ticks;
+  - one number at each bar's tip, with p95 in the tooltip and the table;
+  - colours from the site's tokens, so each theme gets its own.
+
+  Two charts rather than one with two axes.
+- **The chart is capped at its natural width** in CSS, not an inline style, because the site's CSP has no `unsafe-inline` for styles. Otherwise its 13 px labels would scale up to about 20 px on wide screens.
+
+### Gotchas / Friction
+- **BUG-032:** at phone width, the devlog grid let its article column grow to its widest unbreakable content, and the new latency table had no scroll wrapper. The site audit's overflow check caught both.
+- The first latency note claimed the first-audio times were real Workers AI speech. In fact the audit's spoken replies use its recording stand-in for the browser's voice. The note was corrected before commit.
+
+### Verification
+- Gate green. New site tests:
+  - CSV parsing (quotes, CRLF);
+  - grouping and percentiles, with unknown times skipped rather than counted as zero;
+  - clean ticks;
+  - the chart (a bar per pair, the p50 at the tip, the p95 tooltip, the table, no legend, the no-samples message);
+  - gallery links and alt text;
+  - demo video attributes and transcripts;
+  - release parsing;
+  - the built site (every page present, every screenshot and clip copied, no index or CSV files published, release cards linking to real changelog anchors).
+
+  Axe runs over every built page in jsdom.
+- `pnpm site:audit` passed (961 checks): axe with colour contrast, both themes, 1280 and 360 px, the production CSP, no overflow.
+- `pnpm docs:screenshots` ran the full app audit (passed). It recorded the barge-in clip (572 frames) and the wake-word clip (358 frames). A frame taken from the barge-in clip at 6 s showed Jarvis mid-speech with the microphone armed and captions on.
+
+### Next Up
+- **Wave 5 close-out:** deploy, live audit, cleanup, the Stage 6 gate and the final retrospective, snapshot and site publish. Then link the site's release pages from the GitHub Release.

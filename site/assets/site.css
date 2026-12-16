@@ -829,3 +829,131 @@ dialog::backdrop {
   color: var(--jv-text);
   text-decoration: none;
 }
+
+/* ---- S35: gallery, tour, demos, latency and releases ---- */
+.gallery .shot-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1280 / 860;
+  object-fit: cover;
+  object-position: top left;
+  border: 1px solid var(--jv-border);
+  border-radius: var(--jv-radius-md);
+  margin-bottom: 0.75rem;
+}
+.gallery .shot-card h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.25rem;
+}
+.gallery .shot-card p {
+  margin: 0;
+  color: var(--jv-text-muted);
+}
+.tour-stop {
+  margin: 2.5rem 0;
+}
+.tour-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--jv-border);
+  border-radius: var(--jv-radius-md);
+}
+.tour-shot.phone {
+  max-width: 360px;
+}
+.demo {
+  margin: 2.5rem 0;
+}
+.demo video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--jv-surface-2);
+  border: 1px solid var(--jv-border);
+  border-radius: var(--jv-radius-md);
+}
+.transcript {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0.5rem 0 0;
+}
+.transcript dt {
+  font-weight: 600;
+}
+.transcript dd {
+  margin: 0;
+}
+.note {
+  border-left: 3px solid var(--jv-accent);
+  padding: 0.5rem 0.9rem;
+  background: var(--jv-surface);
+  color: var(--jv-text-muted);
+}
+.chart {
+  margin: 1rem 0 0.5rem;
+}
+.chart figcaption {
+  color: var(--jv-text-muted);
+  margin-bottom: 0.5rem;
+}
+.chart-svg {
+  width: 100%;
+  /* Its natural width (label + plot + value columns), so the 13px text never scales up. */
+  max-width: 710px;
+  height: auto;
+  overflow: visible;
+}
+.chart-grid {
+  stroke: var(--jv-border);
+  stroke-width: 1;
+}
+.chart-axis,
+.chart-label,
+.chart-value {
+  font: 13px var(--jv-font-sans);
+  fill: var(--jv-text-muted);
+}
+.chart-label,
+.chart-value {
+  fill: var(--jv-text);
+}
+.chart-bar {
+  fill: var(--jv-accent);
+}
+.chart-hit {
+  fill: transparent;
+}
+.chart-row:hover .chart-hit,
+.chart-row:focus-visible .chart-hit {
+  fill: var(--jv-surface-2);
+}
+.chart-row:focus-visible {
+  outline: 2px solid var(--jv-focus);
+}
+.data-table {
+  width: 100%;
+  margin: 0.75rem 0 1.5rem;
+  font-size: 0.92rem;
+}
+.data-table caption {
+  text-align: left;
+  color: var(--jv-text-muted);
+  padding-bottom: 0.35rem;
+}
+@media (max-width: 520px) {
+  .transcript {
+    grid-template-columns: 1fr;
+  }
+  .transcript dd {
+    margin-bottom: 0.5rem;
+  }
+}
+
+/* A grid track grows to its widest unbreakable child unless the child may shrink: let entries wrap and scroll
+   their own wide content (BUG-032). */
+.devlog-layout > * {
+  min-width: 0;
+}
