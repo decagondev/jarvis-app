@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { Link, matchPath, navigate, usePathname } from "../../lib/router";
 import type { SessionUser } from "../auth/auth-service";
@@ -12,6 +12,26 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
   useApplySavedTheme();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    toggleRef.current?.focus();
+  };
+
+  // While the drawer is open, focus sits on its close button and Escape closes it.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDrawerOpen(false);
+        toggleRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
   const settings = matchPath("/settings/:tab", pathname);
   const onSettings = pathname === "/settings" || settings !== null;
 
@@ -32,10 +52,11 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
       >
         Skip to main content
       </a>
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-2">
+      <header className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:gap-3 sm:px-4">
         <button
+          ref={toggleRef}
           type="button"
-          className="btn-ghost md:hidden"
+          className="btn-ghost whitespace-nowrap md:hidden"
           aria-expanded={drawerOpen}
           aria-controls="conversations"
           onClick={() => setDrawerOpen((o) => !o)}
@@ -44,18 +65,19 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
         </button>
         <Link to="/" className="flex items-center gap-2 font-semibold text-ink no-underline">
           <img src="/favicon.svg" alt="" className="size-7" />
-          Jarvis
+          {/* On phones only the mark shows; the name stays for screen readers. */}
+          <span className="sr-only sm:not-sr-only">Jarvis</span>
         </Link>
-        <nav aria-label="Main" className="ml-auto flex items-center gap-2">
+        <nav aria-label="Main" className="ml-auto flex items-center gap-1 sm:gap-2">
           <Link
             to="/settings/providers"
             aria-current={onSettings ? "page" : undefined}
-            className="btn-ghost no-underline aria-[current=page]:bg-surface-2"
+            className="btn-ghost whitespace-nowrap no-underline aria-[current=page]:bg-surface-2"
           >
             Settings
           </Link>
           <span className="hidden text-sm text-muted sm:inline">{user.name}</span>
-          <button type="button" className="btn-ghost" onClick={onSignOut}>
+          <button type="button" className="btn-ghost whitespace-nowrap" onClick={onSignOut}>
             Sign out
           </button>
         </nav>
@@ -66,14 +88,23 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
           aria-label="Conversations"
           className={`${drawerOpen ? "fixed inset-y-0 left-0 z-40 w-72 shadow-jv" : "hidden"} border-r border-line bg-surface md:static md:block md:w-72`}
         >
+          {drawerOpen && (
+            <div className="flex justify-end px-4 pt-3 md:hidden">
+              <button ref={closeRef} type="button" className="btn-ghost" onClick={closeDrawer}>
+                Close conversations
+              </button>
+            </div>
+          )}
           <Sidebar />
         </nav>
         {drawerOpen && (
+          // Mouse and touch convenience only: keyboard and screen reader users have the close button and Escape.
           <button
             type="button"
-            aria-label="Close conversations"
+            tabIndex={-1}
+            aria-hidden="true"
             className="fixed inset-0 z-30 bg-overlay md:hidden"
-            onClick={() => setDrawerOpen(false)}
+            onClick={closeDrawer}
           />
         )}
         <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">

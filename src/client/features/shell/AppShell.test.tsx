@@ -54,15 +54,24 @@ describe("AppShell (S05)", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("opens and closes the conversations drawer on small screens", () => {
+  it("opens the conversations drawer with focus inside, and closes it by button or Escape", () => {
     stubApi();
     renderShell();
     const toggle = screen.getByRole("button", { name: "Conversations" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Close conversations" }));
+    const close = screen.getByRole("button", { name: "Close conversations" });
+    expect(screen.getByRole("navigation", { name: "Conversations" }).contains(close)).toBe(true);
+    expect(document.activeElement).toBe(close);
+    fireEvent.click(close);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+
+    fireEvent.click(toggle);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
   });
 
   it("sends /settings to the first tab and moves between tabs with the keyboard", async () => {
