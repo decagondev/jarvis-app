@@ -335,6 +335,7 @@ describe("barge-in (S20)", () => {
       expect(t.engine.start).toHaveBeenCalledTimes(1); // only the first turn's
       expect(t.c.getSnapshot().session.phase).toBe("speaking");
       expect(t.c.getSnapshot().ptt.status).toBe("idle");
+      expect(t.c.getSnapshot().monitoring).toBe(true); // shown as "Mic on"
     } finally {
       vi.useRealTimers();
     }
@@ -444,5 +445,116 @@ describe("barge-in (S20)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("wake word (S21)", () => {
+  function withWake(opts: { fail?: boolean } = {}) {
+    const t = handsFree();
+    let onWake: (() => void) | null = null;
+    const wakeStop = vi.fn();
+    const wake = {
+      id: "wake",
+      label: "Hey Jarvis",
+      isSupported: () => true,
+      start: vi.fn(async (_i: { stream: MediaStream | null; sensitivity: number }, h: { onWake(): void }) => {
+        if (opts.fail) throw new VoiceError("failed");
+        onWake = h.onWake;
+        return { stop: wakeStop };
+      }),
+    };
+    const earcon = vi.fn();
+    t.c.configure({
+      wake,
+      wakeSensitivity: 0.7,
+      onWake: earcon,
+      onTranscript: (text) => {
+        t.onTranscript(text);
+        t.c.turnStarted(text);
+      },
+    });
+    return { ...t, wake, wakeStop, earcon, fire: () => onWake?.() };
+  }
+
+  it("waits for the wake word with nothing recorded or recognised, then runs a hands-free turn", async () => {
+    const t = withWake();
+    t.c.setHandsFree(true);
+    await t.settle();
+    expect(t.recorder.start).toHaveBeenCalledWith(expect.objectContaining({ record: false }));
+    expect(t.wake.start).toHaveBeenCalledWith({ stream: expect.anything(), sensitivity: 0.7 }, expect.anything());
+    expect(t.engine.start).not.toHaveBeenCalled(); // privacy: no speech-to-text before the wake word
+    expect(t.recorder.restart).not.toHaveBeenCalled();
+    expect(t.c.getSnapshot()).toMatchObject({ waiting: true, detector: "Hey Jarvis" });
+    expect(t.c.getSnapshot().session.phase).toBe("idle");
+
+    t.fire();
+    await t.settle();
+    expect(t.earcon).toHaveBeenCalledTimes(1);
+    expect(t.wakeStop).toHaveBeenCalled();
+    expect(t.recorder.restart).toHaveBeenCalledTimes(1);
+    expect(t.engine.start).toHaveBeenCalledTimes(1);
+    expect(t.c.getSnapshot()).toMatchObject({ waiting: false, detector: "loudness" });
+    expect(t.c.getSnapshot().session.phase).toBe("listening");
+    await t.say("What's the time?");
+    expect(t.onTranscript).toHaveBeenCalledWith("What's the time?");
+
+    // Jarvis answers; once it is quiet, hands-free waits for the wake word again (not listening straight away).
+    t.c.replyEnded(false);
+    await t.settle();
+    expect(t.wake.start).toHaveBeenCalledTimes(2);
+    expect(t.engine.start).toHaveBeenCalledTimes(1);
+    expect(t.c.getSnapshot().waiting).toBe(true);
+  });
+
+  it("Escape or turning hands-free off while waiting stops the detector and closes the microphone", async () => {
+    const t = withWake();
+    t.c.setHandsFree(true);
+    await t.settle();
+    t.c.cancelTurn();
+    await t.settle();
+    expect(t.wakeStop).toHaveBeenCalledTimes(1);
+    expect(t.recorder.stop).toHaveBeenCalledTimes(1);
+    expect(t.c.getSnapshot()).toMatchObject({ handsFree: false, waiting: false });
+    t.fire(); // a late wake from the stopped detector is ignored
+    await t.settle();
+    expect(t.engine.start).not.toHaveBeenCalled();
+    expect(t.earcon).not.toHaveBeenCalled();
+
+    t.c.setHandsFree(true);
+    await t.settle();
+    t.c.setHandsFree(false);
+    await t.settle();
+    expect(t.wakeStop).toHaveBeenCalledTimes(2);
+    expect(t.recorder.stop).toHaveBeenCalledTimes(2);
+  });
+
+  it("holding the button while waiting talks at once on the open microphone, then waiting resumes", async () => {
+    const t = withWake();
+    t.c.setHandsFree(true);
+    await t.settle();
+    void t.c.press();
+    await t.settle();
+    expect(t.wakeStop).toHaveBeenCalledTimes(1);
+    expect(t.recorder.restart).toHaveBeenCalledTimes(1);
+    expect(t.c.getSnapshot()).toMatchObject({ waiting: false });
+    expect(t.c.getSnapshot().session.phase).toBe("listening");
+    t.sttH().onFinal("Quick one");
+    t.c.release(); // a held button ends its own turn, even in hands-free
+    await t.settle();
+    expect(t.onTranscript).toHaveBeenCalledWith("Quick one");
+    t.c.replyEnded(false);
+    await t.settle();
+    expect(t.c.getSnapshot().waiting).toBe(true);
+    expect(t.wake.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("a detector that can't start leaves hands-free with the reason and the microphone closed", async () => {
+    const t = withWake({ fail: true });
+    t.c.setHandsFree(true);
+    await t.settle();
+    expect(t.c.getSnapshot().handsFree).toBe(false);
+    expect(t.c.getSnapshot().session).toEqual({ phase: "error", message: "The wake word detector couldn't start." });
+    expect(t.recorder.stop).toHaveBeenCalled();
+    expect(t.engine.start).not.toHaveBeenCalled();
   });
 });

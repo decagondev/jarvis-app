@@ -12,7 +12,7 @@ import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
 import { useConnections } from "../providers/useConnections";
 import { useSaveSettings, useSettings } from "../settings/useSettings";
 import { voicePrefs } from "./prefs";
-import { SpokenReplies } from "./SpokenReplies";
+import { Slider, SpokenReplies } from "./SpokenReplies";
 
 const SILENCE_CHOICES = [500, 700, 900, 1200, 1500, 2000, 3000];
 const VAD_CHOICES: [VadEngine, string, string][] = [
@@ -30,6 +30,7 @@ const VAD_CHOICES: [VadEngine, string, string][] = [
  */
 export function VoiceSettings() {
   const engines = useVoiceEngines();
+  const wakeSupported = Boolean(engines.wakeWord?.isSupported());
   const settings = useSettings();
   const connections = useConnections();
   const save = useSaveSettings();
@@ -236,6 +237,43 @@ export function VoiceSettings() {
             </span>
           </span>
         </label>
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={s?.wakeWord ?? false}
+            disabled={!wakeSupported}
+            aria-describedby={`${id}-wake`}
+            onChange={(e) => update({ wakeWord: e.target.checked })}
+          />
+          <span>
+            Wait for “Hey Jarvis” before listening
+            <span id={`${id}-wake`} className="block text-sm text-muted">
+              {wakeSupported
+                ? "Hands-free waits for the wake word, then chimes and listens. The wake word is recognised on this device: nothing is recorded or sent until it is heard."
+                : "This browser can't run the wake word detector."}
+            </span>
+          </span>
+        </label>
+        {s?.wakeWord && wakeSupported ? (
+          <div className="sm:max-w-xs">
+            <Slider
+              label="Wake word sensitivity"
+              value={s.wakeSensitivity}
+              min={0.1}
+              max={0.9}
+              step={0.1}
+              format={(v) =>
+                v < 0.35
+                  ? `${v.toFixed(1)} (fewer false wakes)`
+                  : v > 0.65
+                    ? `${v.toFixed(1)} (wakes more easily)`
+                    : `${v.toFixed(1)} (default)`
+              }
+              onCommit={(v) => update({ wakeSensitivity: Math.round(v * 10) / 10 })}
+            />
+          </div>
+        ) : null}
       </fieldset>
 
       {s ? (

@@ -26,6 +26,8 @@ const columns = {
   voiceSilenceMs: userSettings.voiceSilenceMs,
   vadEngine: userSettings.vadEngine,
   bargeIn: userSettings.bargeIn,
+  wakeWord: userSettings.wakeWord,
+  wakeSensitivity: userSettings.wakeSensitivity,
 };
 
 /** The settings columns, for other modules that read a user's settings. */

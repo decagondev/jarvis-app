@@ -10,6 +10,8 @@ import {
   type VoiceActivityHandlers,
   type VoiceActivitySession,
   VoiceError,
+  type WakeWordDetector,
+  type WakeWordSession,
 } from "./ports";
 import { IDLE, isActive, type PushToTalkEvent, type PushToTalkState, pushToTalk } from "./push-to-talk";
 import { SESSION_IDLE, type VoiceSessionEvent, type VoiceSessionState, voiceSession } from "./voice-session";
@@ -37,6 +39,14 @@ export interface VoiceSessionDeps {
   bargeInMs?: number;
   /** The user talked over Jarvis: stop the reply and its speech, keeping only what was said. */
   onBargeIn?: () => void;
+  /**
+   * Wake word (S21): with a detector, hands-free waits for "Hey Jarvis" on this device before each turn, and
+   * nothing is recorded or recognised until it is heard.
+   */
+  wake?: WakeWordDetector | null;
+  wakeSensitivity?: number;
+  /** The wake word was heard (play the earcon). */
+  onWake?: () => void;
 }
 
 export interface VoiceSnapshot {
@@ -52,6 +62,10 @@ export interface VoiceSnapshot {
   detector: string | null;
   /** Hands-free has heard speech in the current turn. */
   hearing: boolean;
+  /** Hands-free is waiting for the wake word (S21). */
+  waiting: boolean;
+  /** Barge-in: the microphone is listening (detector only) while Jarvis speaks. */
+  monitoring: boolean;
 }
 
 const NO_CHOICE: SpeechToTextChoice = { engine: null, reason: "Voice input isn't set up." };
@@ -71,6 +85,8 @@ export class VoiceSessionController {
     handsFree: false,
     detector: null,
     hearing: false,
+    waiting: false,
+    monitoring: false,
   };
   private readonly listeners = new Set<() => void>();
   // Each press gets a number; callbacks from an older press (cancelled, or a tap) are ignored.
@@ -85,6 +101,9 @@ export class VoiceSessionController {
   // Barge-in: the microphone is open only to hear the user start talking over Jarvis, and the guard timer.
   private monitoring = false;
   private bargeTimer: ReturnType<typeof setTimeout> | undefined;
+  // Wake word: the microphone is open only for the on-device detector.
+  private wakeArmed = false;
+  private wakeSession: WakeWordSession | null = null;
 
   constructor(deps: Partial<VoiceSessionDeps> & Pick<VoiceSessionDeps, "recorder">) {
     this.deps = { choice: NO_CHOICE, onTranscript: () => {}, ...deps };
@@ -148,9 +167,15 @@ export class VoiceSessionController {
     this.vad = null;
     clearTimeout(this.noSpeech);
     clearTimeout(this.bargeTimer);
+    this.wakeSession?.stop();
+    this.wakeSession = null;
     this.armed = false;
     this.monitoring = false;
-    if (this.snapshot.level !== 0 || this.snapshot.hearing) this.set({ level: 0, hearing: false });
+    this.wakeArmed = false;
+    const s = this.snapshot;
+    if (s.level !== 0 || s.hearing || s.waiting || s.monitoring) {
+      this.set({ level: 0, hearing: false, waiting: false, monitoring: false });
+    }
     void this.deps.recorder.stop();
   }
 
@@ -163,12 +188,13 @@ export class VoiceSessionController {
     }
     if (this.held || this.stt) return;
     if (this.monitoring) this.stopMonitor(); // holding the button while Jarvis speaks takes over the microphone
+    if (this.wakeArmed) this.stopWaiting(); // holding the button needs no wake word
     const id = ++this.pressId;
     this.held = true;
     this.deps.onPress?.();
     this.mic({ type: "press" }, { type: "listen" });
     try {
-      await this.openMic(id);
+      await this.openMic();
     } catch (error) {
       if (this.pressId === id) this.mic({ type: "error", code: error instanceof VoiceError ? error.code : "failed" });
       this.held = false;
@@ -180,12 +206,14 @@ export class VoiceSessionController {
     this.startStt(id, engine);
   }
 
-  private openMic(id: number) {
+  // The meter outlives a press when the microphone is handed on (wake word → turn), so levels go to whatever
+  // is listening now rather than to the press that opened it.
+  private openMic(record = true) {
     return this.deps.recorder.start({
+      record,
       onLevel: (level) => {
-        if (this.pressId !== id) return;
         this.vad?.level(level, now());
-        if (!this.monitoring) this.set({ level });
+        if (this.held) this.set({ level });
       },
     });
   }
@@ -228,7 +256,7 @@ export class VoiceSessionController {
   /** Discards what is being heard and closes the microphone. */
   cancel() {
     this.pressId++;
-    const wasOpen = this.held || this.stt || this.monitoring || this.arming;
+    const wasOpen = this.held || this.stt || this.monitoring || this.arming || this.wakeArmed;
     this.held = false;
     this.stt?.abort();
     this.stt = null;
@@ -239,7 +267,7 @@ export class VoiceSessionController {
   /** Escape: cancels whatever the turn is doing, listening, thinking or speaking. */
   cancelTurn() {
     const phase = this.snapshot.session.phase;
-    if (isActive(this.snapshot.ptt)) {
+    if (isActive(this.snapshot.ptt) || this.wakeArmed) {
       // Escape while hands-free is listening leaves hands-free; otherwise it would only listen again.
       if (this.snapshot.handsFree) this.set({ handsFree: false, detector: null });
       return this.cancel();
@@ -258,7 +286,7 @@ export class VoiceSessionController {
       return;
     }
     this.set({ handsFree: on, detector: on ? this.snapshot.detector : null });
-    if (!on && (this.armed || this.arming || this.monitoring)) this.cancel();
+    if (!on && (this.armed || this.arming || this.monitoring || this.wakeArmed)) this.cancel();
   }
 
   private maybeArm() {
@@ -266,11 +294,12 @@ export class VoiceSessionController {
       const s = this.snapshot;
       const bargeIn = s.handsFree && this.deps.bargeIn && s.session.phase === "speaking";
       if (this.monitoring && !this.arming && !bargeIn) this.stopMonitor(); // Jarvis finished: listen normally
-      if (!s.handsFree || this.arming || this.monitoring || this.held || this.stt || isActive(s.ptt)) return;
+      if (!s.handsFree || this.arming || this.monitoring || this.wakeArmed || this.held || this.stt || isActive(s.ptt))
+        return;
       if (bargeIn) return void this.monitor();
       // Without barge-in the microphone stays closed while Jarvis thinks or speaks, so it can't hear itself.
       if (s.session.phase !== "idle") return;
-      void this.arm();
+      void (this.deps.wake ? this.waitForWake(this.deps.wake) : this.arm());
     });
   }
 
@@ -349,7 +378,7 @@ export class VoiceSessionController {
     this.arming = true;
     let barged = false;
     try {
-      await this.openMic(id);
+      await this.openMic(false); // nothing is recorded unless the user talks over Jarvis
       if (this.pressId !== id) return;
       const started = await this.startDetector(id, {
         onSpeechStart: () => {
@@ -368,7 +397,9 @@ export class VoiceSessionController {
           else clearTimeout(this.bargeTimer); // too short to count
         },
       });
-      if (this.pressId === id && !started) this.stopMonitor(); // no detector: Jarvis just finishes speaking
+      if (this.pressId === id && !started)
+        this.stopMonitor(); // no detector: Jarvis just finishes speaking
+      else if (this.pressId === id) this.set({ monitoring: true });
     } catch {
       if (this.pressId === id) this.stopMonitor(); // no microphone: barge-in quietly unavailable this time
     } finally {
@@ -378,6 +409,71 @@ export class VoiceSessionController {
     if (this.pressId !== id && !this.held && !this.stt && !this.monitoring && !this.arming) {
       void this.deps.recorder.stop(); // closed while the microphone opened
     }
+  }
+
+  /**
+   * Wake word (S21): opens the microphone for the on-device detector only (no recording, no speech-to-text).
+   * "Hey Jarvis" plays the earcon and starts a hands-free turn on the same microphone.
+   */
+  private async waitForWake(wake: WakeWordDetector) {
+    const id = ++this.pressId;
+    this.wakeArmed = true;
+    this.arming = true;
+    let failure: string | null = null;
+    try {
+      await this.openMic(false);
+      if (this.pressId !== id) return;
+      const session = await wake.start(
+        { stream: this.deps.recorder.stream?.() ?? null, sensitivity: this.deps.wakeSensitivity ?? 0.5 },
+        {
+          onWake: () => {
+            if (this.pressId === id && this.wakeSession) this.woke();
+          },
+          onError: () => {
+            if (this.pressId === id) this.leaveHandsFree("The wake word detector stopped working.");
+          },
+        },
+      );
+      if (this.pressId !== id) return session.stop();
+      this.wakeSession = session;
+      this.set({ waiting: true, detector: wake.label });
+    } catch (error) {
+      if (this.pressId === id) {
+        failure =
+          error instanceof VoiceError && error.code !== "failed"
+            ? VOICE_ERROR_MESSAGES[error.code]
+            : "The wake word detector couldn't start.";
+      }
+    } finally {
+      this.arming = false;
+    }
+    if (failure) this.leaveHandsFree(failure);
+  }
+
+  private woke() {
+    this.wakeSession?.stop();
+    this.wakeSession = null;
+    this.wakeArmed = false;
+    this.set({ waiting: false });
+    this.deps.onWake?.();
+    this.deps.recorder.restart?.(); // recording starts now, with the user's words
+    void this.arm();
+  }
+
+  /** Stops waiting for the wake word but keeps the microphone open for the turn that takes over. */
+  private stopWaiting() {
+    this.pressId++;
+    this.wakeSession?.stop();
+    this.wakeSession = null;
+    this.wakeArmed = false;
+    this.set({ waiting: false });
+    this.deps.recorder.restart?.();
+  }
+
+  private leaveHandsFree(message: string) {
+    this.set({ handsFree: false, detector: null });
+    this.cancel();
+    this.set({ session: voiceSession(this.snapshot.session, { type: "fail", message }) });
   }
 
   private stopMonitor() {
@@ -393,6 +489,7 @@ export class VoiceSessionController {
     this.monitoring = false;
     this.armed = true;
     this.held = true;
+    this.set({ monitoring: false });
     this.deps.onBargeIn?.();
     this.mic({ type: "press" }, { type: "interrupt" });
     this.mic({ type: "mic-ready" });

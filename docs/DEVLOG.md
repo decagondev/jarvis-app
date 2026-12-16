@@ -1177,3 +1177,72 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S21:** wake word ("Hey Jarvis") on-device.
+
+## Entry #033 — S21: Wake Word ("Hey Jarvis") (#32)
+**Date:** 2026-12-16 | **Slice(s):** `S21` | **Wave:** Wave 3 | **Status:** Completed
+
+### What Was Built
+- **A `WakeWordDetector` port** with one adapter, openWakeWord's `hey_jarvis` model, running fully on this device:
+  - **the tap:** an AudioWorklet resamples the microphone to 16 kHz with a box filter, then posts 80 ms chunks straight to a Web Worker through a `MessagePort`, so audio never passes through the page's main thread;
+  - **the worker:** it loads the ONNX runtime single-threaded, reusing the WebAssembly already served under `/vad/`, plus the three models. It sends back only "ready", "wake", "stats" and "error".
+- **A pure `WakeWordPipeline`** holds openWakeWord's streaming windows:
+  - the melspectrogram of each chunk plus the 30 ms before it;
+  - 76 mel frames per embedding;
+  - 16 embeddings per score;
+  - a 2-second cooldown, so one "Hey Jarvis" fires once.
+- **Hands-free with the wake word.** At idle, hands-free opens the microphone for the detector only: nothing is recorded (new `record: false`) and nothing is recognised. On "Hey Jarvis":
+  1. an earcon plays (two short Web Audio tones);
+  2. the recording starts;
+  3. the normal hands-free turn runs on the same microphone.
+
+  After the reply it waits for the wake word again. Holding the button still works at any time. Escape, or turning hands-free off, stops it.
+- **A "Mic on" badge** whenever the microphone is open: talking, hands-free, barge-in or waiting for the wake word. The status line says how it is listening: "Say “Hey Jarvis” to start. Heard on this device only; nothing is sent until then."
+- **Voice settings → Hands-free:**
+  - "Wait for “Hey Jarvis” before listening", off by default and disabled where the browser can't run it;
+  - a sensitivity slider (0.1–0.9, mapped to the score threshold).
+  - Migration `0011` adds `wake_word` and `wake_sensitivity`.
+- **The models** (3.6 MB) are vendored unchanged from openWakeWord v0.5.1 under `/wake/v0.5.1/`, cached for a year. Their checksums are tested, and they carry a licence note.
+
+### Key Decisions & Trade-offs
+- **The wake word is part of hands-free, not a separate mode.** It changes only what idle means: wait for the name instead of listening straight away. Barge-in, the pause that sends, and Escape all work as before.
+- **Nothing is recorded before the wake word.** The microphone opens with `record: false`, and the recording starts on the wake. Push-to-talk and barge-in already used restart, so one mechanism serves all three.
+- **Reuse the runtime's WebAssembly.** The worker points the ONNX runtime at the 14.8 MB wasm Silero already loads, and a Vite plugin stops a second copy being built (BUG-022).
+- **No pause in hidden tabs.** At 4% of one core, "Hey Jarvis" working while another window has focus seemed worth it (RISK-17).
+- **Licence.** The pre-trained models are CC BY-NC-SA 4.0, which suits a personal project. Commercial use would need our own model (Known Gaps).
+
+### Gotchas / Friction
+- openWakeWord feeds its models 16-bit sample values, not −1…1, and adds `x / 10 + 2` to the melspectrogram output. Running the real models in Node on a Windows-synthesised "Hey Jarvis" caught that before any browser work: the score was 0.998, and 0.000 for other speech.
+- Biome's safe fixes turned the test's constructor fakes into arrow functions, which can't be constructed. The fakes are classes now.
+- The level meter was bound to the press that opened the microphone. A microphone handed on would have gone quiet (BUG-023).
+
+### Verification
+- Gate green: 766 tests. New tests:
+  - the pipeline over fake models: context, scaling, windows, cooldown, threshold;
+  - **the real `hey_jarvis` model** on committed synthetic audio: wakes once for "Hey Jarvis", not for other speech;
+  - the resampler;
+  - the worklet source run as a worklet;
+  - the worker: loading, wake, CPU stats, no audio in any message, a missing model;
+  - the adapter: wiring, threshold, stop, errors;
+  - the earcon;
+  - the controller: waiting with nothing recorded or recognised, wake, the next wait, Escape, off, late wakes ignored, the button taking over, a failed detector;
+  - the composer: no `fetch` and no recogniser while waiting, the "Mic on" badge, wake to send, Escape;
+  - the settings;
+  - the assets: checksums, licence, cache header, and no duplicate wasm.
+- Mutation checks:
+  - recording while waiting fails the controller and composer tests;
+  - skipping the wake word fails five tests;
+  - acting on a late wake fails;
+  - the worker posting audio fails;
+  - the adapter waking after stop fails;
+  - no cooldown fails.
+- `pnpm app:audit` passed in real Chrome:
+  - axe passes on the settings and while waiting;
+  - in 11 s of waiting there was no request to `/api` and no recogniser was created;
+  - the worker measured 3.4 ms per 80 ms of audio (4% of one core);
+  - the fake microphone's tone didn't wake it;
+  - a Workers AI voice saying "Hey Jarvis! Turn on the kitchen lights" woke it, and the words after it were sent at the pause;
+  - turning hands-free off released the microphone.
+- A real voice in a real room, including false wakes over time, is the owner's manual check.
+
+### Next Up
+- **S22:** assistant profiles (persona, model and voice).

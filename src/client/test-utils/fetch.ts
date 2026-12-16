@@ -31,6 +31,8 @@ export function stubApi(
     voiceSilenceMs: 900,
     vadEngine: "auto",
     bargeIn: false,
+    wakeWord: false,
+    wakeSensitivity: 0.5,
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), "http://localhost");

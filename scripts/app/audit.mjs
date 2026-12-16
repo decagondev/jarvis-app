@@ -92,6 +92,7 @@ function voiceInitScript() {
   };
   const phrases = ["What is the time?", "Spoken with the space bar", "Leave this for editing"];
   let n = 0;
+  let made = 0;
   class ScriptedRecognition {
     lang = "";
     continuous = false;
@@ -100,6 +101,9 @@ function voiceInitScript() {
     onerror = null;
     onend = null;
     phrase = window.__voice?.nextPhrase ?? phrases[n++ % phrases.length];
+    constructor() {
+      made++;
+    }
     result(text, isFinal) {
       this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal })] });
     }
@@ -163,6 +167,7 @@ function voiceInitScript() {
       feed = audio;
     },
     nextPhrase: undefined,
+    recognitions: () => made,
     liveTracks: () => streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === "live").length,
   };
 }
@@ -810,6 +815,71 @@ try {
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Voice" }).click();
       await page.getByRole("checkbox", { name: /Interrupt Jarvis by speaking/ }).uncheck();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+
+      // S21: the wake word. First 11 s of the fake microphone's tone: the detector runs on this device, nothing
+      // goes to /api and no recogniser starts, and the worker reports its CPU. Then real speech saying "Hey
+      // Jarvis" wakes it, the earcon plays and the words after it are sent.
+      await page.getByRole("checkbox", { name: /Wait for “Hey Jarvis”/ }).check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await page.getByRole("slider", { name: /Wake word sensitivity/ }).waitFor();
+      await axe(page, "voice settings with the wake word");
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      const wakeLogs = [];
+      const onWakeLog = (m) => m.text().startsWith("[jarvis] wake word:") && wakeLogs.push(m.text());
+      page.on("console", onWakeLog);
+      const waitingRequests = [];
+      const onWaitingRequest = (r) => waitingRequests.push(new URL(r.url()).pathname);
+      const recognitionsBefore = await page.evaluate(() => window.__voice.recognitions());
+      await handsFree.click();
+      await page.getByText(/Say “Hey Jarvis” to start/).waitFor({ timeout: 30_000 });
+      page.on("request", onWaitingRequest);
+      await page.waitForFunction(() => window.__voice.liveTracks() === 1);
+      await axe(page, "waiting for the wake word");
+      await shot(page, `wake-word-${scheme}-${width}`);
+      await page.waitForTimeout(11_000);
+      page.off("request", onWaitingRequest);
+      check(
+        waitingRequests.every((p) => !p.startsWith("/api/")) &&
+          (await page.evaluate(() => window.__voice.recognitions())) === recognitionsBefore,
+        `while waiting for the wake word nothing was recognised or sent (${waitingRequests.length} requests, none to /api: ${[...new Set(waitingRequests)].join(", ") || "none"})`,
+      );
+      const cpu = Number(wakeLogs.at(-1)?.match(/([\d.]+) ms per 80 ms/)?.[1]);
+      check(
+        Number.isFinite(cpu) && cpu < 40,
+        `the wake word detector costs ${cpu} ms per 80 ms of audio (${Math.round((cpu / 80) * 100)}% of one core) in a Web Worker`,
+      );
+      check(
+        await page.getByText(/Say “Hey Jarvis” to start/).isVisible(),
+        "the fake microphone's tone didn't wake it, and the armed microphone stays shown",
+      );
+      await handsFree.click();
+      await page.waitForFunction(() => window.__voice.liveTracks() === 0);
+      await page.evaluate(async () => {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: "Hey Jarvis! Turn on the kitchen lights, please." }),
+        });
+        window.__voice.feed(await res.arrayBuffer());
+        window.__voice.nextPhrase = "Woken by name";
+      });
+      await handsFree.click();
+      await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
+      check(true, "saying “Hey Jarvis” woke it, and listening started on the same microphone");
+      await convo.getByText(/You said: "Woken by name"/).waitFor({ timeout: 30_000 });
+      check(true, "the words after the wake word were sent at the pause");
+      page.off("console", onWakeLog);
+      await page.evaluate(() => {
+        window.__voice.nextPhrase = undefined;
+      });
+      await handsFree.click();
+      await page.waitForFunction(() => window.__voice.liveTracks() === 0, null, { timeout: 20_000 });
+      check((await handsFree.getAttribute("aria-pressed")) === "false", "turning hands-free off stops the wake word");
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Voice" }).click();
+      await page.getByRole("checkbox", { name: /Wait for “Hey Jarvis”/ }).uncheck();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
 
       // S12: a browser-direct connection. The page calls the local server itself; the server only saves.

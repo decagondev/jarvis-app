@@ -52,3 +52,24 @@ export function vadAssets(): Plugin {
     },
   };
 }
+
+const WASM_URL = /new URL\((["'`])ort-wasm-simd-threaded\.wasm\1,\s*import\.meta\.url\)/g;
+
+/**
+ * S21: the wake word's Web Worker imports the ONNX runtime's ES module, whose fallback
+ * `new URL("ort-wasm-simd-threaded.wasm", import.meta.url)` would make Vite emit a second 14.8 MB copy of the
+ * WebAssembly. Jarvis always sets `wasmPaths` to the copy under /vad/<version>/, so the fallback is pointed
+ * at the page instead and nothing extra is emitted.
+ */
+export function ortSharedWasm(): Plugin {
+  return {
+    name: "jarvis-ort-shared-wasm",
+    enforce: "pre",
+    transform(code, id) {
+      if (!/onnxruntime-web[\\/]dist[\\/].+\.mjs$/.test(id.split("?")[0])) return null;
+      if (!WASM_URL.test(code)) return null;
+      WASM_URL.lastIndex = 0;
+      return { code: code.replace(WASM_URL, 'new URL("ort-wasm-simd-threaded.wasm", self.location.href)'), map: null };
+    },
+  };
+}

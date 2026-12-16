@@ -16,7 +16,16 @@ const AUTO_SPEAK_LABELS: Record<(typeof AUTO_SPEAK)[number], string> = {
 const SAMPLE = "Hello, I'm Jarvis. This is how I'll sound when I read my replies.";
 
 /** A slider that shows its value while dragging and saves once, when let go. */
-function Slider(props: { label: string; value: number; min: number; max: number; onCommit: (v: number) => void }) {
+export function Slider(props: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (v: number) => void;
+  step?: number;
+  format?: (v: number) => string;
+  describedBy?: string;
+}) {
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? props.value;
   const commit = () => {
@@ -26,14 +35,17 @@ function Slider(props: { label: string; value: number; min: number; max: number;
   return (
     <label className="flex flex-1 flex-col gap-1">
       <span className="font-semibold">
-        {props.label} <span className="font-normal text-muted">{shown.toFixed(2)}×</span>
+        {props.label}{" "}
+        <span className="font-normal text-muted">{props.format ? props.format(shown) : `${shown.toFixed(2)}×`}</span>
       </span>
       <input
         type="range"
         min={props.min}
         max={props.max}
-        step={0.05}
+        step={props.step ?? 0.05}
         value={shown}
+        aria-describedby={props.describedBy}
+        aria-valuetext={props.format ? props.format(shown) : undefined}
         onChange={(e) => setDraft(Number(e.target.value))}
         onPointerUp={commit}
         onKeyUp={commit}
