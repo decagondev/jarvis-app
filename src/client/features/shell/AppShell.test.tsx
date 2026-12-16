@@ -41,7 +41,7 @@ describe("AppShell (S05)", () => {
     expect(screen.getByRole("main").id).toBe("main");
     expect(screen.getByRole("link", { name: "Skip to main content" }).getAttribute("href")).toBe("#main");
     expect(await screen.findByRole("heading", { name: "Hello, Ada." })).toBeTruthy();
-    expect(screen.getByText("No conversations yet")).toBeTruthy();
+    expect(await screen.findByText("No conversations yet")).toBeTruthy();
   });
 
   it("has no axe violations on the stage or on settings", async () => {

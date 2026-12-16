@@ -97,6 +97,11 @@ export type ConnectionTestResult =
   | { status: 'upstream_error'; message: string; httpStatus: number } | { status: 'network_error'; message: string };
 export interface ConnectionTester { test(signal: AbortSignal): Promise<ConnectionTestResult> }
 
+// src/shared/ports/context.ts (S11)
+export interface ContextBudget { contextWindowTokens: number; reserveTokens: number }
+export interface ContextStrategy { select(history: ChatMessage[], budget: ContextBudget): ChatMessage[] }
+// First strategy: recentMessagesStrategy (src/shared/chat/context.ts) keeps the newest messages that fit.
+
 // src/shared/ports/tools.ts
 export interface Tool<A = unknown, R = unknown> {
   name: string; description: string; parameters: ZodSchema<A>; runsOn: 'server' | 'client';
@@ -140,12 +145,12 @@ The **OpenAI-compatible family** is one adapter parameterised by preset (base UR
 
 ## 5. Streaming Chat Flow
 
-1. Client `POST /api/chat` `{ conversationId?, assistantId, message }` and reads SSE.
+1. Client `POST /api/chat` `{ conversationId?, content }` (or `{ conversationId, regenerate: true }`) and reads SSE. The server owns history: the browser never sends earlier turns. A new conversation is created on the first turn (auto-titled) and its id comes back in the `meta` event; the client moves to `/c/:id` without remounting the stream. (`assistantId` arrives with assistants in S20.)
 2. `chat` route validates (Zod) → `ChatService.run()`.
 3. Service loads the assistant, resolves the connection (vault `open()` happens here, in memory only), loads history through `ContextStrategy` (trim to the model's context window), injects relevant memories, builds `ChatRequest`.
 4. `container.chatModelFor(connection).stream(req, signal)` yields `ChatEvent`s; the route writes each as an SSE `event:`/`data:` frame.
 5. On `tool_call`, the service executes server tools (or emits a `client_tool` event for client tools and waits for the result post), appends results, and continues the loop (max N iterations).
-6. On `done`/abort, the assistant message and `usage_events` row are written in one `db.batch()`.
+6. On `done`/abort/error, the assistant message is saved (`partial` when stopped, cut off or failed with text; nothing when no text arrived), and later the `usage_events` row with it. `waitUntil` is registered **before** streaming starts so a client disconnect cannot end the invocation before the save (BUG-016).
 7. Client abort (Stop button, barge-in) closes the SSE; the Worker sees `c.req.raw.signal` abort and cancels the upstream fetch.
 
 Browser-direct connections (Ollama on localhost, a LAN custom API) run steps 3–4 in the browser using the same shared OpenAI-compatible stream parser (`src/shared/streaming/openai-sse.ts`), then post the finished turn to `/api/conversations/:id/messages`.

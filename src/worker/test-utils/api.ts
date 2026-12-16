@@ -1,3 +1,4 @@
+import type { ExecutionContext } from "hono";
 // Helpers for API tests: a migrated in-memory D1 per test, and real Better Auth sign-ups through the app.
 import app from "../index";
 import type { Bindings } from "../types";
@@ -33,8 +34,12 @@ export function cookieHeader(res: Response): string {
     .join("; ");
 }
 
-export function call(env: Bindings, path: string, init: RequestInit & { cookie?: string; json?: unknown } = {}) {
-  const { cookie, json, headers, ...rest } = init;
+export function call(
+  env: Bindings,
+  path: string,
+  init: RequestInit & { cookie?: string; json?: unknown; ctx?: ExecutionContext } = {},
+) {
+  const { cookie, json, headers, ctx, ...rest } = init;
   return app.request(
     `${ORIGIN}${path}`,
     {
@@ -48,6 +53,7 @@ export function call(env: Bindings, path: string, init: RequestInit & { cookie?:
       body: json !== undefined ? JSON.stringify(json) : rest.body,
     },
     env,
+    ctx,
   );
 }
 

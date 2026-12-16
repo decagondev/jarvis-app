@@ -1,20 +1,21 @@
 import { zValidator } from "@hono/zod-validator";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { chatRequestSchema } from "../../../shared/validators/chat";
 import { DEFAULT_SETTINGS } from "../../../shared/validators/settings";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
-import { userSettings } from "../../db/schema";
+import { models, userSettings } from "../../db/schema";
 import type { AuthedEnv } from "../../types";
 import { ConnectionInputError } from "../connections/connections.service";
 import { connectionDeps } from "../connections/deps";
-import { planChat, runChat } from "./chat.service";
+import { conversationsRepo } from "../conversations/conversations.repo";
+import { planChat, prepareTurn, runChat, saveReply, type TurnOutcome } from "./chat.service";
 
 /**
- * `POST /api/chat`: validates, picks the connection and model, then streams Server-Sent Events. The
- * upstream request is tied to the client's connection, so closing it (Stop, barge-in) cancels the
- * provider call (RISK-07). Nothing is buffered.
+ * `POST /api/chat`: validates, picks the connection and model, records the user's message, then
+ * streams Server-Sent Events and saves the reply (partial if stopped). The upstream request is tied to
+ * the client's connection, so closing it (Stop, barge-in) cancels the provider call (RISK-07).
  */
 export const chatRoutes = new Hono<AuthedEnv>()
   .onError((err, c) => {
@@ -27,10 +28,10 @@ export const chatRoutes = new Hono<AuthedEnv>()
   })
   .post("/", zValidator("json", chatRequestSchema), async (c) => {
     const body = c.req.valid("json");
+    const db = c.get("db");
     const userId = c.get("user").id;
     const settings =
-      (await c
-        .get("db")
+      (await db
         .select({
           theme: userSettings.theme,
           defaultConnectionId: userSettings.defaultConnectionId,
@@ -42,14 +43,36 @@ export const chatRoutes = new Hono<AuthedEnv>()
     const plan = await planChat(connectionDeps(c), userId, body, settings);
     if (!plan.ok) return c.json({ error: plan.error, message: plan.message }, plan.error === "not_found" ? 404 : 400);
 
+    const repo = conversationsRepo(db);
+    const turn = await prepareTurn(repo, userId, body);
+    if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
+
+    const cached = await db
+      .select({ contextWindow: models.contextWindow })
+      .from(models)
+      .where(and(eq(models.connectionId, plan.row.id), eq(models.modelId, plan.model)))
+      .get();
+
     const upstream = new AbortController();
-    const clientGone = c.req.raw.signal;
-    const signal = AbortSignal.any([clientGone, upstream.signal]);
+    const signal = AbortSignal.any([c.req.raw.signal, upstream.signal]);
+    // Registered before streaming: when the client disconnects (Stop) the runtime would otherwise end
+    // the invocation before the partial reply is saved (BUG-016).
+    let settle!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    try {
+      c.executionCtx.waitUntil(finished);
+    } catch {
+      // no execution context (tests)
+    }
     return streamSSE(c, async (stream) => {
       stream.onAbort(() => upstream.abort());
       await stream.writeSSE({
         event: "meta",
         data: JSON.stringify({
+          conversationId: turn.conversation.id,
+          title: turn.conversation.title,
           connectionId: plan.row.id,
           connectionLabel: plan.row.label,
           providerKind: plan.row.kind,
@@ -57,35 +80,42 @@ export const chatRoutes = new Hono<AuthedEnv>()
         }),
       });
       let metrics = { ttftMs: null as number | null, totalMs: 0 };
-      for await (const event of runChat(plan, body, signal)) {
-        if (stream.aborted || signal.aborted) {
-          upstream.abort();
-          break;
-        }
-        switch (event.type) {
-          case "metrics":
-            metrics = { ttftMs: event.ttftMs, totalMs: event.totalMs };
+      const run = runChat(plan, turn.history, { signal, contextWindow: cached?.contextWindow });
+      let outcome: TurnOutcome = { text: "", finishReason: "aborted", usage: null, ttftMs: null, totalMs: 0 };
+      try {
+        while (true) {
+          const step = await run.next();
+          if (step.done) {
+            outcome = step.value;
             break;
-          case "delta":
+          }
+          const event = step.value;
+          if (stream.aborted || signal.aborted) {
+            upstream.abort();
+            continue; // drain so the adapter reports `done: aborted` and the outcome is complete
+          }
+          if (event.type === "metrics") metrics = { ttftMs: event.ttftMs, totalMs: event.totalMs };
+          else if (event.type === "delta")
             await stream.writeSSE({ event: "delta", data: JSON.stringify({ text: event.text }) });
-            break;
-          case "usage":
+          else if (event.type === "usage") {
             await stream.writeSSE({
               event: "usage",
               data: JSON.stringify({ inputTokens: event.inputTokens, outputTokens: event.outputTokens }),
             });
-            break;
-          case "done":
+          } else if (event.type === "done") {
             await stream.writeSSE({
               event: "done",
               data: JSON.stringify({ finishReason: event.finishReason, ...metrics }),
             });
-            break;
-          case "error":
+          } else if (event.type === "error") {
             await stream.writeSSE({ event: "error", data: JSON.stringify(event.error) });
-            break;
-          case "tool_call":
-            break; // tools arrive in S23
+          }
+        }
+      } finally {
+        try {
+          await saveReply(repo, turn.conversation.id, plan, outcome);
+        } finally {
+          settle();
         }
       }
     });

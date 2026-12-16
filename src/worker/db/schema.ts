@@ -133,3 +133,44 @@ export const models = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.connectionId, t.modelId] })],
 );
+
+// ---- Conversations (S11). Messages order by created_at then rowid; both cascade with their owner. ----
+
+export const conversations = sqliteTable(
+  "conversations",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** Set once assistant profiles exist (S22). */
+    assistantId: text("assistant_id"),
+    title: text("title").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("conversations_user_updated_idx").on(t.userId, t.updatedAt)],
+);
+
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["user", "assistant", "system", "tool"] }).notNull(),
+    content: text("content").notNull(),
+    toolCallsJson: text("tool_calls_json"),
+    /** True when the reply was stopped or cut off before it finished. */
+    partial: integer("partial", { mode: "boolean" }).notNull().default(false),
+    providerKind: text("provider_kind"),
+    modelId: text("model_id"),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    ttftMs: integer("ttft_ms"),
+    latencyMs: integer("latency_ms"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("messages_conversation_idx").on(t.conversationId, t.createdAt)],
+);

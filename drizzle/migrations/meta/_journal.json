@@ -29,6 +29,13 @@
       "when": 1797433806628,
       "tag": "0003_models_and_default_model",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797435259236,
+      "tag": "0004_conversations_and_messages",
+      "breakpoints": true
     }
   ]
 }

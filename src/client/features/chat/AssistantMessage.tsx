@@ -58,7 +58,8 @@ export function AssistantMessage({
           )}
           {message.meta && (
             <span className="text-muted">
-              {message.meta.model} · {message.meta.connectionLabel}
+              {message.meta.model}
+              {message.meta.connectionLabel ? ` · ${message.meta.connectionLabel}` : ""}
               {typeof message.ttftMs === "number" ? ` · first token ${message.ttftMs} ms` : ""}
             </span>
           )}
