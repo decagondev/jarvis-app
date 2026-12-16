@@ -47,6 +47,63 @@
 }
 
 @layer components {
+  /* Rendered Markdown in assistant replies. */
+  .md {
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+  }
+  .md > :first-child {
+    margin-top: 0;
+  }
+  .md > :last-child {
+    margin-bottom: 0;
+  }
+  .md p,
+  .md ul,
+  .md ol,
+  .md pre,
+  .md blockquote,
+  .md table {
+    margin: 0 0 var(--jv-space-3);
+  }
+  .md ul,
+  .md ol {
+    padding-left: var(--jv-space-6);
+  }
+  .md code {
+    font-family: var(--jv-font-mono);
+    font-size: 0.9em;
+    background: var(--jv-surface-2);
+    border-radius: var(--jv-radius-sm);
+    padding: 0.1em 0.3em;
+  }
+  .md pre {
+    background: var(--jv-surface-2);
+    border: 1px solid var(--jv-border);
+    border-radius: var(--jv-radius-md);
+    padding: var(--jv-space-3);
+    overflow-x: auto;
+  }
+  .md pre code {
+    background: none;
+    padding: 0;
+  }
+  .md blockquote {
+    border-left: 3px solid var(--jv-border);
+    padding-left: var(--jv-space-3);
+    color: var(--jv-text-muted);
+  }
+  .md table {
+    border-collapse: collapse;
+    display: block;
+    overflow-x: auto;
+  }
+  .md th,
+  .md td {
+    border: 1px solid var(--jv-border);
+    padding: var(--jv-space-1) var(--jv-space-2);
+  }
+
   .btn {
     display: inline-flex;
     align-items: center;

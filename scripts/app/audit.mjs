@@ -11,6 +11,7 @@ import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { startFakeProvider } from "./fake-provider.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const require = createRequire(import.meta.url);
@@ -70,6 +71,9 @@ async function shot(page, name) {
 }
 
 let server;
+// Local runs chat through the real Worker to a fake provider on localhost (needs ALLOW_PRIVATE_BASE_URLS=true
+// in .dev.vars, which the Worker honours only on a localhost app).
+const fake = remote ? null : await startFakeProvider(5199);
 if (!remote) {
   const wrangler = join(ROOT, "node_modules/wrangler/bin/wrangler.js");
   const migrate = spawnSync(process.execPath, [wrangler, "d1", "migrations", "apply", "jarvis-db", "--local"], {
@@ -206,11 +210,56 @@ try {
       await axe(page, "custom-provider dialog");
       expect400 = true;
       await add.getByRole("button", { name: "Save" }).click();
-      await add.getByText(/cannot be reached from the server/).waitFor();
+      await add.getByText(/can never be used|cannot be reached from the server/).waitFor();
       expect400 = false;
       check(true, "the server refuses a metadata-address base URL with a message on the field");
       await shot(page, `providers-ssrf-${scheme}-${width}`);
       await add.getByRole("button", { name: "Close" }).click();
+    }
+
+    if (fake && scheme === "light") {
+      // S09: a real streamed chat through the Worker, and Stop cancelling the provider request.
+      await page.getByRole("button", { name: "Add connection" }).first().click();
+      const add = page.getByRole("dialog", { name: "Add a connection" });
+      await add.getByLabel("Provider").selectOption("custom");
+      await add.getByLabel("Name").fill("Fake local");
+      await add.getByLabel("Base URL").fill("http://127.0.0.1:5199/v1");
+      await add.getByRole("button", { name: "Save" }).click();
+      await page.getByRole("heading", { name: "Fake local" }).waitFor();
+      await page
+        .getByLabel("Connection", { exact: true })
+        .selectOption({ label: "Fake local (Custom (OpenAI-compatible))" });
+      await page.getByRole("radio", { name: /^fake-model-large/ }).check();
+      await page.getByText("New conversations use fake-model-large on Fake local.").waitFor();
+      check(true, "the model list is fetched from the provider and a default is picked");
+
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      await page.getByLabel("Message Jarvis").fill("Hi there");
+      await page.keyboard.press("Enter");
+      const convo = page.getByRole("list", { name: "Conversation" });
+      await convo.getByText(/Hello from the fake provider\. You said: "Hi there"/).waitFor();
+      check((await convo.locator("strong").first().textContent()) === "fake", "the streamed reply renders Markdown");
+      await page.getByText(/fake-model-large · Fake local · first token \d+ ms/).waitFor();
+      check(true, "the reply shows the model and time to first token");
+      await axe(page, "conversation");
+      await shot(page, `chat-${scheme}-${width}`);
+
+      const closedBefore = fake.state.closedEarly;
+      await page.getByLabel("Message Jarvis").fill("Tell me something slow");
+      await page.keyboard.press("Enter");
+      await convo.getByText(/word2/).waitFor();
+      await page.getByRole("button", { name: "Stop" }).click();
+      await convo.getByText("Stopped.").waitFor();
+      const partial = await convo.locator("li").last().textContent();
+      check(!partial.includes("word39"), "Stop keeps the partial reply");
+      await new Promise((r) => setTimeout(r, 1500));
+      check(fake.state.closedEarly > closedBefore, "Stop closed the provider's stream (abort reached the provider)");
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Providers" }).waitFor();
+      await page.getByRole("button", { name: "Delete Fake local" }).click();
+      await page.getByRole("dialog", { name: "Delete Fake local?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByText("No providers connected").waitFor();
     }
 
     await page.getByRole("tab", { name: "Providers" }).focus();
@@ -240,6 +289,7 @@ try {
 } finally {
   await browser?.close();
   server?.kill();
+  fake?.close();
 }
 
 console.log(`\nAccount used: ${email}${remote ? " (delete it from the deployment's D1)" : ""}`);

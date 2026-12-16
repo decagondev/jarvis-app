@@ -44,8 +44,9 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
   // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger, not a value used inside
   useEffect(() => setDrawerOpen(false), [pathname]);
 
+  // A fixed-height shell: the conversation scrolls inside main and the composer stays in view.
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas text-ink">
+    <div className="flex h-dvh flex-col bg-canvas text-ink">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:p-2"
@@ -82,11 +83,11 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
           </button>
         </nav>
       </header>
-      <div className="relative flex flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <nav
           id="conversations"
           aria-label="Conversations"
-          className={`${drawerOpen ? "fixed inset-y-0 left-0 z-40 w-72 shadow-jv" : "hidden"} border-r border-line bg-surface md:static md:block md:w-72`}
+          className={`${drawerOpen ? "fixed inset-y-0 left-0 z-40 w-72 shadow-jv" : "hidden"} overflow-y-auto border-r border-line bg-surface md:static md:block md:w-72`}
         >
           {drawerOpen && (
             <div className="flex justify-end px-4 pt-3 md:hidden">
@@ -107,7 +108,7 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
             onClick={closeDrawer}
           />
         )}
-        <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
+        <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto outline-none">
           <ErrorBoundary key={pathname.split("/")[1] ?? ""}>
             {settings && isSettingsTab(settings.tab) ? (
               <SettingsPage tab={settings.tab} user={user} onSignOut={onSignOut} />

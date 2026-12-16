@@ -58,6 +58,18 @@ describe("SSRF guard for server-side base URLs (S07)", () => {
     expect(ok("ftp://localhost", { allowPrivate: true })).toBe(false);
   });
 
+  it("never allows link-local or metadata addresses, even in local development", () => {
+    for (const u of [
+      "http://169.254.169.254/latest",
+      "https://169.254.1.1",
+      "http://0.0.0.0:11434",
+      "http://[fe80::1]/",
+      "http://[::]/",
+    ]) {
+      expect(ok(u, { allowPrivate: true })).toBe(false);
+    }
+  });
+
   it("classifies IPv4 ranges", () => {
     expect(isPrivateIpv4("172.31.255.255")).toBe(true);
     expect(isPrivateIpv4("172.32.0.0")).toBe(false);

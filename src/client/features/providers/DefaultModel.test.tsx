@@ -40,7 +40,7 @@ const MODELS = {
   ],
 };
 
-function stub(opts: { refreshError?: boolean } = {}) {
+function stub(opts: { refreshError?: boolean; failPut?: boolean } = {}) {
   let settings = { theme: "system", defaultConnectionId: null as string | null, defaultModelId: null as string | null };
   const puts: unknown[] = [];
   const modelCalls: string[] = [];
@@ -50,6 +50,9 @@ function stub(opts: { refreshError?: boolean } = {}) {
       const req = input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"), init);
       const url = new URL(req.url);
       if (url.pathname === "/api/settings" && req.method === "GET") return Response.json(settings);
+      if (url.pathname === "/api/settings" && req.method === "PUT" && opts.failPut) {
+        return Response.json({ error: "unavailable" }, { status: 503 });
+      }
       if (url.pathname === "/api/settings" && req.method === "PUT") {
         const body = await req.json();
         puts.push(body);
@@ -131,5 +134,22 @@ describe("default model and model picker (S08)", () => {
     await waitFor(() => expect(screen.getAllByRole("radio").length).toBeGreaterThan(0));
     const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it("checks the chosen model at once, before the save finishes (BUG-015)", async () => {
+    stub();
+    renderDefault();
+    fireEvent.change(await screen.findByLabelText("Connection"), { target: { value: "c1" } });
+    const radio = (await screen.findByRole("radio", { name: /Claude Sonnet/ })) as HTMLInputElement;
+    fireEvent.click(radio);
+    expect(radio.checked).toBe(true);
+  });
+
+  it("rolls back and explains when saving the default fails", async () => {
+    stub({ failPut: true });
+    renderDefault();
+    fireEvent.change(await screen.findByLabelText("Connection"), { target: { value: "c1" } });
+    expect(await screen.findByText("Your default model could not be saved. Try again.")).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText("Connection") as HTMLSelectElement).value).toBe(""));
   });
 });

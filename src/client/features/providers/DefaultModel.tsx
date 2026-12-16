@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { PROVIDER_PRESETS } from "../../../shared/providers/presets";
 import type { ConnectionView } from "../../../shared/validators/connections";
 import { useToast } from "../../components/Toast";
@@ -12,11 +12,22 @@ export function DefaultModel({ connections }: { connections: ConnectionView[] })
   const toast = useToast();
   const selectId = useId();
   const chat = connections.filter((c) => PROVIDER_PRESETS[c.kind]?.capabilities.includes("chat"));
-  const connectionId = settings.data?.defaultConnectionId ?? null;
-  const modelId = settings.data?.defaultModelId ?? null;
+  // The choice being saved shows at once; the settings cache catches up a tick later (BUG-015, as BUG-011).
+  const [pending, setPending] = useState<{ connectionId: string | null; modelId: string | null } | null>(null);
+  const connectionId = pending ? pending.connectionId : (settings.data?.defaultConnectionId ?? null);
+  const modelId = pending ? pending.modelId : (settings.data?.defaultModelId ?? null);
   const current = chat.find((c) => c.id === connectionId);
 
-  const onError = () => toast.show("Your default model could not be saved. Try again.", "error");
+  const choose = (next: { connectionId: string | null; modelId: string | null }) => {
+    setPending(next);
+    save.mutate(
+      { defaultConnectionId: next.connectionId, defaultModelId: next.modelId },
+      {
+        onError: () => toast.show("Your default model could not be saved. Try again.", "error"),
+        onSettled: () => setPending(null),
+      },
+    );
+  };
 
   return (
     <section aria-labelledby="default-model-heading" className="flex flex-col gap-3 rounded-lg border border-line p-4">
@@ -34,9 +45,7 @@ export function DefaultModel({ connections }: { connections: ConnectionView[] })
           id={selectId}
           className="input"
           value={current?.id ?? ""}
-          onChange={(e) =>
-            save.mutate({ defaultConnectionId: e.target.value || null, defaultModelId: null }, { onError })
-          }
+          onChange={(e) => choose({ connectionId: e.target.value || null, modelId: null })}
         >
           <option value="">Choose a connection</option>
           {chat.map((c) => (
@@ -51,7 +60,7 @@ export function DefaultModel({ connections }: { connections: ConnectionView[] })
           key={current.id}
           connectionId={current.id}
           value={modelId}
-          onChange={(id) => save.mutate({ defaultConnectionId: current.id, defaultModelId: id }, { onError })}
+          onChange={(id) => choose({ connectionId: current.id, modelId: id })}
         />
       )}
     </section>

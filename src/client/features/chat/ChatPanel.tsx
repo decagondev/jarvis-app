@@ -1,0 +1,54 @@
+import { useEffect, useRef } from "react";
+import { AssistantMessage } from "./AssistantMessage";
+import { Composer } from "./Composer";
+import { type StreamFn, useChat } from "./useChat";
+
+/** The conversation: transcript and composer. `empty` is shown until the first message. */
+export function ChatPanel({ empty, stream }: { empty: React.ReactNode; stream?: StreamFn }) {
+  const chat = useChat(stream);
+  const endRef = useRef<HTMLDivElement>(null);
+  const last = chat.messages.at(-1);
+  const lastText = last?.content.length ?? 0;
+  const lastStatus = last?.role === "assistant" ? last.status : undefined;
+
+  useEffect(() => {
+    if (lastText >= 0) endRef.current?.scrollIntoView?.({ block: "end" });
+  }, [lastText]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {chat.messages.length === 0 ? (
+          empty
+        ) : (
+          <>
+            <h1 className="sr-only">Conversation with Jarvis</h1>
+            <ol
+              aria-label="Conversation"
+              className="mx-auto m-0 flex w-full max-w-3xl list-none flex-col gap-6 p-4 sm:p-6"
+            >
+              {chat.messages.map((m, i) => (
+                <li key={m.id} className={m.role === "user" ? "self-end" : "self-stretch"}>
+                  <h2 className="sr-only">{m.role === "user" ? "You said" : "Jarvis replied"}</h2>
+                  {m.role === "user" ? (
+                    <p className="m-0 max-w-prose rounded-lg bg-accent-soft px-4 py-2 whitespace-pre-wrap break-words">
+                      {m.content}
+                    </p>
+                  ) : (
+                    <AssistantMessage message={m} isLast={i === chat.messages.length - 1} onRetry={chat.retry} />
+                  )}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+        <div ref={endRef} />
+      </div>
+      {/* Announce when a reply finishes, rather than every token. */}
+      <p className="sr-only" role="status">
+        {lastStatus === "done" ? "Jarvis replied." : lastStatus === "error" ? "The reply failed." : ""}
+      </p>
+      <Composer streaming={chat.streaming} onSend={chat.send} onStop={chat.stop} />
+    </div>
+  );
+}

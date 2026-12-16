@@ -7,29 +7,8 @@ import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-v
 import type { AuthedEnv } from "../../types";
 import { modelsRepo } from "../models/models.repo";
 import { modelsService } from "../models/models.service";
-import { connectionsRepo } from "./connections.repo";
 import { ConnectionInputError, connectionsService } from "./connections.service";
-
-/** Honoured only when the app itself runs on localhost, so a stray production variable cannot open the guard. */
-export function allowPrivateBaseUrls(env: AuthedEnv["Bindings"]) {
-  if (env.ALLOW_PRIVATE_BASE_URLS !== "true") return false;
-  try {
-    return ["localhost", "127.0.0.1"].includes(new URL(env.BETTER_AUTH_URL).hostname);
-  } catch {
-    return false;
-  }
-}
-
-const deps = (c: Context<AuthedEnv>) => {
-  const container = c.get("container");
-  return {
-    repo: connectionsRepo(c.get("db")),
-    vault: container.vault,
-    providers: container.providers,
-    adapterDeps: { fetch: container.fetch, appOrigin: c.env.BETTER_AUTH_URL },
-    allowPrivateBaseUrls: allowPrivateBaseUrls(c.env),
-  };
-};
+import { connectionDeps as deps } from "./deps";
 
 const service = (c: Context<AuthedEnv>) => connectionsService(deps(c));
 

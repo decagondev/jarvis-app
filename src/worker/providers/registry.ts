@@ -1,3 +1,4 @@
+import type { ChatModel } from "../../shared/ports/chat";
 import type { ConnectionTester } from "../../shared/ports/connection-tester";
 import type { ModelCatalog } from "../../shared/ports/models";
 import { PROVIDER_PRESETS, type ProviderKind, type ProviderPresetInfo } from "../../shared/providers/presets";
@@ -6,6 +7,7 @@ import { createAnthropicTester } from "../adapters/anthropic/tester";
 import type { FetchLike } from "../adapters/http/test-request";
 import { createOllamaCatalog } from "../adapters/ollama/catalog";
 import { createOpenAICompatibleCatalog, OPENAI_NON_CHAT } from "../adapters/openai-compatible/catalog";
+import { createOpenAICompatibleChatModel } from "../adapters/openai-compatible/chat";
 import { createOpenAICompatibleTester } from "../adapters/openai-compatible/tester";
 import { createOpenRouterCatalog } from "../adapters/openrouter/catalog";
 
@@ -24,6 +26,8 @@ export interface ProviderPreset extends ProviderPresetInfo {
   createTester(conn: ResolvedConnection, deps: AdapterDeps): ConnectionTester;
   /** Present when the preset has the `models` capability. */
   createCatalog?(conn: ResolvedConnection, deps: AdapterDeps): ModelCatalog;
+  /** Present when the preset has the `chat` capability. */
+  createChat?(conn: ResolvedConnection, deps: AdapterDeps): ChatModel;
 }
 
 export interface ProviderRegistry {
@@ -38,10 +42,20 @@ const openAICompatible = (
     testPath?: string;
     headers?: (deps: AdapterDeps) => Record<string, string>;
     excludeModels?: RegExp;
+    /** False for servers that reject `stream_options` (unknown custom servers). */
+    includeUsage?: boolean;
     catalog?: (conn: ResolvedConnection, deps: AdapterDeps, headers: Record<string, string>) => ModelCatalog;
   } = {},
 ): ProviderPreset => ({
   ...info,
+  createChat: (conn, deps) =>
+    createOpenAICompatibleChatModel({
+      baseUrl: conn.baseUrl,
+      apiKey: conn.apiKey,
+      extraHeaders: { ...quirks.headers?.(deps), ...conn.extraHeaders },
+      includeUsage: quirks.includeUsage ?? true,
+      fetch: deps.fetch,
+    }),
   createCatalog: (conn, deps) => {
     const headers = { ...quirks.headers?.(deps), ...conn.extraHeaders };
     return quirks.catalog
@@ -94,7 +108,8 @@ export function createProviderRegistry(): ProviderRegistry {
     ollama: openAICompatible(p.ollama, {
       catalog: (conn, deps) => createOllamaCatalog({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, fetch: deps.fetch }),
     }),
-    custom: openAICompatible(p.custom),
+    // Unknown servers may reject `stream_options`; they simply report no usage.
+    custom: openAICompatible(p.custom, { includeUsage: false }),
   };
   return {
     get(kind) {
