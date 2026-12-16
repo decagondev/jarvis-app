@@ -6,6 +6,7 @@ import { buildDevlogPages } from "./devlog.mjs";
 import { buildHomePage } from "./home.mjs";
 import { adrFiles, buildLinkRegistry, makeLinkResolver } from "./links.mjs";
 import { escapeHtml, renderMarkdown, stripHtml } from "./markdown.mjs";
+import { buildPlanPages, buildProvidersPage, buildQualityPage } from "./status.mjs";
 
 const ENGINEERING_DOCS = [
   { file: "docs/ARCHITECTURE.md", path: "/engineering/", title: "Architecture", nav: { order: 30 } },
@@ -89,7 +90,15 @@ export function buildPages({ root, links = {} }) {
     resolveLink,
   });
   const engineering = ENGINEERING_DOCS.map((d) => markdownPage({ root, ...d, resolveLink }));
-  const content = [...devlog.pages, roadmap, ...engineering, ...decisionPages({ root, resolveLink })];
+  const plan = JSON.parse(read("site/data/plan.json"));
+  const quality = JSON.parse(read("site/data/quality.json"));
+  const doneSlices = new Set(devlog.entries.filter((e) => e.completed).flatMap((e) => e.slices));
+  const status = [
+    ...buildPlanPages(plan),
+    buildQualityPage(quality),
+    buildProvidersPage({ roadmapMarkdown: read("docs/PRODUCT_ROADMAP.md"), doneSlices }),
+  ];
+  const content = [...devlog.pages, roadmap, ...status, ...engineering, ...decisionPages({ root, resolveLink })];
 
   const notFound = {
     path: "/404.html",
@@ -102,6 +111,6 @@ export function buildPages({ root, links = {} }) {
     headings: [],
   };
 
-  const home = buildHomePage({ devlog, pages: content, links });
+  const home = buildHomePage({ devlog, pages: content, links, quality });
   return { pages: [home, ...content, notFound], devlog, resolveLink };
 }

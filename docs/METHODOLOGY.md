@@ -34,7 +34,8 @@ All commands are run from **PowerShell** in the repo root using the owner's own 
 1. `pnpm deploy` and `pnpm smoke -- --url https://<live-url>`.
 2. Walk the stage exit gate on the live app; record results.
 3. Devlog retrospective entry: what shipped, what hurt, what we change next wave.
-4. Re-groom the next wave: split anything bigger than `L`, update `roadmap_data.py`, regenerate, re-run `bootstrap-github.py` (idempotent).
+4. `pnpm site:snapshot` (plan status from the board, test numbers from a full run), commit `site/data/`, then publish the site with `pnpm site:deploy -- --owner-approved`.
+5. Re-groom the next wave: split anything bigger than `L`, update `roadmap_data.py`, regenerate, re-run `bootstrap-github.py` (idempotent).
 
 ### Bugs found mid-slice
 - Small and inside the slice: fix it in the slice, log it in the register as `BUG-NNN`.

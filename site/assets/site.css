@@ -296,6 +296,7 @@ a.card:hover {
 }
 .pill {
   display: inline-block;
+  white-space: nowrap;
   font-size: 0.75rem;
   font-weight: 600;
   padding: 0.1rem 0.55rem;
@@ -789,4 +790,18 @@ dialog::backdrop {
 .diagram summary {
   cursor: pointer;
   color: var(--jv-accent);
+}
+
+/* The current stage on the home page. */
+.card-current {
+  border-color: var(--jv-accent);
+}
+/* Audits on the quality page. */
+.audits dt {
+  margin-top: 0.9rem;
+  font-weight: 600;
+}
+.audits dd {
+  margin: 0.25rem 0 0;
+  color: var(--jv-text-muted);
 }
