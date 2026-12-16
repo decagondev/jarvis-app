@@ -1,0 +1,95 @@
+// Page definitions. Each page is { path, title, description, body, text, headings, nav?, noindex?, file? }.
+// S31 adds the devlog and bugs pages here.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { buildHomePage } from "./home.mjs";
+import { adrFiles, buildLinkRegistry, makeLinkResolver } from "./links.mjs";
+import { escapeHtml, renderMarkdown, stripHtml } from "./markdown.mjs";
+
+const ENGINEERING_DOCS = [
+  { file: "docs/ARCHITECTURE.md", path: "/engineering/", title: "Architecture", nav: { order: 30 } },
+  { file: "docs/METHODOLOGY.md", path: "/engineering/process/", title: "Process" },
+  { file: "docs/DEPLOYMENT.md", path: "/engineering/deployment/", title: "Deployment" },
+  { file: "docs/KNOWN_GAPS.md", path: "/engineering/known-gaps/", title: "Known gaps" },
+];
+
+/** First paragraph of rendered markdown, as plain text, for the meta description. */
+function firstParagraph(html, fallback) {
+  const m = /<p>([\s\S]*?)<\/p>/.exec(html);
+  const text = m ? stripHtml(m[1]) : fallback;
+  return text.length > 200 ? `${text.slice(0, 197)}…` : text;
+}
+
+export function markdownPage({ root, file, path, title, nav, resolveLink, aside = "" }) {
+  const md = readFileSync(resolve(root, file), "utf8");
+  const { html, headings } = renderMarkdown(md, { resolveLink });
+  return {
+    path,
+    title,
+    description: firstParagraph(html, title),
+    nav,
+    body: `<div class="wrap page"><article class="prose">${html}</article>${aside}</div>`,
+    text: stripHtml(html),
+    headings: headings.map((h) => h.text),
+  };
+}
+
+function decisionPages({ root, resolveLink }) {
+  const pages = adrFiles(root).map((f) => {
+    const p = markdownPage({
+      root,
+      file: `docs/adr/${f}`,
+      path: `/engineering/decisions/${f.slice(0, 4)}/`,
+      title: `ADR-${f.slice(0, 4)}`,
+      resolveLink,
+    });
+    const h1 = /^# (.+)$/m.exec(readFileSync(resolve(root, `docs/adr/${f}`), "utf8"));
+    return { ...p, title: h1 ? h1[1].replace(/^ADR-\d{4}:\s*/, "") : p.title, number: f.slice(0, 4) };
+  });
+  const list = pages
+    .map(
+      (p) =>
+        `<li><a class="card" href="${p.path}"><span class="pill">ADR-${p.number}</span><h2>${escapeHtml(p.title)}</h2></a></li>`,
+    )
+    .join("");
+  const index = {
+    path: "/engineering/decisions/",
+    title: "Decisions",
+    description: "Architecture decision records: what was decided, why, and what it costs.",
+    nav: { order: 40 },
+    body: `<div class="wrap page"><h1>Decisions</h1><p class="lead">Architecture decision records: what was decided, why, and what it costs. Each one is a file in <code>docs/adr/</code>.</p><ul class="grid">${list}</ul></div>`,
+    text: pages.map((p) => p.title).join(" "),
+    headings: [],
+  };
+  return [index, ...pages];
+}
+
+/** @param {{ root: string, links?: Record<string,string> }} ctx */
+export function buildPages({ root, links = {} }) {
+  const resolveLink = makeLinkResolver(buildLinkRegistry(root));
+  const slices = JSON.parse(readFileSync(resolve(root, "scripts/github/slices.json"), "utf8"));
+
+  const roadmap = markdownPage({
+    root,
+    file: "docs/PRODUCT_ROADMAP.md",
+    path: "/roadmap/",
+    title: "Roadmap",
+    nav: { order: 20 },
+    resolveLink,
+  });
+  const engineering = ENGINEERING_DOCS.map((d) => markdownPage({ root, ...d, resolveLink }));
+  const content = [roadmap, ...engineering, ...decisionPages({ root, resolveLink })];
+
+  const notFound = {
+    path: "/404.html",
+    file: "404.html",
+    title: "Page not found",
+    description: "That page does not exist.",
+    noindex: true,
+    body: `<div class="wrap page"><h1>Page not found</h1><p class="lead">That page does not exist. Try the <a href="/">home page</a>, or search with <kbd>/</kbd>.</p></div>`,
+    text: "",
+    headings: [],
+  };
+
+  return [buildHomePage({ slices, pages: content, links }), ...content, notFound];
+}

@@ -1,6 +1,6 @@
 name: CI
 
-# Runs the one quality gate (`pnpm eval:gate`: lint, typecheck, tests, build) on every pull request
+# Runs the one quality gate (`pnpm eval:gate`: lint, typecheck, tests, build, site build) on every pull request
 # and on main. The `eval-gate` job is a required status check on the protected main branch.
 on:
   pull_request:
