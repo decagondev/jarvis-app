@@ -12,6 +12,8 @@ Things deliberately deferred or accepted. Each links to the risk or decision tha
 | Long conversations drop their oldest messages | The first context strategy keeps the newest messages that fit; the `ContextStrategy` port lets summarisation replace it | After S24 (memory) |
 | Conversation search is a simple text match over at most 200 results | Enough for one person's history; FTS5 can replace it behind the same route | If history grows past a few thousand messages |
 | No rate limits yet | One owner, sign-up can be closed ([RISK-13](BUGS_AND_MITIGATIONS.md#risk-13)) | S27 |
+| Browser speech recognition sends audio to the browser maker | Chrome and Edge recognise speech on their own servers, not on the device. Voice settings name the engine in use, and server engines with the user's own key are an alternative ([ADR-0004](adr/0004-hybrid-speech-engines.md)) | S14 (server STT) |
+| Voice is checked with Chrome's fake microphone and a scripted recogniser | Headless Chrome has no speech service, so the audit drives real capture with a synthetic device and scripts the recognition results. A real microphone and real recognition are tried by hand | When a hosted speech test service is worth it |
 | Memory recall is keyword-based in v0.1.0 | Keeps D1-only; Vectorize is a backlog item | After S24 usage data |
 | No realtime speech-to-speech model | Chunked pipeline meets the latency target; see [ADR-0004](adr/0004-hybrid-speech-engines.md) | Post v0.1.0 backlog |
 | Email addresses are not verified | Accounts are isolated and nothing trusts an email address yet ([RISK-20](BUGS_AND_MITIGATIONS.md#risk-20)); the owner can close sign-up | Before sharing, invites or email features |

@@ -91,6 +91,14 @@ describe("architecture boundaries", () => {
     expect(bad.map(describeRef)).toEqual([]);
   });
 
+  it("client features never import a voice engine; engines arrive through VoiceEnginesProvider (S13)", () => {
+    const engines = path.join(SRC, "client", "voice", "engines");
+    const bad = importsFrom("client").filter(
+      (r) => r.file.startsWith(path.join(SRC, "client", "features")) && r.target?.startsWith(engines) && !r.typeOnly,
+    );
+    expect(bad.map(describeRef)).toEqual([]);
+  });
+
   it("the Worker never imports client code", () => {
     const bad = importsFrom("worker").filter((r) => r.target && layerOf(r.target) === "client");
     expect(bad.map(describeRef)).toEqual([]);

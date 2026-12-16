@@ -4,7 +4,7 @@ import { call, createTestEnv, signUp, type TestEnv } from "../../test-utils/api"
 let env: TestEnv;
 afterEach(() => env?.DB.close());
 
-const DEFAULTS = { theme: "system", defaultConnectionId: null, defaultModelId: null };
+const DEFAULTS = { theme: "system", defaultConnectionId: null, defaultModelId: null, voiceAutoSend: true };
 
 async function addConnection(cookie: string) {
   const res = await call(env, "/api/connections", {
@@ -23,6 +23,17 @@ describe("user settings (S04, S08)", () => {
     const put = await call(env, "/api/settings", { method: "PUT", cookie, json: { theme: "dark" } });
     expect(put.status).toBe(200);
     expect(await (await call(env, "/api/settings", { cookie })).json()).toEqual({ ...DEFAULTS, theme: "dark" });
+  });
+
+  it("saves voice auto-send as a boolean, keeping the other settings (S13)", async () => {
+    env = await createTestEnv();
+    const { cookie } = await signUp(env, "ada@example.com");
+    await call(env, "/api/settings", { method: "PUT", cookie, json: { theme: "dark" } });
+    const put = await call(env, "/api/settings", { method: "PUT", cookie, json: { voiceAutoSend: false } });
+    expect(await put.json()).toEqual({ ...DEFAULTS, theme: "dark", voiceAutoSend: false });
+    expect((await call(env, "/api/settings", { method: "PUT", cookie, json: { voiceAutoSend: "no" } })).status).toBe(
+      400,
+    );
   });
 
   it("never shows one user's settings to another (ownership)", async () => {
@@ -52,7 +63,12 @@ describe("user settings (S04, S08)", () => {
       cookie,
       json: { defaultConnectionId: id, defaultModelId: "gpt-4.1-mini" },
     });
-    expect(await res.json()).toEqual({ theme: "dark", defaultConnectionId: id, defaultModelId: "gpt-4.1-mini" });
+    expect(await res.json()).toEqual({
+      ...DEFAULTS,
+      theme: "dark",
+      defaultConnectionId: id,
+      defaultModelId: "gpt-4.1-mini",
+    });
   });
 
   it("refuses another user's connection as the default (IDOR)", async () => {

@@ -683,3 +683,58 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **Wave 2 — Voice I/O**, starting with **S13: Mic Capture, Push-to-Talk & Browser STT (#24)**.
+
+## Entry #024 — S13: Mic Capture, Push-to-Talk & Browser STT (#24)
+**Date:** 2026-12-16 | **Slice(s):** `S13` | **Wave:** Wave 2 | **Status:** Completed
+
+### What Was Built
+- **Client voice ports** (`src/client/voice/ports.ts`):
+  - `AudioRecorder` and a session-shaped `SpeechToTextEngine`;
+  - `VoiceError`, with a user-facing message for each failure: microphone blocked, no microphone, nothing heard, no network, unsupported;
+  - `pickSpeechToText`, which returns the first engine the browser supports or explains why voice input is unavailable.
+- **Engines:**
+  - `MediaRecorderAudioRecorder`: getUserMedia and MediaRecorder, with a Web Audio input level. Every microphone track is stopped when recording stops.
+  - `BrowserSpeechToText`: the Web Speech API, listening continuously with interim results.
+  - `main.tsx` creates both and passes them in through `VoiceEnginesProvider`.
+- **Push-to-talk** is a pure reducer (`push-to-talk.ts`) driven by `usePushToTalk`. A release before the microphone opens counts as a tap and shows a "hold" hint. Escape cancels. Unmounting always closes the microphone.
+- **The composer** has a round hold-to-talk button with a level bar. You can hold it with the pointer, with Space or Enter while it has focus, or with the Space bar anywhere that isn't a control.
+  - A status line announces the state.
+  - The words heard so far appear as you speak but aren't announced.
+  - Letting go sends the transcript. If auto-send is off, or text is already typed, it lands in the box to edit.
+- **Voice settings tab:**
+  - names the engine in use, or why voice input is unavailable;
+  - adds the "Send what I say as soon as I let go" switch, a new `voice_auto_send` user setting (migration `0005`).
+
+### Key Decisions & Trade-offs
+- **One client port for streaming and batch recognition.** The session shape (`start` returns `stop` and `abort`, with results through handlers) covers the Web Speech API now and a record-then-upload server engine in S14. The voice controls won't change.
+- **The recorder also runs alongside browser recognition.** The Web Speech API doesn't expose the audio. Opening the microphone ourselves gives a clear permission error and a live level meter, and S14 can reuse the same recording.
+- **Hold to talk, not toggle.** It matches the story and stops the microphone being left open by accident. Escape and leaving the page both cancel.
+- **The microphone is off while a reply streams.** Talking over Jarvis (barge-in) belongs to the pipeline slices.
+
+### Gotchas / Friction
+- Role names match as substrings in Playwright, so `name: "Conversation"` also matched the "Conversation history" list. The check now uses `exact: true`.
+- The composer added a second `status` region, so a chat test that took the only status on the page now looks for the announcement among all of them.
+
+### Verification
+- Gate green. New tests:
+  - the reducer's transitions;
+  - both engines against fakes: result ordering, error mapping, start failure, abort, microphone release;
+  - the composer flows: hold, Space, Enter on the button, Escape, tap, blocked microphone, unavailable recognition, streaming, unmount, axe;
+  - the Voice settings tab and the `voiceAutoSend` route;
+  - a new architecture rule that features never import a voice engine.
+- Mutation checks, each restored afterwards:
+  - Removing the track stop fails the microphone-release test.
+  - Removing the unmount cleanup fails the unmount test.
+  - A feature importing an engine fails the architecture test.
+- `pnpm app:audit` passed in real Chrome with the fake microphone. It covered:
+  - holding the button opens the microphone;
+  - interim words show, and the level meter moves;
+  - letting go sends the transcript and Jarvis replies;
+  - the microphone tracks end;
+  - the Space bar works;
+  - with auto-send off, the transcript waits in the box;
+  - axe while listening and on the Voice tab.
+- Not yet tried with a real microphone and real recognition. Headless Chrome has no speech service (see Known Gaps).
+
+### Next Up
+- **S14:** server STT engines (OpenAI, Groq Whisper, Workers AI), the fallback for browsers without built-in recognition.

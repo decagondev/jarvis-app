@@ -9,6 +9,7 @@ const columns = {
   theme: userSettings.theme,
   defaultConnectionId: userSettings.defaultConnectionId,
   defaultModelId: userSettings.defaultModelId,
+  voiceAutoSend: userSettings.voiceAutoSend,
 };
 
 async function read(db: Db, userId: string): Promise<Settings> {

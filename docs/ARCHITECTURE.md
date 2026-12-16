@@ -113,6 +113,8 @@ export interface Tool<A = unknown, R = unknown> {
 
 Client-only ports live in `src/client/voice/ports.ts`: `AudioRecorder`, `VoiceActivityDetector`, `WakeWordDetector`, `AudioPlayer`, plus client implementations of `SpeechToText`/`TextToSpeech`.
 
+Since S13, the client's `SpeechToTextEngine` is session-shaped: `start(opts, handlers)` returns `stop()` and `abort()`, with interim and final results passed to the handlers. This shape fits streaming recognisers like the Web Speech API. A server engine fits too: it records while the session is open and posts the audio when it stops. `main.tsx` creates the engines and passes them to features through `VoiceEnginesProvider`. The architecture test fails if a feature imports an engine.
+
 ## 4. Provider Registry & Presets
 
 ```ts

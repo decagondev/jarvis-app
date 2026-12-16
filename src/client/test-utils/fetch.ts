@@ -3,13 +3,19 @@ import type { ConversationSummary } from "../../shared/validators/conversations"
 
 /** A fetch stub for the app's API: health OK, settings and conversations in memory. Returns the mock. */
 export function stubApi(
-  initial: { theme?: "system" | "light" | "dark"; failPut?: boolean; conversations?: ConversationSummary[] } = {},
+  initial: {
+    theme?: "system" | "light" | "dark";
+    failPut?: boolean;
+    conversations?: ConversationSummary[];
+    voiceAutoSend?: boolean;
+  } = {},
 ) {
   let conversations = [...(initial.conversations ?? [])];
   let settings: Record<string, unknown> = {
     theme: initial.theme ?? "system",
     defaultConnectionId: null,
     defaultModelId: null,
+    voiceAutoSend: initial.voiceAutoSend ?? true,
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), "http://localhost");

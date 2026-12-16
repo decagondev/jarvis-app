@@ -135,6 +135,55 @@
   .btn-ghost:hover {
     background: var(--jv-surface-2);
   }
+  /* Push-to-talk (S13): a round hold button with an input-level bar along its bottom edge. */
+  .btn-mic {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    overflow: hidden;
+    border-radius: 9999px;
+    border: 1px solid var(--jv-border);
+    background: var(--jv-surface);
+    color: var(--jv-text);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .btn-mic:hover {
+    background: var(--jv-surface-2);
+  }
+  .btn-mic[aria-disabled="true"] {
+    color: var(--jv-text-muted);
+    cursor: not-allowed;
+  }
+  .btn-mic-active,
+  .btn-mic-active:hover {
+    border-color: var(--jv-accent);
+    background: var(--jv-accent);
+    color: var(--jv-accent-contrast);
+  }
+  .mic-level {
+    position: absolute;
+    inset: auto 0 0;
+    height: 4px;
+    background: currentColor;
+    transform-origin: left;
+    transition: transform 80ms linear;
+  }
+  .voice-status {
+    color: var(--jv-text-muted);
+    font-size: 0.875rem;
+  }
+  .voice-status:empty,
+  .voice-status:has(> p:only-child:empty) {
+    display: none;
+  }
+  .voice-status[data-error] {
+    color: var(--jv-danger);
+  }
   .input {
     width: 100%;
     border-radius: var(--jv-radius-md);

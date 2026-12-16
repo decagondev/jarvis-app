@@ -75,7 +75,7 @@ describe("chat (S09)", () => {
     expect(await within(convo).findByText("there")).toBeTruthy();
     expect(convo.querySelector("strong")?.textContent).toBe("there");
     expect(await screen.findByText("llama-x · Fast · first token 120 ms")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("Jarvis replied.");
+    expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain("Jarvis replied.");
     expect(calls[0]).toEqual({ content: "Hi Jarvis" });
     // The new conversation now has an address, without reloading what is on screen (S11).
     expect(window.location.pathname).toBe("/c/conv1");

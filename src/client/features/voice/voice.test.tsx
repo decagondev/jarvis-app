@@ -1,0 +1,213 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import axe from "axe-core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SpeechToTextEngine, SpeechToTextHandlers, VoiceEngines } from "../../voice/ports";
+import { VoiceError } from "../../voice/ports";
+import { VoiceEnginesProvider } from "../../voice/VoiceEnginesContext";
+import { Composer } from "../chat/Composer";
+
+afterEach(cleanup);
+
+/** Fake engines: the test speaks through `say`, and can refuse the microphone. */
+function fakeVoice(opts: { deny?: VoiceError; sttSupported?: boolean } = {}) {
+  let h: SpeechToTextHandlers | null = null;
+  const recorder = {
+    isSupported: () => true,
+    start: vi.fn(async () => {
+      if (opts.deny) throw opts.deny;
+    }),
+    stop: vi.fn(async () => null),
+  };
+  const session = {
+    stop: vi.fn(() => h?.onEnd()),
+    abort: vi.fn(() => h?.onEnd()),
+  };
+  const engine: SpeechToTextEngine = {
+    id: "fake",
+    label: "Fake",
+    isSupported: () => opts.sttSupported ?? true,
+    start: vi.fn((_o, handlers) => {
+      h = handlers;
+      return session;
+    }),
+  };
+  const engines: VoiceEngines = { recorder, speechToText: [engine] };
+  const say = (interim: string, final?: string) =>
+    act(() => {
+      if (final) h?.onFinal(final);
+      if (interim) h?.onInterim(interim);
+    });
+  return { engines, recorder, engine, session, say };
+}
+
+function renderComposer(engines: VoiceEngines, props: { autoSend?: boolean; streaming?: boolean } = {}) {
+  const onSend = vi.fn();
+  render(
+    <VoiceEnginesProvider engines={engines}>
+      <main>
+        <Composer streaming={props.streaming ?? false} onSend={onSend} onStop={vi.fn()} autoSend={props.autoSend} />
+      </main>
+    </VoiceEnginesProvider>,
+  );
+  return { onSend, mic: screen.getByRole("button", { name: "Hold to talk" }), status: screen.getByRole("status") };
+}
+
+const hold = async (mic: HTMLElement) => {
+  await act(async () => {
+    fireEvent.pointerDown(mic, { button: 0, pointerId: 1 });
+  });
+};
+const letGo = async (mic: HTMLElement) => {
+  await act(async () => {
+    fireEvent.pointerUp(mic, { pointerId: 1 });
+  });
+};
+
+describe("push-to-talk in the composer (S13)", () => {
+  it("holding shows interim words live; letting go sends the transcript", async () => {
+    const v = fakeVoice();
+    const { onSend, mic, status } = renderComposer(v.engines);
+    await hold(mic);
+    expect(mic.getAttribute("aria-pressed")).toBe("true");
+    expect(status.textContent).toBe("Listening. Let go to send.");
+    await v.say("what's the wea");
+    expect(screen.getByText("what's the wea")).toBeTruthy();
+    await v.say("", "What's the weather?");
+    await letGo(mic);
+    expect(v.session.stop).toHaveBeenCalledOnce();
+    expect(onSend).toHaveBeenCalledWith("What's the weather?");
+    expect(v.recorder.stop).toHaveBeenCalled();
+    expect(mic.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("with auto-send off, the transcript lands in the box to edit", async () => {
+    const v = fakeVoice();
+    const { onSend, mic } = renderComposer(v.engines, { autoSend: false });
+    await hold(mic);
+    await v.say("", "Remind me at six");
+    await letGo(mic);
+    expect(onSend).not.toHaveBeenCalled();
+    const box = screen.getByRole("textbox", { name: "Message Jarvis" });
+    expect((box as HTMLTextAreaElement).value).toBe("Remind me at six");
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("adds to text already typed instead of sending it", async () => {
+    const v = fakeVoice();
+    const { onSend, mic } = renderComposer(v.engines);
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Jarvis" }), { target: { value: "Summarise:" } });
+    await hold(mic);
+    await v.say("", "the last meeting");
+    await letGo(mic);
+    expect(onSend).not.toHaveBeenCalled();
+    expect((screen.getByRole("textbox", { name: "Message Jarvis" }) as HTMLTextAreaElement).value).toBe(
+      "Summarise: the last meeting",
+    );
+  });
+
+  it("holding Space outside the text box talks; Space in the box still types", async () => {
+    const v = fakeVoice();
+    const { onSend } = renderComposer(v.engines);
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: " ", code: "Space" });
+    });
+    expect(v.engine.start).toHaveBeenCalledOnce();
+    await v.say("", "Hello");
+    await act(async () => {
+      fireEvent.keyUp(document.body, { key: " ", code: "Space" });
+    });
+    expect(onSend).toHaveBeenCalledWith("Hello");
+
+    const box = screen.getByRole("textbox", { name: "Message Jarvis" });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: " ", code: "Space" });
+    });
+    expect(v.engine.start).toHaveBeenCalledOnce();
+  });
+
+  it("Space or Enter held on the focused button talks too", async () => {
+    const v = fakeVoice();
+    const { onSend, mic } = renderComposer(v.engines);
+    await act(async () => {
+      fireEvent.keyDown(mic, { key: "Enter" });
+    });
+    await v.say("", "Hi there");
+    await act(async () => {
+      fireEvent.keyUp(mic, { key: "Enter" });
+    });
+    expect(onSend).toHaveBeenCalledWith("Hi there");
+  });
+
+  it("Escape cancels and discards what was heard, releasing the microphone", async () => {
+    const v = fakeVoice();
+    const { onSend, mic, status } = renderComposer(v.engines);
+    await hold(mic);
+    await v.say("", "never mind");
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "Escape" });
+    });
+    expect(v.session.abort).toHaveBeenCalledOnce();
+    expect(v.recorder.stop).toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(status.textContent).toBe("");
+  });
+
+  it("a blocked microphone explains how to allow it", async () => {
+    const v = fakeVoice({ deny: new VoiceError("not-allowed") });
+    const { mic, status } = renderComposer(v.engines);
+    await hold(mic);
+    expect(status.textContent).toMatch(/Microphone access is blocked/);
+    expect(v.engine.start).not.toHaveBeenCalled();
+  });
+
+  it("a tap hints to hold, and nothing is sent", async () => {
+    const v = fakeVoice();
+    let open!: () => void;
+    v.recorder.start.mockImplementation(() => new Promise<void>((r) => (open = r)));
+    const { onSend, mic, status } = renderComposer(v.engines);
+    await hold(mic);
+    await letGo(mic);
+    await act(async () => open());
+    expect(v.engine.start).not.toHaveBeenCalled();
+    expect(v.recorder.stop).toHaveBeenCalled();
+    expect(status.textContent).toMatch(/Hold the button/);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("without speech recognition, pressing explains why voice is unavailable", async () => {
+    const v = fakeVoice({ sttSupported: false });
+    const { mic, status } = renderComposer(v.engines);
+    expect(mic.getAttribute("aria-disabled")).toBe("true");
+    expect(status.textContent).toBe("");
+    await hold(mic);
+    expect(status.textContent).toMatch(/no built-in speech recognition/);
+    expect(v.recorder.start).not.toHaveBeenCalled();
+  });
+
+  it("is disabled while a reply streams", async () => {
+    const v = fakeVoice();
+    const { mic } = renderComposer(v.engines, { streaming: true });
+    expect(mic.getAttribute("aria-disabled")).toBe("true");
+    await hold(mic);
+    expect(v.recorder.start).not.toHaveBeenCalled();
+  });
+
+  it("unmounting while listening releases the microphone", async () => {
+    const v = fakeVoice();
+    const { mic } = renderComposer(v.engines);
+    await hold(mic);
+    cleanup();
+    expect(v.session.abort).toHaveBeenCalled();
+    expect(v.recorder.stop).toHaveBeenCalled();
+  });
+
+  it("passes axe while idle and while listening", async () => {
+    const v = fakeVoice();
+    const { mic } = renderComposer(v.engines);
+    expect((await axe.run(document.body)).violations).toEqual([]);
+    await hold(mic);
+    await v.say("hello", "Hi");
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+});
