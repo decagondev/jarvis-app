@@ -114,6 +114,8 @@ export const userSettings = sqliteTable("user_settings", {
   vadEngine: text("vad_engine", { enum: ["auto", "energy"] })
     .notNull()
     .default("auto"),
+  /** Barge-in (S20): speaking over Jarvis interrupts it. */
+  bargeIn: integer("barge_in", { mode: "boolean" }).notNull().default(false),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 

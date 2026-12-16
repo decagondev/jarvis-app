@@ -291,3 +291,15 @@ describe("hands-free settings (S19)", () => {
     expect((await axe.run(document.body)).violations).toEqual([]);
   });
 });
+
+describe("barge-in setting (S20)", () => {
+  it("is off by default, warns about headphones and saves when turned on", async () => {
+    const fetchMock = stubApi();
+    renderSettings(engines(true));
+    const barge = (await screen.findByRole("checkbox", { name: /Interrupt Jarvis by speaking/ })) as HTMLInputElement;
+    expect(barge.checked).toBe(false);
+    expect(screen.getByText(/Use headphones/)).toBeTruthy();
+    fireEvent.click(barge);
+    await waitFor(() => expect(puts(fetchMock)).toContainEqual({ bargeIn: true }));
+  });
+});

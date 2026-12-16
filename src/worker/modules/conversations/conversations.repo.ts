@@ -96,6 +96,14 @@ export function conversationsRepo(db: Db) {
       await db.insert(messages).values(row).run();
       return row as MessageRow;
     },
+    /** Callers must have checked ownership of the conversation. */
+    updateMessage: (conversationId: string, id: string, set: { content: string; partial: boolean }) =>
+      db
+        .update(messages)
+        .set(set)
+        .where(and(eq(messages.id, id), eq(messages.conversationId, conversationId)))
+        .returning()
+        .get(),
     deleteMessage: (conversationId: string, id: string) =>
       db
         .delete(messages)

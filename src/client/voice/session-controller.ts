@@ -7,6 +7,7 @@ import {
   type SpeechToTextSession,
   VOICE_ERROR_MESSAGES,
   type VoiceActivityDetector,
+  type VoiceActivityHandlers,
   type VoiceActivitySession,
   VoiceError,
 } from "./ports";
@@ -27,6 +28,15 @@ export interface VoiceSessionDeps {
   /** Hands-free (S19): speech detectors, best first (later ones are fallbacks), and the pause that ends a turn. */
   vad?: VoiceActivityDetector[];
   silenceMs?: number;
+  /**
+   * Barge-in (S20): while hands-free and Jarvis is speaking, the microphone stays open to hear the user start
+   * talking over it. Off by default (Jarvis may hear itself without headphones).
+   */
+  bargeIn?: boolean;
+  /** How long speech must last before it interrupts; shorter sounds are ignored. */
+  bargeInMs?: number;
+  /** The user talked over Jarvis: stop the reply and its speech, keeping only what was said. */
+  onBargeIn?: () => void;
 }
 
 export interface VoiceSnapshot {
@@ -47,6 +57,8 @@ export interface VoiceSnapshot {
 const NO_CHOICE: SpeechToTextChoice = { engine: null, reason: "Voice input isn't set up." };
 /** Hands-free listening with no speech this long starts afresh, so silent audio isn't kept. */
 export const NO_SPEECH_RESET_MS = 30_000;
+/** Speech over Jarvis must last this long to interrupt it: a cough, a click or an echo of its voice won't. */
+export const BARGE_IN_MIN_MS = 400;
 const now = () => (typeof performance === "object" ? performance.now() : Date.now());
 
 export class VoiceSessionController {
@@ -70,6 +82,9 @@ export class VoiceSessionController {
   private arming = false;
   private vad: VoiceActivitySession | null = null;
   private noSpeech: ReturnType<typeof setTimeout> | undefined;
+  // Barge-in: the microphone is open only to hear the user start talking over Jarvis, and the guard timer.
+  private monitoring = false;
+  private bargeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(deps: Partial<VoiceSessionDeps> & Pick<VoiceSessionDeps, "recorder">) {
     this.deps = { choice: NO_CHOICE, onTranscript: () => {}, ...deps };
@@ -132,7 +147,9 @@ export class VoiceSessionController {
     this.vad?.stop();
     this.vad = null;
     clearTimeout(this.noSpeech);
+    clearTimeout(this.bargeTimer);
     this.armed = false;
+    this.monitoring = false;
     if (this.snapshot.level !== 0 || this.snapshot.hearing) this.set({ level: 0, hearing: false });
     void this.deps.recorder.stop();
   }
@@ -145,18 +162,13 @@ export class VoiceSessionController {
       return;
     }
     if (this.held || this.stt) return;
+    if (this.monitoring) this.stopMonitor(); // holding the button while Jarvis speaks takes over the microphone
     const id = ++this.pressId;
     this.held = true;
     this.deps.onPress?.();
     this.mic({ type: "press" }, { type: "listen" });
     try {
-      await this.deps.recorder.start({
-        onLevel: (level) => {
-          if (this.pressId !== id) return;
-          this.set({ level });
-          this.vad?.level(level, now());
-        },
-      });
+      await this.openMic(id);
     } catch (error) {
       if (this.pressId === id) this.mic({ type: "error", code: error instanceof VoiceError ? error.code : "failed" });
       this.held = false;
@@ -165,6 +177,20 @@ export class VoiceSessionController {
     if (this.pressId !== id) return this.closeMic(); // cancelled while the microphone opened
     this.mic({ type: "mic-ready" });
     if (!this.held) return this.closeMic(); // a tap: released before the microphone opened
+    this.startStt(id, engine);
+  }
+
+  private openMic(id: number) {
+    return this.deps.recorder.start({
+      onLevel: (level) => {
+        if (this.pressId !== id) return;
+        this.vad?.level(level, now());
+        if (!this.monitoring) this.set({ level });
+      },
+    });
+  }
+
+  private startStt(id: number, engine: NonNullable<SpeechToTextChoice["engine"]>) {
     const current =
       <A extends unknown[]>(f: (...a: A) => void) =>
       (...a: A) => {
@@ -202,7 +228,7 @@ export class VoiceSessionController {
   /** Discards what is being heard and closes the microphone. */
   cancel() {
     this.pressId++;
-    const wasOpen = this.held || this.stt;
+    const wasOpen = this.held || this.stt || this.monitoring || this.arming;
     this.held = false;
     this.stt?.abort();
     this.stt = null;
@@ -232,14 +258,17 @@ export class VoiceSessionController {
       return;
     }
     this.set({ handsFree: on, detector: on ? this.snapshot.detector : null });
-    if (!on && (this.armed || this.arming)) this.cancel();
+    if (!on && (this.armed || this.arming || this.monitoring)) this.cancel();
   }
 
   private maybeArm() {
     queueMicrotask(() => {
       const s = this.snapshot;
-      if (!s.handsFree || this.arming || this.held || this.stt || isActive(s.ptt)) return;
-      // The microphone stays closed while Jarvis thinks or speaks (no barge-in), so it can't hear itself.
+      const bargeIn = s.handsFree && this.deps.bargeIn && s.session.phase === "speaking";
+      if (this.monitoring && !this.arming && !bargeIn) this.stopMonitor(); // Jarvis finished: listen normally
+      if (!s.handsFree || this.arming || this.monitoring || this.held || this.stt || isActive(s.ptt)) return;
+      if (bargeIn) return void this.monitor();
+      // Without barge-in the microphone stays closed while Jarvis thinks or speaks, so it can't hear itself.
       if (s.session.phase !== "idle") return;
       void this.arm();
     });
@@ -258,35 +287,21 @@ export class VoiceSessionController {
       this.armed = false;
       return;
     }
-    const stream = this.deps.recorder.stream?.() ?? null;
     let heard = false;
-    for (const detector of this.deps.vad ?? []) {
-      if (!detector.isSupported()) continue;
-      try {
-        const session = await detector.start(
-          { stream, silenceMs: this.deps.silenceMs ?? 900 },
-          {
-            onSpeechStart: () => {
-              if (this.pressId !== id) return;
-              heard = true;
-              clearTimeout(this.noSpeech);
-              this.set({ hearing: true });
-            },
-            // A pause after speech ends the turn, exactly like letting go of the button.
-            onSpeechEnd: () => {
-              if (this.pressId === id && heard) this.finish();
-            },
-          },
-        );
-        if (this.pressId !== id) return session.stop();
-        this.vad = session;
-        this.set({ detector: detector.label });
-        break;
-      } catch {
-        // Try the next detector (Silero failing to load falls back to loudness).
-      }
-    }
-    if (!this.vad) {
+    const started = await this.startDetector(id, {
+      onSpeechStart: () => {
+        if (this.pressId !== id) return;
+        heard = true;
+        clearTimeout(this.noSpeech);
+        this.set({ hearing: true });
+      },
+      // A pause after speech ends the turn, exactly like letting go of the button.
+      onSpeechEnd: () => {
+        if (this.pressId === id && heard) this.finish();
+      },
+    });
+    if (this.pressId !== id) return;
+    if (!started) {
       this.set({ handsFree: false, detector: null });
       this.cancel();
       this.set({
@@ -301,6 +316,89 @@ export class VoiceSessionController {
       if (this.pressId !== id || heard) return;
       this.cancel(); // drops the silent recording; hands-free arms again straight away
     }, NO_SPEECH_RESET_MS);
+  }
+
+  /** Starts the first detector that works; false if none could start (or the turn was cancelled meanwhile). */
+  private async startDetector(id: number, handlers: VoiceActivityHandlers): Promise<boolean> {
+    const stream = this.deps.recorder.stream?.() ?? null;
+    for (const detector of this.deps.vad ?? []) {
+      if (!detector.isSupported()) continue;
+      try {
+        const session = await detector.start({ stream, silenceMs: this.deps.silenceMs ?? 900 }, handlers);
+        if (this.pressId !== id) {
+          session.stop();
+          return false;
+        }
+        this.vad = session;
+        this.set({ detector: detector.label });
+        return true;
+      } catch {
+        // Try the next detector (Silero failing to load falls back to loudness).
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Barge-in (S20): opens the microphone while Jarvis speaks, with a detector but no speech-to-text, so
+   * nothing is sent anywhere until the user has talked over Jarvis for BARGE_IN_MIN_MS.
+   */
+  private async monitor() {
+    const id = ++this.pressId;
+    this.monitoring = true;
+    this.arming = true;
+    let barged = false;
+    try {
+      await this.openMic(id);
+      if (this.pressId !== id) return;
+      const started = await this.startDetector(id, {
+        onSpeechStart: () => {
+          if (this.pressId !== id || !this.monitoring) return;
+          // The recording so far is Jarvis's own voice: start it again so it begins with the user.
+          this.deps.recorder.restart?.();
+          clearTimeout(this.bargeTimer);
+          this.bargeTimer = setTimeout(() => {
+            if (this.barge(id)) barged = true;
+          }, this.deps.bargeInMs ?? BARGE_IN_MIN_MS);
+        },
+        onSpeechEnd: () => {
+          if (this.pressId !== id) return;
+          if (barged)
+            this.finish(); // the pause after the interruption sends it
+          else clearTimeout(this.bargeTimer); // too short to count
+        },
+      });
+      if (this.pressId === id && !started) this.stopMonitor(); // no detector: Jarvis just finishes speaking
+    } catch {
+      if (this.pressId === id) this.stopMonitor(); // no microphone: barge-in quietly unavailable this time
+    } finally {
+      this.arming = false;
+    }
+    if (this.snapshot.handsFree) this.maybeArm(); // Jarvis may have finished speaking while this started
+    if (this.pressId !== id && !this.held && !this.stt && !this.monitoring && !this.arming) {
+      void this.deps.recorder.stop(); // closed while the microphone opened
+    }
+  }
+
+  private stopMonitor() {
+    if (!this.monitoring) return;
+    this.pressId++;
+    this.closeMic();
+  }
+
+  /** The guard passed: stop Jarvis and take the floor, the speech-to-text joining the open microphone. */
+  private barge(id: number): boolean {
+    const engine = this.deps.choice.engine;
+    if (this.pressId !== id || !this.monitoring || !engine) return false;
+    this.monitoring = false;
+    this.armed = true;
+    this.held = true;
+    this.deps.onBargeIn?.();
+    this.mic({ type: "press" }, { type: "interrupt" });
+    this.mic({ type: "mic-ready" });
+    this.set({ hearing: true });
+    this.startStt(id, engine);
+    return true;
   }
 
   dismiss() {

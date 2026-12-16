@@ -164,4 +164,50 @@ describe("/api/conversations (S11)", () => {
       expect(await repo.messages(a1.id)).toHaveLength(2);
     });
   });
+
+  describe("an interrupted reply keeps what was spoken (S20)", () => {
+    const trim = (cookie: string, id: string, json: unknown) =>
+      call(env, `/api/conversations/${id}/last-reply`, { method: "PATCH", cookie, json });
+
+    it("shortens the last reply to what was said and marks it partial", async () => {
+      const { ada, a1, repo } = await seed();
+      const res = await trim(ada.cookie, a1.id, { content: "Try Lisbon" });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ role: "assistant", content: "Try Lisbon", partial: true });
+      expect((await repo.messages(a1.id)).at(-1)).toMatchObject({ content: "Try Lisbon", partial: true });
+      // The next turn sends the shortened reply as history.
+      const detail = await (await call(env, `/api/conversations/${a1.id}`, { cookie: ada.cookie })).json();
+      expect(detail.messages.at(-1)).toMatchObject({ content: "Try Lisbon", partial: true });
+    });
+
+    it("only ever shortens: text that isn't the start of the reply is refused", async () => {
+      const { ada, a1, repo } = await seed();
+      for (const content of ["Try Lisbon_100% sunny and warm", "Go to Rome", "try lisbon", " Try"]) {
+        const res = await trim(ada.cookie, a1.id, { content });
+        expect(res.status).toBe(409);
+        expect(await res.json()).toMatchObject({ error: "not_a_prefix" });
+      }
+      expect((await repo.messages(a1.id)).at(-1)).toMatchObject({ content: "Try Lisbon_100% sunny", partial: false });
+    });
+
+    it("says the reply isn't saved yet while the last message is still the user's, so the page tries again", async () => {
+      const { ada, a2 } = await seed();
+      const res = await trim(ada.cookie, a2.id, { content: "Pancakes" });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "no_reply" });
+    });
+
+    it("never touches another user's conversation (IDOR), and validates the text", async () => {
+      const { ada, bob, a1, repo } = await seed();
+      expect((await trim(bob.cookie, a1.id, { content: "Try" })).status).toBe(404);
+      expect((await repo.messages(a1.id)).at(-1)).toMatchObject({ content: "Try Lisbon_100% sunny", partial: false });
+      expect(
+        (await call(env, `/api/conversations/${a1.id}/last-reply`, { method: "PATCH", json: { content: "Try" } }))
+          .status,
+      ).toBe(401);
+      for (const json of [{}, { content: "" }, { content: "   " }, { content: 5 }]) {
+        expect((await trim(ada.cookie, a1.id, json)).status).toBe(400);
+      }
+    });
+  });
 });

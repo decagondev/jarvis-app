@@ -39,3 +39,32 @@ export async function prepareTurn(repo: Repo, userId: string, body: ChatRequestB
   }
   return { ok: true, conversation, history };
 }
+
+export type TrimmedReply =
+  | { ok: true; message: Awaited<ReturnType<Repo["messages"]>>[number] }
+  | { ok: false; status: 404 | 409; error: "not_found" | "no_reply" | "not_a_prefix"; message: string };
+
+/**
+ * Barge-in (S20): shortens the conversation's last reply to the part that was spoken, and marks it partial.
+ * It can only shorten (the text must be the start of the stored reply), so a page can't rewrite history.
+ * `no_reply` while the reply is still being saved (the last message is the user's): the page tries again.
+ */
+export async function trimLastReply(
+  repo: Repo,
+  userId: string,
+  conversationId: string,
+  keep: string,
+): Promise<TrimmedReply> {
+  const conversation = await repo.get(userId, conversationId);
+  if (!conversation)
+    return { ok: false, status: 404, error: "not_found", message: "That conversation no longer exists." };
+  const last = (await repo.messages(conversation.id)).at(-1);
+  if (last?.role !== "assistant") {
+    return { ok: false, status: 409, error: "no_reply", message: "The reply hasn't been saved yet." };
+  }
+  if (!last.content.startsWith(keep)) {
+    return { ok: false, status: 409, error: "not_a_prefix", message: "Only the start of the reply can be kept." };
+  }
+  const message = await repo.updateMessage(conversation.id, last.id, { content: keep, partial: true });
+  return { ok: true, message: message ?? { ...last, content: keep, partial: true } };
+}

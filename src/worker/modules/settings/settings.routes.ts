@@ -25,6 +25,7 @@ const columns = {
   ttsModel: userSettings.ttsModel,
   voiceSilenceMs: userSettings.voiceSilenceMs,
   vadEngine: userSettings.vadEngine,
+  bargeIn: userSettings.bargeIn,
 };
 
 /** The settings columns, for other modules that read a user's settings. */

@@ -76,15 +76,32 @@ export class MediaRecorderAudioRecorder implements AudioRecorder {
     } catch (error) {
       throw toVoiceError(error);
     }
-    if (this.deps.MediaRecorder) {
-      this.chunks = [];
-      this.recorder = new this.deps.MediaRecorder(this.media);
-      this.recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) this.chunks.push(e.data);
-      };
-      this.recorder.start();
-    }
+    this.record(this.media);
     if (opts.onLevel) this.meter(this.media, opts.onLevel);
+  }
+
+  private record(stream: MediaStream) {
+    if (!this.deps.MediaRecorder) return;
+    const chunks: Blob[] = [];
+    this.chunks = chunks;
+    this.recorder = new this.deps.MediaRecorder(stream);
+    this.recorder.ondataavailable = (e) => {
+      if (e.data.size > 0) chunks.push(e.data);
+    };
+    this.recorder.start();
+  }
+
+  /**
+   * Drops the audio recorded so far and records afresh on the same microphone, which stays open (S20: when
+   * the user talks over Jarvis, the recording should start with them, not with Jarvis's voice).
+   */
+  restart() {
+    const old = this.recorder;
+    if (!this.media || !old) return;
+    old.ondataavailable = null;
+    old.onstop = null;
+    if (old.state !== "inactive") old.stop();
+    this.record(this.media);
   }
 
   private meter(stream: MediaStream, onLevel: (level: number) => void) {

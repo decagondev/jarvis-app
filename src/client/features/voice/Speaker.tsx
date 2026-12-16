@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { SentenceChunker } from "../../../shared/speech/sentence-chunker";
+import { SentenceChunker, type SpokenSpan } from "../../../shared/speech/sentence-chunker";
 import { useOptionalToast } from "../../components/Toast";
 import { pickTextToSpeech, VoiceError } from "../../voice/ports";
 import { SpeechQueue } from "../../voice/speech-queue";
@@ -34,6 +34,11 @@ export interface Speaker {
   isSpeaking(): boolean;
   /** How loud the speech is now, 0–1, or null when the engine can't tell (S18). */
   outputLevel(): number | null;
+  /**
+   * The reply being read now and how much of its Markdown has been spoken: up to the end of the sentence
+   * playing (S20: an interrupted reply keeps only that). Null when nothing is being read.
+   */
+  spokenUpTo(): { id: string; end: number } | null;
 }
 
 const NO_LIVE: LiveSpeech = { update: () => {}, end: () => {}, cancel: () => {} };
@@ -48,6 +53,7 @@ const NONE: Speaker = {
   unlock: () => {},
   isSpeaking: () => false,
   outputLevel: () => null,
+  spokenUpTo: () => null,
 };
 const SpeakerContext = createContext<Speaker>(NONE);
 
@@ -64,12 +70,14 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
   const [spoken, setSpoken] = useState<Speaker["spoken"]>(null);
   const [firstAudioMs, setFirstAudioMs] = useState<Record<string, number>>({});
   const current = useRef<SpeechQueue | null>(null);
+  const upTo = useRef<{ id: string; end: number } | null>(null);
   const opts = useRef(prefs);
   opts.current = prefs;
 
   const stop = useCallback(() => {
     current.current?.cancel();
     current.current = null;
+    upTo.current = null;
     setSpeakingId(null);
     setSpoken(null);
   }, []);
@@ -80,12 +88,16 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
     (id: string, sentAt?: number): LiveSpeech => {
       if (!engine) return NO_LIVE;
       current.current?.cancel();
+      upTo.current = null;
       const { voice, rate, pitch, language } = opts.current;
+      // Where each queued sentence ends in the reply's Markdown, by queue index.
+      const ends: number[] = [];
       const queue: SpeechQueue = new SpeechQueue(
         engine,
         { voice, rate, pitch, lang: language },
         {
           onStart: (index, text) => {
+            if (current.current === queue) upTo.current = { id, end: ends[index] ?? 0 };
             setSpoken({ id, text });
             if (index === 0 && sentAt !== undefined) {
               const ms = Math.round(performance.now() - sentAt);
@@ -98,6 +110,7 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
           onEnd: () => {
             if (current.current !== queue) return;
             current.current = null;
+            upTo.current = null;
             setSpeakingId(null);
             setSpoken(null);
           },
@@ -107,15 +120,22 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
       setSpeakingId(id);
       const chunker = new SentenceChunker();
       let fed = 0;
+      const enqueue = (spans: SpokenSpan[]) => {
+        for (const span of spans) {
+          if (queue.cancelled) return;
+          ends.push(span.end);
+          queue.push(span.text);
+        }
+      };
       const feed = (markdown: string) => {
         if (markdown.length <= fed) return;
-        for (const sentence of chunker.push(markdown.slice(fed))) queue.push(sentence);
+        enqueue(chunker.pushSpans(markdown.slice(fed)));
         fed = markdown.length;
       };
       return {
         update: feed,
         end: () => {
-          for (const sentence of chunker.flush()) queue.push(sentence);
+          enqueue(chunker.flushSpans());
           queue.end();
         },
         cancel: () => queue.cancel(),
@@ -135,6 +155,7 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
   );
 
   const isSpeaking = useCallback(() => current.current !== null, []);
+  const spokenUpTo = useCallback(() => upTo.current, []);
   const outputLevel = useCallback(() => (engine?.outputLevel ? engine.outputLevel() : null), [engine]);
 
   useEffect(() => stop, [stop]);
@@ -151,8 +172,9 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
       unlock,
       isSpeaking,
       outputLevel,
+      spokenUpTo,
     }),
-    [engine, speakingId, spoken, firstAudioMs, speak, live, stop, unlock, isSpeaking, outputLevel],
+    [engine, speakingId, spoken, firstAudioMs, speak, live, stop, unlock, isSpeaking, outputLevel, spokenUpTo],
   );
   return <SpeakerContext.Provider value={value}>{children}</SpeakerContext.Provider>;
 }

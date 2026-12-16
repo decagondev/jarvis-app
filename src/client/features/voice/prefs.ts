@@ -14,6 +14,8 @@ export type VoicePrefs = {
   /** Hands-free (S19). */
   silenceMs: number;
   vadEngine: Settings["vadEngine"];
+  /** Barge-in (S20). */
+  bargeIn: boolean;
 };
 
 export function voicePrefs(settings: Settings | undefined): VoicePrefs {
@@ -29,6 +31,7 @@ export function voicePrefs(settings: Settings | undefined): VoicePrefs {
     pitch: s.ttsPitch,
     silenceMs: s.voiceSilenceMs,
     vadEngine: s.vadEngine,
+    bargeIn: s.bargeIn,
   };
 }
 

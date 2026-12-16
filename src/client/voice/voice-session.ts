@@ -15,6 +15,7 @@ export type VoicePhase = VoiceSessionState["phase"];
 
 export type VoiceSessionEvent =
   | { type: "listen" } // the microphone is opening (also interrupts thinking or speaking)
+  | { type: "interrupt" } // barge-in (S20): the user talked over Jarvis, which stops and listens
   | { type: "release" } // let go: waiting for the last words
   | { type: "transcribed" } // the transcript went to the composer (sent or left to edit)
   | { type: "turn"; text: string } // a message was sent, spoken or typed
@@ -31,6 +32,8 @@ export function voiceSession(state: VoiceSessionState, event: VoiceSessionEvent)
   switch (event.type) {
     case "listen":
       return state.phase === "listening" ? state : { phase: "listening" };
+    case "interrupt":
+      return state.phase === "thinking" || state.phase === "speaking" ? { phase: "listening" } : state;
     case "release":
       return state.phase === "listening" ? { phase: "transcribing" } : state;
     case "transcribed":

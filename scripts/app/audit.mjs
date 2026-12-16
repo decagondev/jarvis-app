@@ -744,6 +744,74 @@ try {
         "Escape while listening leaves hands-free and releases the microphone",
       );
 
+      // S20: barge-in. With it on, the microphone listens (detector only) while Jarvis speaks; real speech fed
+      // to that microphone must cut Jarvis off within the first sentence, keep only what was said (on screen
+      // and saved), and the pause after it sends the new words.
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Voice" }).click();
+      await page.getByRole("checkbox", { name: /Interrupt Jarvis by speaking/ }).check();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      await axe(page, "voice settings with barge-in");
+      await page.evaluate(async () => {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: "Hello Jarvis, please turn on the kitchen lights." }),
+        });
+        window.__bargeAudio = await res.arrayBuffer();
+        window.__voice.feed(window.__bargeAudio.slice(0));
+        window.__voice.nextPhrase = "Tell me two things";
+      });
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      const bargeCancels = await page.evaluate(() => window.__speech.cancels());
+      const trimmed = page.waitForResponse((r) => r.url().endsWith("/last-reply"), { timeout: 60_000 });
+      await handsFree.click();
+      await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
+      // The next microphone (the one listening while Jarvis speaks) hears the user talk over it.
+      await page.evaluate(() => {
+        window.__voice.feed(window.__bargeAudio.slice(0));
+        window.__voice.nextPhrase = "Never mind";
+      });
+      await page.locator('.voice-status[data-phase="speaking"]').waitFor({ timeout: 30_000 });
+      check(
+        (await page.evaluate(() => window.__voice.liveTracks())) === 1,
+        "with barge-in on, the microphone listens while Jarvis speaks",
+      );
+      await page.locator('.voice-status[data-phase="listening"]').waitFor({ timeout: 20_000 });
+      const trimRes = await trimmed;
+      const bargeSaid = await page.evaluate(() => window.__speech.said());
+      check(
+        (await page.evaluate(() => window.__speech.cancels())) > bargeCancels &&
+          !bargeSaid.some((t) => /two things/.test(t)),
+        `talking over Jarvis cut it off within the first sentence (said: ${JSON.stringify(bargeSaid.slice(-2))})`,
+      );
+      check(
+        trimRes.status() === 200 &&
+          JSON.parse(trimRes.request().postData() ?? "{}").content === "Hello from the **fake** provider.",
+        `the reply is saved as only what was said (HTTP ${trimRes.status()} ${trimRes.request().postData()})`,
+      );
+      await convo.getByText(/You said: "Never mind"/).waitFor({ timeout: 30_000 });
+      check(true, "after the interruption, the pause sent the new words");
+      await axe(page, "after barge-in");
+      await handsFree.click();
+      await page.waitForFunction(() => window.__voice.liveTracks() === 0, null, { timeout: 20_000 });
+      check(true, "turning hands-free off closes the microphone, even while Jarvis speaks");
+      await page.reload({ waitUntil: "networkidle" });
+      const replies = convo.locator("li.self-stretch");
+      await replies.first().waitFor();
+      const firstReply = await replies.first().textContent();
+      check(
+        /Hello from the fake provider\./.test(firstReply ?? "") &&
+          !/two things/.test(firstReply ?? "") &&
+          /Stopped\./.test(firstReply ?? ""),
+        `after a reload the interrupted reply holds only what was said, marked stopped (${firstReply?.slice(0, 80)})`,
+      );
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Voice" }).click();
+      await page.getByRole("checkbox", { name: /Interrupt Jarvis by speaking/ }).uncheck();
+      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+
       // S12: a browser-direct connection. The page calls the local server itself; the server only saves.
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Providers" }).waitFor();

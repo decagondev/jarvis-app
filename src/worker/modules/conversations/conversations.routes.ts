@@ -5,10 +5,11 @@ import {
   listConversationsQuery,
   renameConversationSchema,
   saveReplySchema,
+  trimReplySchema,
 } from "../../../shared/validators/conversations";
 import type { AuthedEnv } from "../../types";
 import { conversationsRepo, toStoredMessage } from "./conversations.repo";
-import { prepareTurn } from "./conversations.service";
+import { prepareTurn, trimLastReply } from "./conversations.service";
 
 const notFound = { error: "not_found" as const };
 
@@ -44,6 +45,14 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     });
     await repo.touch(conv.id);
     return c.json(toStoredMessage(row), 201);
+  })
+  // Barge-in (S20): the user talked over the reply, so keep only what Jarvis had said.
+  .patch("/:id/last-reply", zValidator("json", trimReplySchema), async (c) => {
+    const repo = conversationsRepo(c.get("db"));
+    const result = await trimLastReply(repo, c.get("user").id, c.req.param("id"), c.req.valid("json").content);
+    if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
+    await repo.touch(c.req.param("id"));
+    return c.json(toStoredMessage(result.message), 200);
   })
   .get("/:id", async (c) => {
     const repo = conversationsRepo(c.get("db"));

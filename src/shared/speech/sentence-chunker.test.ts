@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundary, SentenceChunker } from "./sentence-chunker";
+import { boundary, SentenceChunker, type SpokenSpan } from "./sentence-chunker";
 
 /** Feeds `text` in pieces of `size` characters and collects every sentence, noting when each appeared. */
 function stream(text: string, size = 3) {
@@ -76,5 +76,42 @@ describe("SentenceChunker (S17)", () => {
     expect(boundary("Hi.")).toBe(0);
     expect(boundary("Hi. ")).toBe(4);
     expect(boundary('He said "yes." Then')).toBe(15);
+  });
+});
+
+describe("spoken spans (S20)", () => {
+  it("each sentence carries where it ends in the reply, so an interruption keeps exactly what was said", () => {
+    const md = "Hello **there**. It's [a link](https://x.y) today!\n\n```js\nlet a = 1;\n```\nDone now. Tail";
+    const c = new SentenceChunker();
+    const spans: SpokenSpan[] = [];
+    for (let i = 0; i < md.length; i += 7) spans.push(...c.pushSpans(md.slice(i, i + 7)));
+    spans.push(...c.flushSpans());
+    expect(spans.map((s) => s.text)).toEqual([
+      "Hello there.",
+      "It's a link today!",
+      "The code is on screen.",
+      "Done now.",
+      "Tail",
+    ]);
+    const cut = (n: number) => md.slice(0, spans[n].end).trimEnd();
+    expect(cut(0)).toBe("Hello **there**.");
+    expect(cut(1)).toBe("Hello **there**. It's [a link](https://x.y) today!");
+    expect(cut(2).endsWith("```")).toBe(true);
+    expect(cut(3).endsWith("Done now.")).toBe(true);
+    expect(spans[4].end).toBe(md.length);
+    // Every cut is a prefix of the reply, ending in order.
+    for (let i = 1; i < spans.length; i++) expect(spans[i].end).toBeGreaterThan(spans[i - 1].end);
+  });
+
+  it("long text split at a space and an unclosed code block at the end have ends too", () => {
+    const c = new SentenceChunker();
+    const long = `${"word ".repeat(80)}`;
+    const first = c.pushSpans(long);
+    expect(first).toHaveLength(1);
+    expect(long.slice(0, first[0].end).endsWith(" ")).toBe(true);
+    const rest = c.pushSpans("\n```\ncode");
+    expect(rest.length).toBeLessThanOrEqual(1);
+    const last = c.flushSpans();
+    expect(last.at(-1)).toEqual({ text: "The code is on screen.", end: long.length + "\n```\ncode".length });
   });
 });

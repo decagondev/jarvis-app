@@ -6,6 +6,7 @@ import type { StoredMessage } from "../../../shared/validators/conversations";
 import { ChatStartFailure, streamChat } from "../../lib/chat-client";
 import { navigate } from "../../lib/router";
 import { CONVERSATIONS_KEY, fetchConversation } from "../conversations/useConversations";
+import { type TrimReplyFn, trimLastReply } from "./trim-reply";
 
 export type ChatTurnStatus = "streaming" | "done" | "stopped" | "error";
 
@@ -48,6 +49,7 @@ export function useChat(
   conversationId: string | null,
   stream: StreamFn = streamChat,
   load: LoadFn = fetchConversation,
+  trim: TrimReplyFn = trimLastReply,
 ) {
   const qc = useQueryClient();
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
@@ -57,6 +59,8 @@ export function useChat(
   // Set before navigating to a conversation this hook just created, so the route change adopts it.
   const adopted = useRef<string | null>(null);
   const streaming = messages.some((m) => m.role === "assistant" && m.status === "streaming");
+  const latest = useRef({ messages, current });
+  latest.current = { messages, current };
 
   // Follow the route: a different conversation (or a new one) replaces what is on screen. A route
   // change to the conversation this hook just created is adopted as is.
@@ -103,6 +107,7 @@ export function useChat(
       controller.current = ac;
       try {
         for await (const ev of stream(body, ac.signal)) {
+          if (ac.signal.aborted) break; // stopped or interrupted: nothing more is shown
           if (ev.event === "meta") {
             patch(assistantId, () => ({ meta: { model: ev.data.model, connectionLabel: ev.data.connectionLabel } }));
             // The server has saved the user's message: a retry now regenerates rather than resending.
@@ -161,6 +166,24 @@ export function useChat(
 
   const stop = useCallback(() => controller.current?.abort(), []);
 
+  /**
+   * Barge-in (S20): the user talked over reply `id` after its first `spokenChars` characters were said. Stops
+   * the reply if it is still coming, keeps only what was said (on screen and in history) and marks it stopped.
+   */
+  const interrupt = useCallback(
+    (id: string, spokenChars: number) => {
+      controller.current?.abort();
+      const { messages: all, current: conversation } = latest.current;
+      const reply = all.find((m) => m.id === id);
+      if (reply?.role !== "assistant") return;
+      const keep = reply.content.slice(0, spokenChars).trimEnd();
+      if (!keep.trim()) return patch(id, () => ({ status: "stopped" }));
+      patch(id, () => ({ content: keep, status: "stopped" }));
+      if (conversation) void trim(conversation, keep).then(() => qc.invalidateQueries({ queryKey: CONVERSATIONS_KEY }));
+    },
+    [patch, trim, qc],
+  );
+
   /** Asks again: regenerates the last reply, or resends the last message if the server never got it. */
   const retry = useCallback(() => {
     if (streaming) return;
@@ -175,5 +198,5 @@ export function useChat(
     else void run(history, { conversationId: current ?? undefined, content: user.content }, user.id);
   }, [messages, run, streaming, current]);
 
-  return { messages, streaming, state, send, stop, retry };
+  return { messages, streaming, state, send, stop, retry, interrupt };
 }

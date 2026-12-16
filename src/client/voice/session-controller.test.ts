@@ -132,10 +132,10 @@ describe("VoiceSessionController (S18)", () => {
 });
 
 import type { VoiceActivityDetector, VoiceActivityHandlers } from "./ports";
-import { NO_SPEECH_RESET_MS } from "./session-controller";
+import { BARGE_IN_MIN_MS, NO_SPEECH_RESET_MS } from "./session-controller";
 
 /** A hands-free controller: a fake detector the test drives, and an STT engine that returns what was "said". */
-function handsFree(opts: { failFirst?: boolean; noDetector?: boolean } = {}) {
+function handsFree(opts: { failFirst?: boolean; noDetector?: boolean; bargeIn?: boolean } = {}) {
   let vadH: VoiceActivityHandlers | null = null;
   let sttH: SpeechToTextHandlers | null = null;
   const recorder = {
@@ -143,6 +143,7 @@ function handsFree(opts: { failFirst?: boolean; noDetector?: boolean } = {}) {
     start: vi.fn(async () => {}),
     stop: vi.fn(async () => null),
     stream: () => ({}) as MediaStream,
+    restart: vi.fn(),
   };
   const engine: SpeechToTextEngine = {
     id: "fake",
@@ -172,12 +173,15 @@ function handsFree(opts: { failFirst?: boolean; noDetector?: boolean } = {}) {
     }),
   };
   const onTranscript = vi.fn();
+  const onBargeIn = vi.fn();
   const c = new VoiceSessionController({
     recorder,
     choice: { engine },
     onTranscript,
     vad: opts.noDetector ? [broken] : opts.failFirst ? [broken, good] : [good],
     silenceMs: 700,
+    bargeIn: opts.bargeIn,
+    onBargeIn,
   });
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
@@ -187,6 +191,7 @@ function handsFree(opts: { failFirst?: boolean; noDetector?: boolean } = {}) {
     good,
     vadStop,
     onTranscript,
+    onBargeIn,
     settle,
     say: async (text: string) => {
       vadH?.onSpeechStart();
@@ -295,6 +300,147 @@ describe("hands-free (S19)", () => {
       expect(t.recorder.stop).toHaveBeenCalledTimes(1);
       expect(t.recorder.start).toHaveBeenCalledTimes(2);
       expect(t.onTranscript).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("barge-in (S20)", () => {
+  /** Hands-free with barge-in on, one turn sent and Jarvis now speaking its reply. */
+  async function speakingTurn(bargeIn = true) {
+    const t = handsFree({ bargeIn });
+    t.c.configure({
+      onTranscript: (text) => {
+        t.onTranscript(text);
+        t.c.turnStarted(text);
+      },
+    });
+    t.c.setHandsFree(true);
+    await vi.advanceTimersByTimeAsync(0);
+    t.vadH().onSpeechStart();
+    t.sttH().onFinal("Tell me a story");
+    t.vadH().onSpeechEnd();
+    await vi.advanceTimersByTimeAsync(0);
+    t.c.speechStarted("Once upon a time.");
+    await vi.advanceTimersByTimeAsync(0);
+    return t;
+  }
+
+  it("while Jarvis speaks the microphone only listens for speech: no speech-to-text, nothing sent", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = await speakingTurn();
+      expect(t.recorder.start).toHaveBeenCalledTimes(2);
+      expect(t.engine.start).toHaveBeenCalledTimes(1); // only the first turn's
+      expect(t.c.getSnapshot().session.phase).toBe("speaking");
+      expect(t.c.getSnapshot().ptt.status).toBe("idle");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("talking over Jarvis for the minimum time stops it and listens, and the pause sends what was said", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = await speakingTurn();
+      t.vadH().onSpeechStart();
+      expect(t.recorder.restart).toHaveBeenCalledTimes(1); // Jarvis's voice is dropped from the recording
+      await vi.advanceTimersByTimeAsync(BARGE_IN_MIN_MS - 1);
+      expect(t.onBargeIn).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.onBargeIn).toHaveBeenCalledTimes(1);
+      expect(t.c.getSnapshot().session.phase).toBe("listening");
+      expect(t.c.getSnapshot().hearing).toBe(true);
+      expect(t.engine.start).toHaveBeenCalledTimes(2);
+      expect(t.recorder.start).toHaveBeenCalledTimes(2); // the open microphone carries on: no gap
+      t.c.release(); // a button let go doesn't end a hands-free turn
+      expect(t.c.getSnapshot().session.phase).toBe("listening");
+      t.sttH().onFinal("Actually, a joke");
+      t.vadH().onSpeechEnd();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.onTranscript).toHaveBeenLastCalledWith("Actually, a joke");
+      expect(t.c.getSnapshot().session).toEqual({ phase: "thinking", said: "Actually, a joke", replyDone: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a sound shorter than the minimum doesn't interrupt (Jarvis's own voice, a cough)", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = await speakingTurn();
+      t.vadH().onSpeechStart();
+      await vi.advanceTimersByTimeAsync(BARGE_IN_MIN_MS / 2);
+      t.vadH().onSpeechEnd();
+      await vi.advanceTimersByTimeAsync(BARGE_IN_MIN_MS * 3);
+      expect(t.onBargeIn).not.toHaveBeenCalled();
+      expect(t.c.getSnapshot().session.phase).toBe("speaking");
+      expect(t.engine.start).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("when Jarvis finishes uninterrupted, the listening-only microphone closes and a normal turn starts", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = await speakingTurn();
+      t.c.replyEnded(true);
+      t.c.speechEnded();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.recorder.stop).toHaveBeenCalled();
+      expect(t.recorder.start).toHaveBeenCalledTimes(3);
+      expect(t.engine.start).toHaveBeenCalledTimes(2);
+      expect(t.c.getSnapshot().session.phase).toBe("listening");
+      expect(t.onBargeIn).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("speech that started before Jarvis went quiet doesn't interrupt the next turn", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = await speakingTurn();
+      t.vadH().onSpeechStart();
+      t.c.speechEnded(); // Jarvis finished inside the guard window
+      await vi.advanceTimersByTimeAsync(BARGE_IN_MIN_MS);
+      expect(t.onBargeIn).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("without barge-in, or with hands-free off, the microphone stays closed while Jarvis speaks", async () => {
+    vi.useFakeTimers();
+    try {
+      const off = await speakingTurn(false);
+      expect(off.recorder.start).toHaveBeenCalledTimes(1);
+      const t = await speakingTurn();
+      t.c.setHandsFree(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.recorder.stop).toHaveBeenCalled();
+      t.vadH().onSpeechStart();
+      await vi.advanceTimersByTimeAsync(BARGE_IN_MIN_MS);
+      expect(t.onBargeIn).not.toHaveBeenCalled();
+      expect(t.c.getSnapshot().session.phase).toBe("speaking");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holding the button while Jarvis speaks takes the microphone over from barge-in", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = await speakingTurn();
+      void t.c.press();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.c.getSnapshot().session.phase).toBe("listening");
+      expect(t.engine.start).toHaveBeenCalledTimes(2);
+      t.vadH().onSpeechStart(); // the old listening-only detector is gone
+      await vi.advanceTimersByTimeAsync(BARGE_IN_MIN_MS);
+      expect(t.onBargeIn).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
