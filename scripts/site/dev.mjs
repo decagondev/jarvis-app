@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync, watch } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { buildSite, ROOT, TOKENS_FILE } from "./build.mjs";
+import { headersFor, parseHeaders } from "./headers.mjs";
 
 const PORT = Number(process.env.PORT || 4321);
 const OUT = resolve(ROOT, "site-dist");
@@ -38,9 +39,16 @@ export function serve(port = PORT, out = OUT) {
       file = join(out, "404.html");
       status = 404;
     }
+    // The production headers (CSP and friends) from _headers, except caching: dev always serves the latest build.
+    const rulesFile = join(out, "_headers");
+    const extra = existsSync(rulesFile)
+      ? headersFor((req.url ?? "/").split(/[?#]/)[0], parseHeaders(readFileSync(rulesFile, "utf8")))
+      : {};
+    delete extra["Cache-Control"];
     res.writeHead(status, {
       "content-type": TYPES[extname(file)] ?? "application/octet-stream",
       "cache-control": "no-store",
+      ...extra,
     });
     res.end(readFileSync(file));
   }).listen(port, "127.0.0.1");

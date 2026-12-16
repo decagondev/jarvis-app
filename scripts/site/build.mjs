@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildFeed } from "./devlog.mjs";
+import { buildHeadersFile } from "./headers.mjs";
 import { renderDocument } from "./layout.mjs";
 import { buildPages } from "./pages.mjs";
 
@@ -59,6 +60,7 @@ export function buildSite({ root = ROOT, outDir = resolve(root, "site-dist"), da
     ]);
   writeFileSync(join(outDir, "search-index.json"), JSON.stringify(searchIndex));
   if (!links.site) throw new Error('site/data/links.json needs a "site" address for the Atom feed\'s absolute links');
+  writeFileSync(join(outDir, "_headers"), buildHeadersFile());
   writeFileSync(join(outDir, "devlog/feed.xml"), buildFeed({ entries: devlog.entries, site: links.site, resolveLink }));
 
   return { pages, nav, outDir, date };

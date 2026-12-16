@@ -1,6 +1,7 @@
 // `pnpm site:audit`: a real-browser check of the built site, using the installed Chrome (or Edge).
 // Runs axe on every page in both themes at desktop and phone width (including colour contrast, which
-// jsdom cannot check), looks for horizontal overflow, then exercises the theme toggle, search, the
+// jsdom cannot check) under the production Content-Security-Policy (a violation is a console error),
+// looks for horizontal overflow, then exercises the theme toggle, search, the
 // register filters, devlog navigation and the feed.
 // `--shots <dir>` also saves a screenshot of every page in every theme and width, for a human look.
 import { mkdirSync } from "node:fs";
@@ -70,6 +71,15 @@ try {
       await ctx.close();
     }
   }
+
+  console.log("\nHeaders");
+  const res = await fetch(`${base}/devlog/`);
+  const csp = res.headers.get("content-security-policy") ?? "";
+  check(
+    csp.includes("default-src 'self'") && csp.includes("'sha256-"),
+    "pages are served with the Content-Security-Policy",
+  );
+  check(res.headers.get("x-frame-options") === "DENY", "pages refuse framing");
 
   console.log("\nBehaviour");
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" });

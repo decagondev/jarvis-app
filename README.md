@@ -8,7 +8,7 @@ A voice-first AI assistant on Cloudflare's edge. Talk to it, and it answers out 
 
 > Status: **Wave 0 in progress.** Live at https://jarvis.tomtarpeydev.workers.dev
 >
-> A public devlog site, generated from this repo's living docs (devlog, bugs and mitigations, plan, quality, engineering notes), ships in Wave 0 (epic E12, S30–S32). How it is built: [docs/SITE.md](docs/SITE.md).
+> A public devlog site, generated from this repo's living docs (devlog, bugs and mitigations, plan, quality, engineering notes), ships in Wave 0 (epic E12, S30–S32). How it is built: [docs/SITE.md](docs/SITE.md). Address once the owner approves publishing: <https://jarvis-site.tomtarpeydev.workers.dev>.
 
 ## Plan & process
 
