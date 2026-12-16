@@ -16,7 +16,7 @@ export const THEME_BOOT = `try{var t=localStorage.getItem("${THEME_KEY}");if(t==
 /**
  * @param {{ title: string, description?: string, path: string, body: string, nav: {title:string,path:string}[], date: string, version: string, external?: {app?:string,repo?:string,board?:string} }} p
  */
-export function renderDocument({ title, description, path, body, nav, date, version, external = {} }) {
+export function renderDocument({ title, description, path, body, nav, date, version, external = {}, feed = false }) {
   const full = path === "/" ? `${SITE.name}: build log` : `${title} · ${SITE.name}`;
   const desc = description || SITE.tagline;
   // The current section is the longest nav path that contains this page, so /engineering/decisions/0001/
@@ -44,7 +44,7 @@ export function renderDocument({ title, description, path, body, nav, date, vers
 <meta name="description" content="${escapeHtml(desc)}">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css">${feed ? '\n<link rel="alternate" type="application/atom+xml" title="Jarvis devlog" href="/devlog/feed.xml">' : ""}
 <script>${THEME_BOOT}</script>
 </head>
 <body>
@@ -73,7 +73,7 @@ ${body}
   <form method="dialog" class="search-form" role="search">
     <h2 id="search-title" class="visually-hidden">Search the site</h2>
     <label for="search-input" class="visually-hidden">Search</label>
-    <input id="search-input" type="search" autocomplete="off" placeholder="Search the roadmap, architecture, decisions…" spellcheck="false">
+    <input id="search-input" type="search" autocomplete="off" placeholder="Search the devlog, bugs, roadmap, decisions…" spellcheck="false">
     <button class="btn btn-ghost" value="close">Close</button>
   </form>
   <p id="search-status" class="muted" role="status" aria-live="polite"></p>
