@@ -63,3 +63,21 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - Pull **S01 — Walking Skeleton & D1 Health Check (#12)**.
+
+---
+
+## Entry #003 — Plan the Devlog Site (Epic E12)
+**Date:** 2026-12-15 | **Slice(s):** Pre-S01 (planning) | **Wave:** Stage 0 | **Status:** Completed
+
+### What Was Built
+- Added **Epic E12 — Devlog Site & Project Story** with six slices (`S30`–`S35`), modelled on the Superboard project site: a dependency-light static generator that turns this repo's own markdown and data into a site, published as a Cloudflare static-assets Worker once the owner approves.
+- The plan generator now supports slices scheduled outside their epic's home wave and a docs-appropriate definition of done for site slices.
+
+### Key Decisions & Trade-offs
+- **Ship the site early.** Superboard built its site in Wave 4 and had to backfill; here the foundation, devlog pipeline and publishing land in Wave 0 (`S30`–`S32`), so every entry from #001 onwards appears as it is written. Status/engineering pages follow in Wave 1 (`S33`–`S34`); gallery, voice demos and latency pages wait for screenshots and usage data in Wave 5 (`S35`).
+- **New ids, not renumbering.** Slices keep their ids because the bootstrap matches issues by title; site slices take `S30`+ and are scheduled by milestone.
+- **Shared design tokens.** The site reuses the app's S05 tokens file so the two stay visually identical.
+- **Devlog format is part of the contract.** Entries carry a `**Date:**` field, which the site parser must accept; a malformed entry fails the build.
+
+### Next Up
+- Pull **S01 — Walking Skeleton & D1 Health Check (#12)**.

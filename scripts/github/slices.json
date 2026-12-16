@@ -2,11 +2,11 @@
   "milestones": [
     {
       "title": "Wave 0 — Foundation",
-      "description": "Walking skeleton on Cloudflare (Hono + D1 + Vite React), CI and eval gate, deploy, auth and the app shell (S01–S05)."
+      "description": "Walking skeleton on Cloudflare (Hono + D1 + Vite React), CI and eval gate, deploy, auth, the app shell and the devlog site, published from day one (S01–S05, S30–S32)."
     },
     {
       "title": "Wave 1 — The Brain",
-      "description": "Encrypted provider connections, model discovery and streaming text chat across OpenAI, Anthropic, OpenRouter, Groq, xAI Grok, Ollama and custom APIs (S06–S12)."
+      "description": "Encrypted provider connections, model discovery and streaming text chat across OpenAI, Anthropic, OpenRouter, Groq, xAI Grok, Ollama and custom APIs, plus the site's status and engineering pages (S06–S12, S33–S34)."
     },
     {
       "title": "Wave 2 — Voice I/O",
@@ -22,7 +22,7 @@
     },
     {
       "title": "Wave 5 — Hardening & Release",
-      "description": "Rate limits, provider fallback, PWA and accessibility, screenshot docs and the v0.1.0 release (S27–S29)."
+      "description": "Rate limits, provider fallback, PWA and accessibility, screenshot docs the v0.1.0 release and the site's gallery and demo pages (S27–S29, S35)."
     }
   ],
   "epics": [
@@ -152,6 +152,21 @@
         "S27",
         "S28",
         "S29"
+      ]
+    },
+    {
+      "id": "E12",
+      "wave": "Wave 0 — Foundation",
+      "wave_label": "wave:0",
+      "title": "[EPIC E12] Devlog Site & Project Story",
+      "goal": "A public project site generated from the repo's own living docs and data (devlog, bugs and mitigations, plan, quality, engineering notes, gallery), styled like the app and unable to drift from the repo.",
+      "slices": [
+        "S30",
+        "S31",
+        "S32",
+        "S33",
+        "S34",
+        "S35"
       ]
     }
   ],
@@ -885,6 +900,152 @@
         "Tests at the right layers; security-relevant checks are mutation-checked (the test fails without the guard)",
         "UI reviewed in a real browser with axe and keyboard checks; voice features tried with a real microphone and speakers",
         "`docs/DEVLOG.md` and `docs/BUGS_AND_MITIGATIONS.md` updated with what was built, decisions and any bugs found",
+        "Merged via PR with no attribution lines"
+      ]
+    },
+    {
+      "id": "S30",
+      "epic": "E12",
+      "milestone": "Wave 0 — Foundation",
+      "wave_label": "wave:0",
+      "size_label": "size:M",
+      "priority_label": "priority:p1",
+      "title": "[S30] Devlog Site Foundation & Design System",
+      "user_story_id": "US-12.1",
+      "feature": "F12.1 Site generator & design system",
+      "user_story": "As the owner, I want a public project site built from the repo itself, so anyone can follow how Jarvis is built and the site can never drift from the docs.",
+      "acceptance_criteria": [
+        "Static site generated from repo files by a dependency-light Node script (`pnpm site:build` → `site-dist/`, Node built-ins plus `marked`), recorded as ADR-0006",
+        "Design tokens shared with the app (the S05 tokens file) with a light/dark toggle; WCAG AA contrast verified by a test in both themes",
+        "Shared layout: header nav, footer with the snapshot date, skip link, responsive at 360 px, axe-clean",
+        "Build-time search index with a small client-side matcher; `pnpm site:dev` serves on localhost and rebuilds on change",
+        "CI builds the site on every PR; tests crawl the output for dead links and anchors; `docs/SITE.md` explains how it works"
+      ],
+      "dod": [
+        "Checks pass (`pnpm eval:gate`, including the site build and its tests) and CI is green",
+        "Output reviewed in a real browser in both themes and at phone width, with axe checks",
+        "`docs/DEVLOG.md` updated with what was built, decisions and any bugs found; bugs logged in `docs/BUGS_AND_MITIGATIONS.md`",
+        "Merged via PR with no attribution lines"
+      ]
+    },
+    {
+      "id": "S31",
+      "epic": "E12",
+      "milestone": "Wave 0 — Foundation",
+      "wave_label": "wave:0",
+      "size_label": "size:M",
+      "priority_label": "priority:p1",
+      "title": "[S31] Devlog & Bugs Pipeline from the Living Docs",
+      "user_story_id": "US-12.1",
+      "feature": "F12.2 Living docs pages",
+      "user_story": "As the owner, I want a public project site built from the repo itself, so anyone can follow how Jarvis is built and the site can never drift from the docs.",
+      "acceptance_criteria": [
+        "Every `## Entry #NNN` in `docs/DEVLOG.md` becomes a post page with an entry rail (entry number, date, Latest badge, slice/wave pills linking to issues) and sections for built, decisions, gotchas, metrics and next",
+        "Parser handles the Jarvis meta line (`**Date:** | **Slice(s):** | **Wave:** | **Status:**`) and fails the build on a malformed entry (tested)",
+        "Devlog index with a sticky \"Where it is now\" card (current stage, latest slice, slices done, waves done)",
+        "Bugs & Mitigations page from `docs/BUGS_AND_MITIGATIONS.md`: risk and bug tables with severity, status and area filters that degrade to plain tables without JavaScript",
+        "Atom feed of devlog entries"
+      ],
+      "dod": [
+        "Checks pass (`pnpm eval:gate`, including the site build and its tests) and CI is green",
+        "Output reviewed in a real browser in both themes and at phone width, with axe checks",
+        "`docs/DEVLOG.md` updated with what was built, decisions and any bugs found; bugs logged in `docs/BUGS_AND_MITIGATIONS.md`",
+        "Merged via PR with no attribution lines"
+      ]
+    },
+    {
+      "id": "S32",
+      "epic": "E12",
+      "milestone": "Wave 0 — Foundation",
+      "wave_label": "wave:0",
+      "size_label": "size:S",
+      "priority_label": "priority:p1",
+      "title": "[S32] Publish the Devlog Site (Owner-Gated)",
+      "user_story_id": "US-12.2",
+      "feature": "F12.3 Publishing",
+      "user_story": "As the owner, I want the site deployed to Cloudflare automatically, but only once I have approved publishing.",
+      "acceptance_criteria": [
+        "`wrangler.site.jsonc` static-assets Worker (`jarvis-site`) with a 404 page; generated `_headers` with a strict Content-Security-Policy (theme script allowed by hash), applied by the dev server and the audit too",
+        "`pnpm site:deploy` refuses without `--owner-approved`; `.github/workflows/site.yml` deploys on merge to main only when the repository variable `SITE_DEPLOY_ENABLED` is `true`",
+        "`pnpm site:audit` real-Chrome check: axe in both themes, phone-width overflow, the CSP, theme toggle, search and filters",
+        "Site address kept in `site/data/links.json` and linked from the README and the devlog; a custom domain is the owner's call"
+      ],
+      "dod": [
+        "Checks pass (`pnpm eval:gate`, including the site build and its tests) and CI is green",
+        "Output reviewed in a real browser in both themes and at phone width, with axe checks",
+        "`docs/DEVLOG.md` updated with what was built, decisions and any bugs found; bugs logged in `docs/BUGS_AND_MITIGATIONS.md`",
+        "Merged via PR with no attribution lines"
+      ]
+    },
+    {
+      "id": "S33",
+      "epic": "E12",
+      "milestone": "Wave 1 — The Brain",
+      "wave_label": "wave:1",
+      "size_label": "size:M",
+      "priority_label": "priority:p2",
+      "title": "[S33] Home, Plan, Quality & Providers Pages",
+      "user_story_id": "US-12.3",
+      "feature": "F12.4 Project status pages",
+      "user_story": "As a reader, I want to see at a glance where the project is, what is planned and how quality is proven.",
+      "acceptance_criteria": [
+        "Home: stat cards (slices done, current stage, tests, bugs fixed), stage and wave cards with progress bars, latest devlog entry",
+        "Plan pages: stages > waves > epics > slices with issue links, from a committed `site/data/plan.json` snapshot refreshed by `pnpm site:snapshot` (uses the owner's gh login)",
+        "Quality page from `site/data/quality.json`: test counts by layer, the eval gate, contract suites per adapter, smoke scripts",
+        "Providers & voices page showing the provider/engine capability matrix, kept in step with the roadmap matrix by a test"
+      ],
+      "dod": [
+        "Checks pass (`pnpm eval:gate`, including the site build and its tests) and CI is green",
+        "Output reviewed in a real browser in both themes and at phone width, with axe checks",
+        "`docs/DEVLOG.md` updated with what was built, decisions and any bugs found; bugs logged in `docs/BUGS_AND_MITIGATIONS.md`",
+        "Merged via PR with no attribution lines"
+      ]
+    },
+    {
+      "id": "S34",
+      "epic": "E12",
+      "milestone": "Wave 1 — The Brain",
+      "wave_label": "wave:1",
+      "size_label": "size:M",
+      "priority_label": "priority:p2",
+      "title": "[S34] Engineering Notes: Architecture, ADRs, Testing & Known Gaps",
+      "user_story_id": "US-12.3",
+      "feature": "F12.5 Engineering notes",
+      "user_story": "As a reader, I want to see at a glance where the project is, what is planned and how quality is proven.",
+      "acceptance_criteria": [
+        "How-it-works pages rendered from `docs/ARCHITECTURE.md`, with diagrams of the streaming chat flow and the voice pipeline",
+        "ADR index and one page per ADR",
+        "Testing strategy page from `docs/TESTING.md`: each layer and the bugs it caught, linked to register entries",
+        "Known gaps page from `docs/KNOWN_GAPS.md`; a test checks that every BUG/RISK id cited in the docs exists in the register"
+      ],
+      "dod": [
+        "Checks pass (`pnpm eval:gate`, including the site build and its tests) and CI is green",
+        "Output reviewed in a real browser in both themes and at phone width, with axe checks",
+        "`docs/DEVLOG.md` updated with what was built, decisions and any bugs found; bugs logged in `docs/BUGS_AND_MITIGATIONS.md`",
+        "Merged via PR with no attribution lines"
+      ]
+    },
+    {
+      "id": "S35",
+      "epic": "E12",
+      "milestone": "Wave 5 — Hardening & Release",
+      "wave_label": "wave:5",
+      "size_label": "size:M",
+      "priority_label": "priority:p2",
+      "title": "[S35] Gallery, Voice Demos, Latency & Release Pages",
+      "user_story_id": "US-12.3",
+      "feature": "F12.6 Showcase",
+      "user_story": "As a reader, I want to see at a glance where the project is, what is planned and how quality is proven.",
+      "acceptance_criteria": [
+        "Gallery and tour pages from the S29 screenshot index",
+        "Short recorded voice demo clips (wake word → answer, barge-in) with full transcripts",
+        "Latency page charting time-to-first-token and time-to-first-audio per provider from a committed usage snapshot",
+        "Changelog and release pages generated from `CHANGELOG.md`; site linked from the GitHub Release"
+      ],
+      "dod": [
+        "Checks pass (`pnpm eval:gate`, including the site build and its tests) and CI is green",
+        "Output reviewed in a real browser in both themes and at phone width, with axe checks",
+        "`docs/DEVLOG.md` updated with what was built, decisions and any bugs found; bugs logged in `docs/BUGS_AND_MITIGATIONS.md`",
         "Merged via PR with no attribution lines"
       ]
     }
