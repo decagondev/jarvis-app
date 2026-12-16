@@ -1,7 +1,11 @@
 import { vi } from "vitest";
+import type { ConversationSummary } from "../../shared/validators/conversations";
 
-/** A fetch stub for the app's API: health OK, settings stored in memory. Returns the mock for assertions. */
-export function stubApi(initial: { theme?: "system" | "light" | "dark"; failPut?: boolean } = {}) {
+/** A fetch stub for the app's API: health OK, settings and conversations in memory. Returns the mock. */
+export function stubApi(
+  initial: { theme?: "system" | "light" | "dark"; failPut?: boolean; conversations?: ConversationSummary[] } = {},
+) {
+  let conversations = [...(initial.conversations ?? [])];
   let settings: Record<string, unknown> = {
     theme: initial.theme ?? "system",
     defaultConnectionId: null,
@@ -22,6 +26,22 @@ export function stubApi(initial: { theme?: "system" | "light" | "dark"; failPut?
       return Response.json(settings);
     }
     if (url.pathname === "/api/connections" && method === "GET") return Response.json([]);
+    if (url.pathname === "/api/conversations" && method === "GET") {
+      const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      return Response.json(conversations.filter((c) => c.title.toLowerCase().includes(q)));
+    }
+    const one = url.pathname.match(/^\/api\/conversations\/([^/]+)$/);
+    if (one && method === "PATCH") {
+      const body = JSON.parse(String(init?.body ?? (input instanceof Request ? await input.text() : "{}")));
+      const title = String(body.title ?? "").trim();
+      if (!title) return Response.json({ error: "invalid" }, { status: 400 });
+      conversations = conversations.map((c) => (c.id === one[1] ? { ...c, title } : c));
+      return Response.json(conversations.find((c) => c.id === one[1]));
+    }
+    if (one && method === "DELETE") {
+      conversations = conversations.filter((c) => c.id !== one[1]);
+      return new Response(null, { status: 204 });
+    }
     return Response.json({ error: "not_found" }, { status: 404 });
   });
   vi.stubGlobal("fetch", fetchMock);

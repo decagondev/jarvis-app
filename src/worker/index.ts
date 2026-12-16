@@ -6,6 +6,7 @@ import { dbMiddleware } from "./middleware/db";
 import { configRoutes, meRoutes } from "./modules/auth/auth.routes";
 import { chatRoutes } from "./modules/chat/chat.routes";
 import { connectionsRoutes } from "./modules/connections/connections.routes";
+import { conversationsRoutes } from "./modules/conversations/conversations.routes";
 import { healthRoutes } from "./modules/health/health.routes";
 import { settingsRoutes } from "./modules/settings/settings.routes";
 import type { AppEnv } from "./types";
@@ -26,7 +27,8 @@ const apiRoutes = app
   .route("/me", meRoutes)
   .route("/settings", settingsRoutes)
   .route("/connections", connectionsRoutes)
-  .route("/chat", chatRoutes);
+  .route("/chat", chatRoutes)
+  .route("/conversations", conversationsRoutes);
 
 // Unknown /api paths get JSON, not the SPA's index.html (after the guard, so only signed-in users see 404s).
 app.notFound((c) => c.json({ error: "not_found" as const }, 404));

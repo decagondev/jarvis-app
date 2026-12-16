@@ -271,6 +271,64 @@ try {
       check(!partial.includes("word39"), "Stop keeps the partial reply");
       await new Promise((r) => setTimeout(r, 1500));
       check(fake.state.closedEarly > closedBefore, "Stop closed the provider's stream (abort reached the provider)");
+
+      // S11: the conversation is saved, listed, reloadable, renamable and deletable.
+      check(
+        /\/c\/[^/]+$/.test(new URL(page.url()).pathname),
+        "the first reply gave the conversation an address (/c/:id)",
+      );
+      const history = page.getByRole("list", { name: "Conversation history" });
+      const current = history.getByRole("link", { name: "Hi there" });
+      await current.waitFor();
+      check(
+        (await current.getAttribute("aria-current")) === "page",
+        "the sidebar lists the conversation as the open one",
+      );
+      await page.reload({ waitUntil: "networkidle" });
+      await convo.getByText(/Hello from the fake provider\. You said: "Hi there"/).waitFor();
+      await convo.getByText("Stopped.").waitFor();
+      check(
+        (await convo.getByText("Tell me something slow").count()) === 1,
+        "after a reload both turns are back, the stopped reply still marked as stopped",
+      );
+      await page.getByLabel("Message Jarvis").fill("One more");
+      await page.keyboard.press("Enter");
+      await convo.getByText(/You said: "One more"/).waitFor();
+      check(
+        (await convo.getByRole("heading", { name: "Jarvis replied" }).count()) === 3,
+        "a third turn continues the same conversation",
+      );
+      await page.getByRole("searchbox", { name: "Search conversations" }).fill("slow");
+      await page.waitForFunction(
+        () => document.querySelectorAll('[aria-label="Conversation history"] a').length === 1,
+        null,
+        { timeout: 10_000 },
+      );
+      check(
+        (await history.getByRole("link", { name: "Hi there" }).count()) === 1,
+        "search finds the conversation by its message text (and not the other one)",
+      );
+      await page.getByRole("searchbox", { name: "Search conversations" }).fill("");
+      await history.getByRole("button", { name: "Rename “Hi there”" }).click();
+      const renameDialog = page.getByRole("dialog", { name: "Rename conversation" });
+      await renameDialog.getByLabel("Title").fill("Audit chat");
+      await renameDialog.getByRole("button", { name: "Save" }).click();
+      await history.getByRole("link", { name: "Audit chat" }).waitFor();
+      check(true, "renames a conversation");
+      await axe(page, "conversation with history");
+      await shot(page, `history-${scheme}-${width}`);
+      await page.getByRole("link", { name: "New conversation" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      await history.getByRole("link", { name: "Audit chat" }).click();
+      await convo.getByText(/You said: "One more"/).waitFor();
+      check(true, "New conversation clears the stage and the history link reopens the old one");
+      await history.getByRole("button", { name: "Delete “Audit chat”" }).click();
+      await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      check(
+        new URL(page.url()).pathname === "/" && (await history.getByRole("link", { name: "Audit chat" }).count()) === 0,
+        "deleting the open conversation removes it and returns to a new one",
+      );
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Providers" }).waitFor();
       await page.getByRole("button", { name: "Delete Fake local" }).click();

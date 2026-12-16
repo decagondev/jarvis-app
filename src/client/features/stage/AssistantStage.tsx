@@ -1,16 +1,28 @@
 import { Link } from "../../lib/router";
 import { ChatPanel } from "../chat/ChatPanel";
-import type { StreamFn } from "../chat/useChat";
+import type { LoadFn, StreamFn } from "../chat/useChat";
 import { HealthStatus } from "../health/HealthStatus";
 import { useSettings } from "../settings/useSettings";
 
 /** The main assistant area: the orb and greeting until the first message, then the conversation. */
-export function AssistantStage({ userName, stream }: { userName: string; stream?: StreamFn }) {
+export function AssistantStage({
+  userName,
+  conversationId = null,
+  stream,
+  load,
+}: {
+  userName: string;
+  conversationId?: string | null;
+  stream?: StreamFn;
+  load?: LoadFn;
+}) {
   const settings = useSettings();
   const ready = Boolean(settings.data?.defaultConnectionId && settings.data?.defaultModelId);
   return (
     <ChatPanel
+      conversationId={conversationId}
       stream={stream}
+      load={load}
       empty={
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-6 p-6 text-center">
           <div

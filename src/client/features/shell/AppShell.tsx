@@ -34,6 +34,7 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
   }, [drawerOpen]);
   const settings = matchPath("/settings/:tab", pathname);
   const onSettings = pathname === "/settings" || settings !== null;
+  const conversationId = matchPath("/c/:id", pathname)?.id ?? null;
 
   useEffect(() => {
     if (pathname === "/settings" || (settings && !isSettingsTab(settings.tab)))
@@ -96,7 +97,7 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
               </button>
             </div>
           )}
-          <Sidebar />
+          <Sidebar currentId={conversationId} />
         </nav>
         {drawerOpen && (
           // Mouse and touch convenience only: keyboard and screen reader users have the close button and Escape.
@@ -109,11 +110,12 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
           />
         )}
         <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto outline-none">
-          <ErrorBoundary key={pathname.split("/")[1] ?? ""}>
+          {/* Keyed by area, not path: "/" → "/c/:id" after the first reply must not remount the stream. */}
+          <ErrorBoundary key={onSettings ? "settings" : "chat"}>
             {settings && isSettingsTab(settings.tab) ? (
               <SettingsPage tab={settings.tab} user={user} onSignOut={onSignOut} />
             ) : (
-              <AssistantStage userName={user.name} />
+              <AssistantStage userName={user.name} conversationId={conversationId} />
             )}
           </ErrorBoundary>
         </main>

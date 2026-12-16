@@ -492,3 +492,32 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S11:** conversation persistence and history (conversations and messages in D1, a partial flag on stop, a context strategy, the sidebar list, rename, delete, search and auto-title).
+
+---
+
+## Entry #018 — S11: Conversation Persistence & History (#22)
+**Date:** 2026-12-16 | **Slice(s):** `S11` | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **Conversations and messages in D1** (migration 0004). Messages cascade with their conversation. Each assistant message records the model, provider, tokens, time to first token, latency and a `partial` flag.
+- **`/api/chat` now works on conversations.** A turn is `{conversationId?, content}` or `{conversationId, regenerate: true}`; history is loaded from D1 rather than sent by the browser. The first turn creates the conversation with an automatic title from the first message, and the `meta` event returns its id. The reply is saved when it finishes. A stopped or cut-off reply is saved with `partial` set, and a failure with no text saves nothing, so Retry asks again.
+- **A context strategy port** (`ContextStrategy`, `src/shared/ports/context.ts`). The first strategy keeps the most recent messages that fit the model's context window (from the models cache, 16k when unknown), reserving room for the system prompt and the reply. Summarisation can replace it later without touching the service.
+- **`/api/conversations`:** list (newest first, with a search over titles and message text in which `%` and `_` match literally), get, rename and delete. Every query is scoped by the session user.
+- **History in the UI.** Conversations have an address (`/c/:id`); the first reply moves the URL there without reloading the stream. The sidebar lists conversations with search, the open one marked `aria-current`, rename and delete dialogs, and a "New conversation" link. Reloading a conversation brings back its messages, with stopped replies still marked as stopped. Retry regenerates the last reply once the server has the message, and resends it when it never arrived (for example, no model was chosen).
+
+### Key Decisions & Trade-offs
+- **The server owns history.** The browser sends only the new message, so a turn cannot invent earlier assistant messages, and the context strategy runs where the model's window is known.
+- **Partial replies are kept.** A stopped answer is often what the user wanted, and voice barge-in (Wave 3) will stop replies constantly, so losing them would be worse than marking them.
+- **Search is a `LIKE` over titles and message text,** capped at 200 results. FTS5 can replace it if history grows large; the route stays the same.
+
+### Gotchas / Friction
+- **BUG-016**, found only in real Chrome: a stopped reply was never saved. When the browser disconnects, workerd ends the invocation unless `waitUntil` is already holding it open, and the save was registered only after the stream ended. The promise is now registered before streaming starts. Node tests could not see this; the audit did.
+- The route effect in `useChat` first depended on its own state, so adopting a new conversation re-ran it and dropped the stream. It now follows only the route, and a just-created conversation is adopted without reloading.
+
+### Verification
+- Gate green with 450 tests: conversation routes (list, search with literal `%` and `_`, rename validation, delete cascade, IDOR), chat persistence (history, regenerate, partial on stop, nothing saved on failure, IDOR), the BUG-016 regression, the sidebar and the chat panel (load, missing conversation, retry rules, address change).
+- Mutation checks: dropping the user filter from the ownership check fails both IDOR suites; not registering `waitUntil` up front fails the BUG-016 test.
+- `pnpm app:audit` passed in real Chrome. It covered the conversation address, the sidebar's current item, a reload bringing back both turns with the stopped reply marked, a third turn, search by message text, rename, New conversation, reopening from history and deleting the open conversation, with axe clean.
+
+### Next Up
+- **S12:** Ollama through the browser (a direct transport for a local Ollama the Worker cannot reach), with `docs/OLLAMA.md` and a route to save those turns.

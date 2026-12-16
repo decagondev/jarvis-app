@@ -6,16 +6,24 @@ import type { ChatRequestBody, ChatStreamEvent } from "../../../shared/validator
 import { ChatStartFailure } from "../../lib/chat-client";
 import { renderWithProviders } from "../../test-utils/render";
 import { ChatPanel } from "./ChatPanel";
-import type { StreamFn } from "./useChat";
+import type { LoadFn, StreamFn } from "./useChat";
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
 });
 
 const META: ChatStreamEvent = {
   event: "meta",
-  data: { connectionId: "c1", connectionLabel: "Fast", providerKind: "groq", model: "llama-x" },
+  data: {
+    conversationId: "conv1",
+    title: "Hi",
+    connectionId: "c1",
+    connectionLabel: "Fast",
+    providerKind: "groq",
+    model: "llama-x",
+  },
 };
 
 /** A scripted stream; `gate` holds it open until released or aborted. */
@@ -42,10 +50,10 @@ const reply = (text: string): ChatStreamEvent[] => [
   { event: "done", data: { finishReason: "stop", ttftMs: 120, totalMs: 400 } },
 ];
 
-function renderPanel(stream: StreamFn) {
+function renderPanel(stream: StreamFn, opts: { conversationId?: string | null; load?: LoadFn } = {}) {
   return renderWithProviders(
     <main>
-      <ChatPanel stream={stream} empty={<p>Say hello</p>} />
+      <ChatPanel stream={stream} conversationId={opts.conversationId} load={opts.load} empty={<p>Say hello</p>} />
     </main>,
   );
 }
@@ -68,10 +76,12 @@ describe("chat (S09)", () => {
     expect(convo.querySelector("strong")?.textContent).toBe("there");
     expect(await screen.findByText("llama-x · Fast · first token 120 ms")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe("Jarvis replied.");
-    expect(calls[0]).toEqual({ messages: [{ role: "user", content: "Hi Jarvis" }] });
+    expect(calls[0]).toEqual({ content: "Hi Jarvis" });
+    // The new conversation now has an address, without reloading what is on screen (S11).
+    expect(window.location.pathname).toBe("/c/conv1");
   });
 
-  it("keeps Shift+Enter for new lines and sends the whole history next turn", async () => {
+  it("keeps Shift+Enter for new lines and continues the same conversation next turn", async () => {
     const calls: ChatRequestBody[] = [];
     let n = 0;
     const stream: StreamFn = (body, signal) => scripted(reply(n++ === 0 ? "One" : "Two"), { calls })(body, signal);
@@ -84,11 +94,8 @@ describe("chat (S09)", () => {
     await screen.findByText("One");
     send("Second");
     await screen.findByText("Two");
-    expect(calls[1].messages).toEqual([
-      { role: "user", content: "First" },
-      { role: "assistant", content: "One" },
-      { role: "user", content: "Second" },
-    ]);
+    expect(calls[1]).toEqual({ conversationId: "conv1", content: "Second" });
+    expect(screen.getByText("First")).toBeTruthy();
   });
 
   it("stops a streaming reply, keeping what arrived", async () => {
@@ -124,6 +131,28 @@ describe("chat (S09)", () => {
     expect(await screen.findByText("Fixed now")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getAllByText("Hi")).toHaveLength(1);
+  });
+
+  it("retry regenerates once the server has the message, and resends when it never did (S11)", async () => {
+    const calls: ChatRequestBody[] = [];
+    let n = 0;
+    const stream: StreamFn = async function* (body, signal) {
+      calls.push(body);
+      if (n++ === 0) throw new ChatStartFailure("no_model", "Choose a default model in Settings → Providers first.");
+      yield* scripted(n === 2 ? [META, { event: "error", data: { kind: "network", message: "x" } }] : reply("Ok"))(
+        body,
+        signal,
+      );
+    };
+    renderPanel(stream);
+    send("Hi");
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Ok")).toBeTruthy();
+    expect(calls).toEqual([{ content: "Hi" }, { content: "Hi" }, { conversationId: "conv1", regenerate: true }]);
   });
 
   it("explains a missing default model", async () => {
@@ -167,5 +196,50 @@ describe("chat (S09)", () => {
     await screen.findByText("All good");
     const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it("loads a saved conversation, marking stopped replies (S11)", async () => {
+    const calls: ChatRequestBody[] = [];
+    const load: LoadFn = async (id) => ({
+      id,
+      title: "Trip",
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          content: "Where to?",
+          partial: false,
+          modelId: null,
+          providerKind: null,
+          ttftMs: null,
+          createdAt: 1,
+        },
+        {
+          id: "a1",
+          role: "assistant",
+          content: "Lisbon",
+          partial: true,
+          modelId: "llama-x",
+          providerKind: "groq",
+          ttftMs: 90,
+          createdAt: 2,
+        },
+      ],
+    });
+    renderPanel(scripted(reply("Porto too"), { calls }), { conversationId: "c9", load });
+    expect(await screen.findByText("Lisbon")).toBeTruthy();
+    expect(screen.getByText("Stopped.")).toBeTruthy();
+    expect(screen.getByText("llama-x · first token 90 ms")).toBeTruthy();
+    send("Anywhere else?");
+    expect(await screen.findByText("Porto too")).toBeTruthy();
+    expect(calls[0]).toEqual({ conversationId: "c9", content: "Anywhere else?" });
+  });
+
+  it("explains a conversation that no longer exists (S11)", async () => {
+    renderPanel(scripted([]), { conversationId: "gone", load: async () => null });
+    expect(await screen.findByRole("heading", { name: "That conversation no longer exists" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Start a new conversation" }).getAttribute("href")).toBe("/");
   });
 });

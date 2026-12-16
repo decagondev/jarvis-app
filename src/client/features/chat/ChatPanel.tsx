@@ -1,11 +1,22 @@
 import { useEffect, useRef } from "react";
+import { Link } from "../../lib/router";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
-import { type StreamFn, useChat } from "./useChat";
+import { type LoadFn, type StreamFn, useChat } from "./useChat";
 
 /** The conversation: transcript and composer. `empty` is shown until the first message. */
-export function ChatPanel({ empty, stream }: { empty: React.ReactNode; stream?: StreamFn }) {
-  const chat = useChat(stream);
+export function ChatPanel({
+  empty,
+  conversationId = null,
+  stream,
+  load,
+}: {
+  empty: React.ReactNode;
+  conversationId?: string | null;
+  stream?: StreamFn;
+  load?: LoadFn;
+}) {
+  const chat = useChat(conversationId, stream, load);
   const endRef = useRef<HTMLDivElement>(null);
   const last = chat.messages.at(-1);
   const lastText = last?.content.length ?? 0;
@@ -18,7 +29,20 @@ export function ChatPanel({ empty, stream }: { empty: React.ReactNode; stream?: 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {chat.messages.length === 0 ? (
+        {chat.state === "loading" ? (
+          <p role="status" className="p-6 text-center text-muted">
+            Loading the conversation…
+          </p>
+        ) : chat.state === "missing" || chat.state === "failed" ? (
+          <div className="mx-auto flex max-w-prose flex-col items-center gap-3 p-6 text-center">
+            <h1 className="m-0 text-xl font-semibold">
+              {chat.state === "missing" ? "That conversation no longer exists" : "The conversation could not be loaded"}
+            </h1>
+            <Link to="/" className="btn no-underline">
+              Start a new conversation
+            </Link>
+          </div>
+        ) : chat.messages.length === 0 ? (
           empty
         ) : (
           <>
