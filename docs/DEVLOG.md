@@ -297,3 +297,33 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **Wave 0 close-out:** set the production auth secret, deploy the app, run the live smoke test, walk the Stage 1 exit gate, and ask the owner about publishing the site.
+
+## Entry #012 — Wave 0 Close-Out: Live, Verified and Retrospective
+**Date:** 2026-12-16 | **Slice(s):** Wave 0 close-out (S01–S05, S30–S32) | **Wave:** Wave 0 | **Status:** Completed
+
+### What Was Built
+- **Production is complete for Wave 0.** A random `BETTER_AUTH_SECRET` was set as a Worker secret (generated and piped straight into Wrangler, never printed or stored), migration `0001` was applied to the remote D1, and `main` was deployed to <https://jarvis.tomtarpeydev.workers.dev>.
+- **The live app was checked from outside.** `pnpm smoke` passes. Health and config are public, while `/api/me`, `/api/settings` and unknown API paths return 401 when signed out. The SPA serves its deep links. A throwaway account then signed up (the session cookie is HttpOnly, Secure and `__Secure-` prefixed), read `/api/me`, saved and re-read settings, and signed out, after which the old cookie got 401.
+- **The live app was checked in real Chrome.** A scratch Playwright script drove sign-up, sign-in, the shell, the mobile drawer, keyboard tab navigation in settings, and saving a theme across a reload. It ran axe at 1280 px in light and 390 px in dark. That run found three bugs jsdom couldn't, all fixed, deployed and re-checked: BUG-010 (a link told apart by colour alone), BUG-011 (theme radio lag, no rollback on a failed save) and BUG-012 (a drawer that couldn't be closed from the keyboard). It also prompted a phone header polish. One run timed out once on choosing "Match my device" just after a reload. The next full run passed every check, so it's recorded here as an unexplained intermittent failure, not a fix.
+- Every throwaway account was deleted from the production D1 afterwards, rows inspected first. Production has no users until the owner signs up.
+
+### Stage 1 exit gate (Walking Skeleton)
+- [x] A signed-in user sees the shell on the live `*.workers.dev` URL (real Chrome, both themes, desktop and phone)
+- [x] `pnpm eval:gate` and CI green on every merge
+- [x] `pnpm smoke` passes against production
+- [x] The devlog site builds in CI and renders every devlog entry and the bugs register
+- [ ] The site is published once the owner approves. It's ready (`pnpm site:deploy -- --owner-approved` or `SITE_DEPLOY_ENABLED`) and waiting on that decision
+
+### Retrospective
+- **What went well:** vertical slices kept every merge deployable. The eval gate caught regressions early. Mutation checks proved the important tests could fail, and the test-first fixes made each bug reproducible before it was fixed.
+- **What hurt:** jsdom can't see layout, computed styles or real focus behaviour. All three post-deploy bugs lived there. Toolchain majors (TypeScript 7, Cloudflare Vite plugin 2) cost time at the start (BUG-001, BUG-005).
+- **Change for Wave 1:** run a real-browser check of the app before merging UI slices, not only at the wave close-out. The site already has `pnpm site:audit`; the app needs the same against local workerd and D1, so no production accounts are involved. That's a known gap until it's built.
+- **Process:** the loop now runs a whole wave without stopping between slices, as the owner asked, and only pauses for owner-only decisions.
+
+### Decisions waiting on the owner
+- Publish the project site (and whether to use a custom domain).
+- Whether to make the `Jarvis delivery` board public, so the site could link to it.
+- Whether to close sign-up (`SIGNUP_OPEN=false`) once the owner has an account (RISK-20).
+
+### Next Up
+- **Wave 1 — The Brain**, starting with **S06: Encrypted Provider Connections (#17)**.
