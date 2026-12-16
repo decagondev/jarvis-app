@@ -52,11 +52,11 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
       >
         Skip to main content
       </a>
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-2">
+      <header className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:gap-3 sm:px-4">
         <button
           ref={toggleRef}
           type="button"
-          className="btn-ghost md:hidden"
+          className="btn-ghost whitespace-nowrap md:hidden"
           aria-expanded={drawerOpen}
           aria-controls="conversations"
           onClick={() => setDrawerOpen((o) => !o)}
@@ -65,18 +65,19 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
         </button>
         <Link to="/" className="flex items-center gap-2 font-semibold text-ink no-underline">
           <img src="/favicon.svg" alt="" className="size-7" />
-          Jarvis
+          {/* On phones only the mark shows; the name stays for screen readers. */}
+          <span className="sr-only sm:not-sr-only">Jarvis</span>
         </Link>
-        <nav aria-label="Main" className="ml-auto flex items-center gap-2">
+        <nav aria-label="Main" className="ml-auto flex items-center gap-1 sm:gap-2">
           <Link
             to="/settings/providers"
             aria-current={onSettings ? "page" : undefined}
-            className="btn-ghost no-underline aria-[current=page]:bg-surface-2"
+            className="btn-ghost whitespace-nowrap no-underline aria-[current=page]:bg-surface-2"
           >
             Settings
           </Link>
           <span className="hidden text-sm text-muted sm:inline">{user.name}</span>
-          <button type="button" className="btn-ghost" onClick={onSignOut}>
+          <button type="button" className="btn-ghost whitespace-nowrap" onClick={onSignOut}>
             Sign out
           </button>
         </nav>
