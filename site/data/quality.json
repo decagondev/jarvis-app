@@ -1,37 +1,37 @@
 {
   "snapshot": "2026-12-16",
-  "commit": "b110db2",
-  "total": 971,
-  "passed": 971,
-  "files": 90,
+  "commit": "48887ce",
+  "total": 1057,
+  "passed": 1057,
+  "files": 102,
   "layers": [
     {
       "id": "shared",
       "name": "Shared logic",
       "how": "Plain unit tests of code both runtimes use: parsers, validators, the SSRF guard, context and errors.",
-      "files": 14,
-      "tests": 184
+      "files": 17,
+      "tests": 207
     },
     {
       "id": "contracts",
       "name": "Adapters and contracts",
       "how": "Every provider adapter runs the same contract suite against recorded wire formats, plus adapter-specific tests.",
       "files": 7,
-      "tests": 173
+      "tests": 175
     },
     {
       "id": "api",
       "name": "API routes",
       "how": "Requests through the real Hono app with D1 simulated by node:sqlite: auth, ownership (IDOR), validation and streaming.",
-      "files": 19,
-      "tests": 205
+      "files": 20,
+      "tests": 219
     },
     {
       "id": "ui",
       "name": "UI components",
       "how": "React components in jsdom with Testing Library and axe: behaviour, keyboard use and accessibility.",
-      "files": 39,
-      "tests": 308
+      "files": 43,
+      "tests": 333
     },
     {
       "id": "architecture",
@@ -44,15 +44,15 @@
       "id": "site",
       "name": "Site generator",
       "how": "Every page, link and anchor of this site, axe on every page, the devlog and register parsers and the diagrams.",
-      "files": 6,
-      "tests": 77
+      "files": 7,
+      "tests": 87
     },
     {
       "id": "tooling",
       "name": "Tooling",
       "how": "Deploy, smoke and gate scripts.",
-      "files": 4,
-      "tests": 19
+      "files": 7,
+      "tests": 31
     }
   ],
   "contracts": [
