@@ -330,7 +330,7 @@ try {
       await page.getByRole("button", { name: "Use this model" }).click();
       await page.getByText("New conversations use claude-sonnet-4-5 on Anthropic.").waitFor();
       await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
-      await page.getByLabel("Message Jarvis").fill("Hello Claude");
+      await page.getByLabel("Message Jarvis").fill("Hello there");
       await page.keyboard.press("Enter");
       const chatAlert = page.getByRole("alert").filter({ hasText: "rejected your API key" });
       await chatAlert.waitFor();
