@@ -16,6 +16,7 @@ const CONN = (id: string, kind: ConnectionView["kind"], label: string): Connecti
   id,
   kind,
   label,
+  transport: "server",
   baseUrl: null,
   keyHint: "sk-…abcd",
   headerNames: [],
@@ -49,6 +50,7 @@ function stub(opts: { refreshError?: boolean; failPut?: boolean } = {}) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const req = input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"), init);
       const url = new URL(req.url);
+      if (url.pathname === "/api/connections" && req.method === "GET") return Response.json(CONNECTIONS);
       if (url.pathname === "/api/settings" && req.method === "GET") return Response.json(settings);
       if (url.pathname === "/api/settings" && req.method === "PUT" && opts.failPut) {
         return Response.json({ error: "unavailable" }, { status: 503 });

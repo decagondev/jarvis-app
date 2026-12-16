@@ -153,7 +153,7 @@ The **OpenAI-compatible family** is one adapter parameterised by preset (base UR
 6. On `done`/abort/error, the assistant message is saved (`partial` when stopped, cut off or failed with text; nothing when no text arrived), and later the `usage_events` row with it. `waitUntil` is registered **before** streaming starts so a client disconnect cannot end the invocation before the save (BUG-016).
 7. Client abort (Stop button, barge-in) closes the SSE; the Worker sees `c.req.raw.signal` abort and cancels the upstream fetch.
 
-Browser-direct connections (Ollama on localhost, a LAN custom API) run steps 3–4 in the browser using the same shared OpenAI-compatible stream parser (`src/shared/streaming/openai-sse.ts`), then post the finished turn to `/api/conversations/:id/messages`.
+Browser-direct connections (Ollama on localhost, a local OpenAI-compatible server; S12) run steps 3–4 in the browser with the same adapters the Worker uses, which live in `src/shared/llm/` because they only need `fetch`. The page calls `POST /api/conversations/turns` (the server records the message and returns stored history), calls the model, then posts the reply to `POST /api/conversations/:id/messages`. `useTurnStream` picks the path per turn from the connection's `transport`; both yield the same events, so `useChat` does not know the difference. Setup for users: `docs/OLLAMA.md`.
 
 ## 6. Voice Pipeline (client)
 

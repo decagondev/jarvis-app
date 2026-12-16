@@ -1,5 +1,5 @@
+import { asArray, getJson, str } from "../../../shared/llm/http/get-json";
 import type { ModelCatalog } from "../../../shared/ports/models";
-import { asArray, getJson, str } from "../http/get-json";
 import { type FetchLike, joinUrl } from "../http/test-request";
 import { ANTHROPIC_VERSION } from "./tester";
 

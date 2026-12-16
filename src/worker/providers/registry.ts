@@ -1,3 +1,6 @@
+import { createOllamaCatalog } from "../../shared/llm/ollama/catalog";
+import { createOpenAICompatibleCatalog, OPENAI_NON_CHAT } from "../../shared/llm/openai-compatible/catalog";
+import { createOpenAICompatibleChatModel } from "../../shared/llm/openai-compatible/chat";
 import type { ChatModel } from "../../shared/ports/chat";
 import type { ConnectionTester } from "../../shared/ports/connection-tester";
 import type { ModelCatalog } from "../../shared/ports/models";
@@ -6,9 +9,6 @@ import { createAnthropicCatalog } from "../adapters/anthropic/catalog";
 import { createAnthropicChatModel } from "../adapters/anthropic/chat";
 import { createAnthropicTester } from "../adapters/anthropic/tester";
 import type { FetchLike } from "../adapters/http/test-request";
-import { createOllamaCatalog } from "../adapters/ollama/catalog";
-import { createOpenAICompatibleCatalog, OPENAI_NON_CHAT } from "../adapters/openai-compatible/catalog";
-import { createOpenAICompatibleChatModel } from "../adapters/openai-compatible/chat";
 import { createOpenAICompatibleTester } from "../adapters/openai-compatible/tester";
 import { createOpenRouterCatalog } from "../adapters/openrouter/catalog";
 

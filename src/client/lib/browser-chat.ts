@@ -1,0 +1,111 @@
+import { DEFAULT_MAX_TOKENS, DEFAULT_SYSTEM_PROMPT } from "../../shared/assistant/defaults";
+import { DEFAULT_CONTEXT_WINDOW, recentMessagesStrategy, replyReserve } from "../../shared/chat/context";
+import type { FetchLike } from "../../shared/llm/http/url";
+import type { FinishReason } from "../../shared/ports/chat";
+import type { ChatRequestBody, ChatStreamEvent } from "../../shared/validators/chat";
+import type { ConnectionView } from "../../shared/validators/connections";
+import type { PreparedTurnView, SaveReplyInput } from "../../shared/validators/conversations";
+import { browserChatModel, pageFetch, unreachableHint } from "./browser-llm";
+import { ChatStartFailure } from "./chat-client";
+
+export type BrowserTarget = { connection: ConnectionView; model: string; contextWindow?: number | null };
+
+async function prepare(body: ChatRequestBody, fetchImpl: FetchLike): Promise<PreparedTurnView> {
+  const res = await fetchImpl("/api/conversations/turns", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ conversationId: body.conversationId, content: body.content, regenerate: body.regenerate }),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new ChatStartFailure(
+      res.status === 404 ? "not_found" : "http",
+      err.message ?? `The chat request failed (${res.status}).`,
+    );
+  }
+  return res.json() as Promise<PreparedTurnView>;
+}
+
+/**
+ * A turn on a browser-direct connection (S12). The server records the message and returns the stored
+ * history; this page calls the model with the shared OpenAI-compatible adapter; the reply is saved back,
+ * with `keepalive` so a Stop or a page change does not lose it. Yields the same events as `/api/chat`.
+ */
+export async function* streamBrowserChat(
+  body: ChatRequestBody,
+  signal: AbortSignal,
+  target: BrowserTarget,
+  fetchImpl: FetchLike = pageFetch,
+): AsyncGenerator<ChatStreamEvent> {
+  const { connection, model } = target;
+  const turn = await prepare(body, fetchImpl);
+  const conversationId = turn.conversation.id;
+  yield {
+    event: "meta",
+    data: {
+      conversationId,
+      title: turn.conversation.title,
+      connectionId: connection.id,
+      connectionLabel: connection.label,
+      providerKind: connection.kind,
+      model,
+    },
+  };
+
+  const messages = recentMessagesStrategy.select(turn.history, {
+    contextWindowTokens: target.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    reserveTokens: replyReserve(DEFAULT_MAX_TOKENS, DEFAULT_SYSTEM_PROMPT),
+  });
+  const started = performance.now();
+  let text = "";
+  let ttftMs: number | null = null;
+  let finish: FinishReason | "error" = "aborted";
+  let usage: { inputTokens: number; outputTokens: number } | null = null;
+  try {
+    for await (const ev of browserChatModel(connection, fetchImpl).stream(
+      { model, system: DEFAULT_SYSTEM_PROMPT, maxTokens: DEFAULT_MAX_TOKENS, messages },
+      signal,
+    )) {
+      if (ev.type === "delta") {
+        if (ttftMs === null) ttftMs = Math.round(performance.now() - started);
+        text += ev.text;
+        yield { event: "delta", data: { text: ev.text } };
+      } else if (ev.type === "usage") {
+        usage = { inputTokens: ev.inputTokens, outputTokens: ev.outputTokens };
+        yield { event: "usage", data: usage };
+      } else if (ev.type === "done") {
+        finish = ev.finishReason;
+        yield {
+          event: "done",
+          data: { finishReason: ev.finishReason, ttftMs, totalMs: Math.round(performance.now() - started) },
+        };
+      } else if (ev.type === "error") {
+        finish = "error";
+        const hint = ev.error.kind === "network" ? unreachableHint(connection) : undefined;
+        yield { event: "error", data: { ...ev.error, ...(hint ? { hint } : {}) } };
+      }
+    }
+  } finally {
+    if (text.trim()) {
+      const reply: SaveReplyInput = {
+        content: text,
+        partial: finish !== "stop" && finish !== "length",
+        providerKind: connection.kind,
+        modelId: model,
+        ttftMs,
+        latencyMs: Math.round(performance.now() - started),
+        inputTokens: usage?.inputTokens ?? null,
+        outputTokens: usage?.outputTokens ?? null,
+      };
+      // Not tied to `signal`: a stopped reply is still saved (as on the server path, BUG-016).
+      const payload = JSON.stringify(reply);
+      await fetchImpl(`/api/conversations/${encodeURIComponent(conversationId)}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload,
+        // Browsers cap keepalive bodies at 64 KB; longer replies are saved while the page stays open.
+        keepalive: payload.length < 60_000,
+      }).catch(() => undefined);
+    }
+  }
+}

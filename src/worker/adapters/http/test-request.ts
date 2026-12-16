@@ -1,6 +1,7 @@
+import { type FetchLike, joinUrl } from "../../../shared/llm/http/url";
 import type { ConnectionTestResult } from "../../../shared/ports/connection-tester";
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+export { type FetchLike, joinUrl };
 
 export const TEST_TIMEOUT_MS = 10_000;
 
@@ -49,5 +50,3 @@ export async function runTestRequest(
     };
   }
 }
-
-export const joinUrl = (baseUrl: string, path: string) => `${baseUrl.replace(/\/+$/, "")}${path}`;

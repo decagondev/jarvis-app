@@ -92,3 +92,23 @@ export function checkServerBaseUrl(raw: string, opts: { allowPrivate?: boolean }
   }
   return { ok: true, url: `${url.origin}${url.pathname.replace(/\/+$/, "")}` };
 }
+
+/**
+ * Browser-direct connections (S12): the browser, not the Worker, calls this URL, so private hosts such
+ * as localhost are the point. Only http(s) and no embedded credentials. The server never fetches it.
+ */
+export function checkBrowserBaseUrl(raw: string): BaseUrlCheck {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return { ok: false, reason: "Enter a full URL, like http://localhost:11434/v1" };
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { ok: false, reason: "Use an http:// or https:// address" };
+  }
+  if (url.username || url.password) return { ok: false, reason: "Leave the user name and password out of the URL" };
+  url.hash = "";
+  url.search = "";
+  return { ok: true, url: url.toString().replace(/\/+$/, "") };
+}

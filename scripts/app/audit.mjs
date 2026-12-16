@@ -329,8 +329,47 @@ try {
         new URL(page.url()).pathname === "/" && (await history.getByRole("link", { name: "Audit chat" }).count()) === 0,
         "deleting the open conversation removes it and returns to a new one",
       );
+      // S12: a browser-direct connection. The page calls the local server itself; the server only saves.
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
       await page.getByRole("tab", { name: "Providers" }).waitFor();
+      await page.getByRole("button", { name: "Add connection" }).first().click();
+      const local = page.getByRole("dialog", { name: "Add a connection" });
+      await local.getByLabel("Provider").selectOption("custom");
+      await local.getByRole("radio", { name: /From this browser/ }).check();
+      check((await local.getByLabel(/API key/).count()) === 0, "a browser-direct connection asks for no key");
+      await local.getByLabel("Name").fill("Local direct");
+      await local.getByLabel("Base URL").fill("http://127.0.0.1:5199/v1");
+      await axe(page, "browser-direct connection dialog");
+      await local.getByRole("button", { name: "Save" }).click();
+      await page.getByText(/Reachable from this browser \(\d+ models?, \d+ ms\)/).waitFor();
+      check(true, "the card shows the local server is reachable from this browser");
+      await page
+        .getByLabel("Connection", { exact: true })
+        .selectOption({ label: "Local direct (Custom (OpenAI-compatible))" });
+      await page.getByRole("radio", { name: /^fake-model-large/ }).check();
+      await page.getByText("New conversations use fake-model-large on Local direct.").waitFor();
+      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+      const directReply = page.waitForResponse((r) => r.url().startsWith("http://127.0.0.1:5199/v1/chat/completions"));
+      const serverChat = [];
+      page.on("request", (r) => r.url().endsWith("/api/chat") && serverChat.push(r.url()));
+      const savedReply = page.waitForResponse(
+        (r) => /\/api\/conversations\/[^/]+\/messages$/.test(r.url()) && r.status() === 201,
+      );
+      await page.getByLabel("Message Jarvis").fill("Hello from the browser");
+      await page.keyboard.press("Enter");
+      await directReply;
+      await convo.getByText(/You said: "Hello from the browser"/).waitFor();
+      check(serverChat.length === 0, "the turn went from the page to the local server, not through /api/chat");
+      await page.getByText(/fake-model-large · Local direct · first token \d+ ms/).waitFor();
+      await savedReply;
+      await page.reload({ waitUntil: "networkidle" });
+      await convo.getByText(/You said: "Hello from the browser"/).waitFor();
+      check(true, "the browser-direct reply was saved and comes back after a reload");
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Providers" }).waitFor();
+      await page.getByRole("button", { name: "Delete Local direct" }).click();
+      await page.getByRole("dialog", { name: "Delete Local direct?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByRole("heading", { name: "Local direct", exact: true }).waitFor({ state: "detached" });
       await page.getByRole("button", { name: "Delete Fake local" }).click();
       await page.getByRole("dialog", { name: "Delete Fake local?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByText("No providers connected").waitFor();

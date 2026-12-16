@@ -1,6 +1,6 @@
-import type { ModelCatalog, ModelInfo } from "../../../shared/ports/models";
+import type { ModelCatalog, ModelInfo } from "../../ports/models";
 import { asArray, getJson, num, str } from "../http/get-json";
-import { type FetchLike, joinUrl } from "../http/test-request";
+import { type FetchLike, joinUrl } from "../http/url";
 
 /** OpenAI's list mixes in embedding, audio and image models; this keeps chat models (a preset quirk). */
 export const OPENAI_NON_CHAT =

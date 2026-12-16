@@ -6,6 +6,15 @@ import { createServer } from "node:http";
 export function startFakeProvider(port) {
   const state = { chats: 0, closedEarly: 0 };
   const server = createServer(async (req, res) => {
+    // CORS like a local server set up for Jarvis (OLLAMA_ORIGINS, LM Studio's CORS switch), so the page
+    // can call it directly for the browser-direct audit (S12). The Worker's calls ignore these headers.
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("access-control-allow-headers", "content-type, accept");
+    res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204).end();
+      return;
+    }
     if (req.method === "GET" && req.url === "/v1/models") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ data: [{ id: "fake-model" }, { id: "fake-model-large", context_window: 32768 }] }));

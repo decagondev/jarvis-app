@@ -521,3 +521,30 @@ A chronological engineering journal recording decisions, progress, surprises and
 
 ### Next Up
 - **S12:** Ollama through the browser (a direct transport for a local Ollama the Worker cannot reach), with `docs/OLLAMA.md` and a route to save those turns.
+
+---
+
+## Entry #019 — S12: Ollama Local Reachability (#23)
+**Date:** 2026-12-16 | **Slice(s):** `S12` | **Wave:** Wave 1 | **Status:** Completed
+
+### What Was Built
+- **A transport on every connection.** Ollama and custom servers can be called **through the server** (a public or tunnelled `https://` address, checked by the SSRF guard) or **from this browser** (for example `http://localhost:11434/v1`). Browser connections store no key and no headers.
+- **The server never calls a browser connection.** `resolve()` refuses browser rows before any outbound call, so test, models and chat return 400 with an explanation.
+- **Shared adapters.** Stream start, JSON GET, the OpenAI-compatible chat model and the OpenAI-compatible and Ollama catalogs moved from the Worker to `src/shared/llm/`, because they only need `fetch`. The Worker and the page run the same code, so nothing is duplicated.
+- **Browser turns are still saved.** `POST /api/conversations/turns` records the user's message (or drops the last reply to regenerate) and returns stored history; the page calls the model; `POST /api/conversations/:id/messages` saves the reply, partial if stopped. `useTurnStream` picks the path per turn, and both paths yield the same events, so the chat UI is unchanged.
+- **Settings.** A "Where Jarvis calls it from" choice for Ollama and custom; browser connections hide the key and header fields and show how to set `OLLAMA_ORIGINS`, with a link to the guide. Cards for browser connections check **Reachable from this browser** (models found and latency) on view and on Test, or explain what to fix. The model picker lists models from the page.
+- **`docs/OLLAMA.md`:** both options, `OLLAMA_ORIGINS` per OS, LM Studio and llama.cpp, mixed-content and local-network-prompt rules, Cloudflare Tunnel (with `--http-host-header`), and troubleshooting.
+
+### Key Decisions & Trade-offs
+- **Move the adapters to shared rather than write a client copy.** The architecture rule puts adapters under the Worker, but these are pure `fetch` code; duplicating them would let the two paths drift. Recorded in ADR-0005.
+- **History still comes from the server** for browser turns, so both transports share one source of truth and the same context strategy.
+- **A refusal in `resolve()`, not only in the routes.** Every server-side call goes through it, so a new route cannot forget the check. The test uses a public URL so the SSRF guard alone would not hide a missing check.
+- **`keepalive` only for bodies under 60 KB.** Browsers cap keepalive requests at 64 KB; longer replies save while the page is open.
+
+### Verification
+- Gate green with 467 tests: transport rules on create and update, the no-server-call test (mutation-checked), turn and reply routes with IDOR (mutation-checked), the browser stream (stored history sent, no auth header, reply saved, partial on stop, a hint and no save on failure), turn routing (mutation-checked), and the form and reachability UI.
+- `pnpm app:audit` passed in real Chrome. It added a browser-direct connection with no key field, saw it reachable from the page, chatted with the request going from the page to the local server and never to `/api/chat`, and reloaded to find the reply saved.
+
+### Next Up
+- **S33 and S34:** the site pages (home, plan, quality, providers) and engineering notes, then the Wave 1 close-out: remote migrations, deploy, live audit, retrospective and a site re-publish.
+

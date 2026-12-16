@@ -122,7 +122,10 @@ export function useChat(
           } else if (ev.event === "error") {
             patch(assistantId, () => ({
               status: "error",
-              error: { kind: ev.data.kind, message: FRIENDLY_ERRORS[ev.data.kind] ?? ev.data.message },
+              error: {
+                kind: ev.data.kind,
+                message: [FRIENDLY_ERRORS[ev.data.kind] ?? ev.data.message, ev.data.hint].filter(Boolean).join(" "),
+              },
             }));
           }
         }

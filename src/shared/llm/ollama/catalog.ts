@@ -1,6 +1,6 @@
-import type { ModelCatalog } from "../../../shared/ports/models";
+import type { ModelCatalog } from "../../ports/models";
 import { asArray, getJson, str } from "../http/get-json";
-import { type FetchLike, joinUrl } from "../http/test-request";
+import { type FetchLike, joinUrl } from "../http/url";
 
 /** Ollama's native API lives beside its OpenAI-compatible `/v1`, so `/api/tags` is under the root. */
 export const ollamaRoot = (baseUrl: string) => baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");

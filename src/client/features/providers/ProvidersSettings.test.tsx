@@ -15,7 +15,7 @@ afterEach(() => {
 type Call = { method: string; path: string; body?: Record<string, unknown> };
 
 /** An in-memory connections API that masks keys like the server does. */
-function stubConnectionsApi(opts: { testStatus?: number; testBody?: unknown } = {}) {
+function stubConnectionsApi(opts: { testStatus?: number; testBody?: unknown; ollamaUp?: boolean } = {}) {
   let rows: ConnectionView[] = [];
   const calls: Call[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -24,7 +24,12 @@ function stubConnectionsApi(opts: { testStatus?: number; testBody?: unknown } = 
     const method = req.method.toUpperCase();
     const text = await req.text();
     const body = text ? (JSON.parse(text) as Record<string, unknown>) : undefined;
-    calls.push({ method, path: url.pathname, body });
+    calls.push({ method, path: `${url.host === "localhost:11434" ? "ollama:" : ""}${url.pathname}`, body });
+    // A local Ollama the page calls directly (S12); down means a CORS failure or nothing listening.
+    if (url.host === "localhost:11434") {
+      if (!opts.ollamaUp) throw new TypeError("Failed to fetch");
+      return Response.json({ models: [{ name: "llama3.2" }, { name: "qwen3" }] });
+    }
     const id = url.pathname.split("/")[3];
     if (url.pathname === "/api/connections" && method === "GET") return Response.json(rows);
     if (url.pathname === "/api/connections" && method === "POST") {
@@ -40,6 +45,7 @@ function stubConnectionsApi(opts: { testStatus?: number; testBody?: unknown } = 
         kind: (body?.kind as ConnectionView["kind"]) ?? "openai",
         label: String(body?.label),
         baseUrl: body?.baseUrl ? String(body.baseUrl) : null,
+        transport: body?.transport === "browser" ? "browser" : "server",
         headerNames: Object.keys((body?.headers as object) ?? {}),
         keyHint: key ? `${key.slice(0, 3)}…${key.slice(-4)}` : null,
         createdAt: 1,
@@ -182,7 +188,50 @@ describe("Providers settings (S06)", () => {
       label: "Custom (OpenAI-compatible)",
       baseUrl: "https://llm.example.com/v1",
       headers: { "X-Gateway-Token": "abc" },
+      transport: "server",
     });
+  });
+
+  it("adds a browser-direct Ollama with no key field, and checks it from the browser (S12)", async () => {
+    const calls = stubConnectionsApi({ ollamaUp: true });
+    renderProviders();
+    fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a connection" });
+    fireEvent.change(within(dialog).getByLabelText("Provider"), { target: { value: "ollama" } });
+    expect(within(dialog).getByLabelText("API key (optional)")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /From this browser/ }));
+    expect(within(dialog).queryByLabelText(/API key/)).toBeNull();
+    expect(within(dialog).getByText(/OLLAMA_ORIGINS/)).toBeTruthy();
+    const url = within(dialog).getByLabelText("Base URL") as HTMLInputElement;
+    expect(url.placeholder).toBe("http://localhost:11434/v1");
+    fireEvent.change(url, { target: { value: "http://localhost:11434/v1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Ollama · http://localhost:11434/v1 · from this browser")).toBeTruthy();
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      kind: "ollama",
+      label: "Ollama",
+      baseUrl: "http://localhost:11434/v1",
+      transport: "browser",
+    });
+    expect(await screen.findByText(/Reachable from this browser \(2 models, \d+ ms\)/)).toBeTruthy();
+    // The test goes from the page to Ollama, never through the server's test route.
+    fireEvent.click(screen.getByRole("button", { name: "Test Ollama" }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "ollama:/api/tags").length).toBe(2));
+    expect(calls.some((c) => c.path.endsWith("/test"))).toBe(false);
+  });
+
+  it("explains how to let the browser reach Ollama when it cannot (S12)", async () => {
+    stubConnectionsApi({ ollamaUp: false });
+    renderProviders();
+    fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a connection" });
+    fireEvent.change(within(dialog).getByLabelText("Provider"), { target: { value: "ollama" } });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /From this browser/ }));
+    fireEvent.change(within(dialog).getByLabelText("Base URL"), { target: { value: "http://localhost:11434/v1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    const status = await screen.findByText(/Not reachable from this browser/);
+    expect(status.textContent).toContain("OLLAMA_ORIGINS=http://localhost");
+    expect(status.className).toContain("text-danger");
   });
 
   it("shows the server's refusal of a private base URL on the field", async () => {

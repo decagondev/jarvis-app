@@ -1,5 +1,5 @@
+import { asArray, getJson, num, str } from "../../../shared/llm/http/get-json";
 import type { ModelCatalog, ModelInfo } from "../../../shared/ports/models";
-import { asArray, getJson, num, str } from "../http/get-json";
 import { type FetchLike, joinUrl } from "../http/test-request";
 
 /** OpenRouter's `/models` carries context length, per-token prices, tool support and input modalities. */

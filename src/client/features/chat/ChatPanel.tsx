@@ -3,6 +3,7 @@ import { Link } from "../../lib/router";
 import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
 import { type LoadFn, type StreamFn, useChat } from "./useChat";
+import { useTurnStream } from "./useTurnStream";
 
 /** The conversation: transcript and composer. `empty` is shown until the first message. */
 export function ChatPanel({
@@ -16,7 +17,8 @@ export function ChatPanel({
   stream?: StreamFn;
   load?: LoadFn;
 }) {
-  const chat = useChat(conversationId, stream, load);
+  const routed = useTurnStream();
+  const chat = useChat(conversationId, stream ?? routed, load);
   const endRef = useRef<HTMLDivElement>(null);
   const last = chat.messages.at(-1);
   const lastText = last?.content.length ?? 0;

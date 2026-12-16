@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ConnectionTestResult } from "../../../shared/ports/connection-tester";
 import { PROVIDER_PRESETS } from "../../../shared/providers/presets";
@@ -5,6 +6,7 @@ import type { ConnectionView } from "../../../shared/validators/connections";
 import { Dialog } from "../../components/Dialog";
 import { EmptyState } from "../../components/EmptyState";
 import { useToast } from "../../components/Toast";
+import { BrowserReach, reachKey } from "./BrowserReach";
 import { ConnectionForm, type ConnectionFormValues } from "./ConnectionForm";
 import { DefaultModel } from "./DefaultModel";
 import { ApiError, useConnectionMutations, useConnections } from "./useConnections";
@@ -27,6 +29,7 @@ export function ProvidersSettings() {
   const connections = useConnections();
   const m = useConnectionMutations();
   const toast = useToast();
+  const qc = useQueryClient();
   const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<ConnectionView | null>(null);
   const [results, setResults] = useState<Record<string, ConnectionTestResult | "testing">>({});
@@ -102,11 +105,14 @@ export function ProvidersSettings() {
                   <h3 className="m-0 text-base font-semibold">{c.label}</h3>
                   <span className="text-sm text-muted">
                     {PROVIDER_PRESETS[c.kind]?.label ?? c.kind}
-                    {c.baseUrl ? ` · ${c.baseUrl}` : ""} · key {c.keyHint ?? "none"}
+                    {c.baseUrl ? ` · ${c.baseUrl}` : ""}
+                    {c.transport === "browser" ? " · from this browser" : ` · key ${c.keyHint ?? "none"}`}
                   </span>
                 </div>
                 <p role="status" className="m-0 min-h-5 text-sm">
-                  {result === "testing" ? (
+                  {c.transport === "browser" ? (
+                    <BrowserReach connection={c} />
+                  ) : result === "testing" ? (
                     "Testing…"
                   ) : result ? (
                     <span className={result.status === "ok" ? "text-success" : "text-danger"}>
@@ -120,7 +126,9 @@ export function ProvidersSettings() {
                     className="btn-ghost"
                     disabled={result === "testing"}
                     aria-label={`Test ${c.label}`}
-                    onClick={() => runTest(c.id)}
+                    onClick={() =>
+                      c.transport === "browser" ? void qc.refetchQueries({ queryKey: reachKey(c) }) : runTest(c.id)
+                    }
                   >
                     Test
                   </button>

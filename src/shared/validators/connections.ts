@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind } from "../providers/presets";
+import { PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind, TRANSPORTS, type Transport } from "../providers/presets";
 
 const label = z.string().trim().min(1, "Give the connection a name").max(60, "Keep the name under 60 characters");
 const apiKey = z.string().trim().min(1, "Enter an API key").max(500, "That key is too long");
@@ -36,9 +36,25 @@ export const createConnectionSchema = z
     apiKey: apiKey.optional(),
     baseUrl: baseUrl.optional(),
     headers: headersSchema.optional(),
+    transport: z.enum(TRANSPORTS).optional(),
   })
   .superRefine((v, ctx) => {
     const preset = PROVIDER_PRESETS[v.kind];
+    if (v.transport === "browser") {
+      if (!preset.transports.includes("browser")) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["transport"],
+          message: `${preset.label} cannot be called from the browser`,
+        });
+      }
+      if (v.apiKey) {
+        ctx.addIssue({ code: "custom", path: ["apiKey"], message: "Browser connections keep no key on the server" });
+      }
+      if (v.headers && Object.keys(v.headers).length > 0) {
+        ctx.addIssue({ code: "custom", path: ["headers"], message: "Browser connections take no extra headers" });
+      }
+    }
     if (preset.keyRequired && !v.apiKey)
       ctx.addIssue({ code: "custom", path: ["apiKey"], message: "Enter an API key" });
     if (preset.baseUrl === "required" && !v.baseUrl) {
@@ -77,6 +93,7 @@ export type ConnectionView = {
   label: string;
   /** Null means the preset's own address. */
   baseUrl: string | null;
+  transport: Transport;
   keyHint: string | null;
   headerNames: string[];
   createdAt: number;
