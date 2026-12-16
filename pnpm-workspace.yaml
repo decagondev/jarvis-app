@@ -2,7 +2,11 @@ onlyBuiltDependencies:
   - esbuild
   - sharp
   - workerd
+# protobufjs (via onnxruntime-web, S19) has a postinstall the browser bundle doesn't need.
+ignoredBuiltDependencies:
+  - protobufjs
 allowBuilds:
   esbuild: true
   sharp: true
   workerd: true
+  protobufjs: false
