@@ -144,3 +144,34 @@ export const openAIWire: WireFormat = {
       upstream: { status: 503, body: "Service Unavailable" },
     })[kind],
 };
+
+/** The Anthropic Messages wire format. */
+const ev = (type: string, data: Record<string, unknown>) =>
+  `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+export const anthropicWire: WireFormat = {
+  reply: (parts) =>
+    [
+      ev("message_start", {
+        message: { id: "msg_1", role: "assistant", usage: { input_tokens: 7, output_tokens: 1 } },
+      }),
+      ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
+      ev("ping", {}),
+      ...parts.map((p) => ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: p } })),
+      ev("content_block_stop", { index: 0 }),
+      ev("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } }),
+      ev("message_stop", {}),
+    ].join(""),
+  failure: (kind) =>
+    ({
+      auth: {
+        status: 401,
+        body: '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+      },
+      rate_limit: { status: 429, body: '{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}' },
+      context_length: {
+        status: 400,
+        body: '{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}',
+      },
+      upstream: { status: 529, body: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}' },
+    })[kind],
+};

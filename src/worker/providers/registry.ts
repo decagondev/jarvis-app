@@ -3,6 +3,7 @@ import type { ConnectionTester } from "../../shared/ports/connection-tester";
 import type { ModelCatalog } from "../../shared/ports/models";
 import { PROVIDER_PRESETS, type ProviderKind, type ProviderPresetInfo } from "../../shared/providers/presets";
 import { createAnthropicCatalog } from "../adapters/anthropic/catalog";
+import { createAnthropicChatModel } from "../adapters/anthropic/chat";
 import { createAnthropicTester } from "../adapters/anthropic/tester";
 import type { FetchLike } from "../adapters/http/test-request";
 import { createOllamaCatalog } from "../adapters/ollama/catalog";
@@ -84,6 +85,8 @@ const anthropic = (info: ProviderPresetInfo): ProviderPreset => ({
     createAnthropicTester({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, fetch: deps.fetch }),
   createCatalog: (conn, deps) =>
     createAnthropicCatalog({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, fetch: deps.fetch }),
+  createChat: (conn, deps) =>
+    createAnthropicChatModel({ baseUrl: conn.baseUrl, apiKey: conn.apiKey, fetch: deps.fetch }),
 });
 
 /** Kind → preset + adapter factories. Adding a provider is a registration here, not a `switch` (open/closed). */
