@@ -1,6 +1,6 @@
 {
   "name": "jarvis",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.29.0",
@@ -19,7 +19,9 @@
     "db:migrate:remote": "wrangler d1 migrations apply jarvis-db --remote",
     "eval:gate": "node scripts/eval/gate.mjs",
     "app:audit": "node scripts/app/audit.mjs",
+    "docs:screenshots": "node scripts/docs/tour.mjs",
     "deploy": "node scripts/deploy/deploy.mjs",
+    "changelog": "node scripts/release/changelog.mjs",
     "vault:rotate": "node scripts/vault/rotate.mjs",
     "site:build": "node scripts/site/build.mjs",
     "site:dev": "node scripts/site/dev.mjs",

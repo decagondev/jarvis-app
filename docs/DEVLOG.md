@@ -1859,3 +1859,43 @@ The service worker controlled the page after one load. Cache Storage held the sh
 
 ### Next Up
 - **S29: Documentation, Screenshots & v0.1.0 Release (#40).**
+
+---
+
+## Entry #043 — S29: Screenshot Docs, Changelog & v0.1.0 Release (#40)
+**Date:** 2026-12-16 | **Slice(s):** `S29` | **Wave:** Wave 5 | **Status:** Completed
+
+### What Was Built
+- **Repeatable screenshots:** `pnpm docs:screenshots`.
+  - It runs the real-browser app audit (local Worker, a fake provider, a throwaway account) with screenshots on.
+  - It keeps 13 curated screens in `docs/screenshots/` and writes `docs/screenshots/index.json`, with each screen's title, caption, theme and width, for the site's gallery (S35).
+  - It rewrites the README's tour section between markers.
+
+  Nothing is hand-cropped, so the tour is always the current app.
+- **README tour.** Thirteen screens with captions, from chat and spoken replies to hands-free, the wake word, tools and fallbacks, memory, web skills, providers, voice settings, assistants, usage, the command palette, and the phone-width dark theme. The README status, its keyboard shortcuts and its document table are brought up to date.
+- **`CHANGELOG.md`, generated:** `pnpm changelog [-- --version X.Y.Z]`.
+  - It reads the conventional commits on `main` (first parent) and groups each release by type, linking each PR.
+  - Each tag is a release. Commits after the last tag are "Unreleased", or the version being prepared.
+  - Release commits are left out. The early `S19: …` subject counts as a feature.
+- **`docs/RELEASE_CHECKLIST.md`:** before, prepare (release PR), ship (deploy, live audit, tag, GitHub Release, site) and after.
+- **v0.1.0:** `package.json` moves to `0.1.0`. This PR is the release PR (`chore(release)`). After it merges, production is deployed with migration `0016`, smoke-tested and audited live, then tagged `v0.1.0` with a GitHub Release. The results are recorded in the Wave 5 close-out.
+
+### Key Decisions & Trade-offs
+- **Screenshots come from the audit, not a second script.** One walk through the app both checks it and photographs it, so a screenshot can't show a screen the checks didn't pass. The cost: a tour stop is limited to screens the audit visits.
+- **The changelog is generated, and commit messages are the source.** Squash-merged PR titles are already full sentences, so the changelog reads as a list of what shipped. The test checks the parser and layout, not the committed file, which would change with every merge.
+- **PNG screenshots, committed (868 KB).** The README and the site need them offline and deterministic. Re-running the command replaces them in place.
+
+### Gotchas / Friction
+- An old audit step sent the message "Hello Claude" while testing the Anthropic adapter's error mapping, which would have put that title in public screenshots. It now sends "Hello there".
+- An `S19: …` subject also matches the conventional `type:` pattern, so slice prefixes are checked first.
+
+### Verification
+- Gate green. New tests:
+  - **the tour:** index entries, markers and alt text, section replacement, and the committed index and README matching the tour definition;
+  - **the changelog:** subject parsing (scopes, breaking changes, issue and PR numbers, slice prefixes), grouping and order, release and non-conventional commits left out, newest release first.
+- `pnpm docs:screenshots` ran the full audit (passed) and kept all 13 screens.
+- No security-relevant code changed in this slice, so no mutation checks were needed. The audit's own checks ran unchanged.
+
+### Next Up
+- Merge, deploy, tag `v0.1.0`, publish the Release.
+- Then **S35: Gallery, Voice Demos, Latency & Release Pages (#49)** and the Wave 5 close-out.

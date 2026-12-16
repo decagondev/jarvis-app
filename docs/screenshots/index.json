@@ -1,0 +1,93 @@
+[
+  {
+    "file": "chat-light-1280.png",
+    "title": "Chat",
+    "caption": "Replies stream in as Markdown, with the model, connection and time to first token under each one.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "voice-speaking-light-1280.png",
+    "title": "Talking to Jarvis",
+    "caption": "Hold Space or the mic to talk. Jarvis reads the reply aloud, highlighting each sentence, with captions of both sides.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "hands-free-light-1280.png",
+    "title": "Hands-free",
+    "caption": "Hands-free listens on the device and sends when you pause, then listens again after the reply.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "wake-word-light-1280.png",
+    "title": "Wake word",
+    "caption": "Say “Hey Jarvis”. The wake word runs on the device; nothing is sent until it hears it.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "tools-light-1280.png",
+    "title": "Tools and fallbacks",
+    "caption": "Tool calls show above the reply. A rate-limited model hands the turn to the assistant's fallback, and the reply says so.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "memory-light-1280.png",
+    "title": "Memory",
+    "caption": "Jarvis remembers only when asked, through a visible tool. Settings → Memory edits, deletes and clears.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "web-light-1280.png",
+    "title": "Web skills",
+    "caption": "Weather, web pages and search, fetched by the Worker behind the SSRF guard and fenced as untrusted.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "providers-light-1280.png",
+    "title": "Providers",
+    "caption": "Bring your own models: OpenAI, Anthropic, OpenRouter, Groq, xAI, Ollama or any OpenAI-compatible API. Keys are sealed at rest.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "voice-settings-light-1280.png",
+    "title": "Voice settings",
+    "caption": "Choose speech-to-text and text-to-speech engines, voices, speed and when replies are spoken.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "assistants-light-1280.png",
+    "title": "Assistants",
+    "caption": "Personas with their own instructions, model, voice, tools, memory and fallback models.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "usage-light-1280.png",
+    "title": "Usage",
+    "caption": "Tokens, estimated cost and p50/p95 latency by provider, model and day, with CSV export.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "palette-light-1280.png",
+    "title": "Command palette",
+    "caption": "Ctrl/⌘ + K reaches every action by keyboard. Press ? for the shortcuts.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "shell-dark-360.png",
+    "title": "Phone, dark theme",
+    "caption": "The same app at phone width in the dark theme, installable as an app.",
+    "theme": "dark",
+    "width": 360
+  }
+]
