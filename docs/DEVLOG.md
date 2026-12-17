@@ -2504,3 +2504,50 @@ On Conversational replies, the duplicate notes S40 found are gone: the model's o
 
 ### Next Up
 - **Wave 7 close-out (Stage 8 gate)**, then Wave 8: S44 Attachments (#107).
+
+---
+
+## Entry #055 — Wave 7 Close-Out: Natural Voice Live, Verified and Retrospective
+**Date:** 2026-12-17 | **Slice(s):** Wave 7 close-out (S40–S43) | **Wave:** Wave 7 | **Status:** Completed
+
+### What Was Built
+- **Production is up to date with Wave 7.** `pnpm deploy` applied migrations 0017 (voice style) and 0018 (speaking limit and speed) to the remote D1, deployed `main`, and the smoke test passed. `wrangler d1 migrations list` now reports nothing to apply.
+- **The live audit passed** against https://jarvis.tomtarpeydev.workers.dev with the seeded account (`--seeded`), with axe on every screen and no console or page errors.
+- **Live checks:**
+  - health and the app answer 200;
+  - `/api/tts/voices` needs a session (401);
+  - public sign-up still answers 403.
+- Every throwaway account was deleted (7 rows), and a count afterwards found none left. Production has one user, the owner.
+
+### Stage 8 exit gate (Natural Voice)
+- [x] **Replies written for the ear:** voice guidance added only to spoken turns, with a per-assistant style (Conversational, Brief or Off), on Worker and browser-direct turns alike. The eval measured 23% fewer spoken words with no leftover symbols (S40).
+- [x] **Code, tables and diagrams mentioned naturally:** notes name code by language, merge neighbouring blocks and describe tables, diagrams and formulas. Text is normalised for speech, and the highlight follows each sentence's on-screen words (S41).
+- [x] **Long replies give the gist:** a speaking limit per assistant with "The rest is on screen.", a dotted underline on the unread part, and "keep going", "say that again", "read the code" and "stop" handled on the device (S42).
+- [x] **Groq voices and voice previews:** Groq Orpheus voices with the Groq connection's key, samples before saving for every engine, first audio per server engine, better browser voices first, and the browser voice finishing a reply when a server voice fails (S43).
+- [x] **Before and after transcripts in the devlog:** the S40 eval (#051) and the S41 notes (#052).
+
+### Retrospective
+- **What went well:**
+  - One chunker for streamed and replayed speech (S41) made S42's limit, cut marker and "keep going" small changes. Each is a span with an end offset in the Markdown.
+  - Pure modules (normaliser, notes, voice commands, speaking budget, `joinWav`, voice ranking) with table-driven tests made mutation checks cheap. 64 mutants across the wave (11, 17, 15 and 21), every survivor either killed by a new test or shown to be equivalent and simplified away.
+  - Checking Groq's live docs before writing the adapter avoided building on PlayAI, which had been shut down. Our memory of the API was out of date.
+- **What hurt:**
+  - Hands-free mode found a bug that push-to-talk tests missed: re-arming the microphone stopped a voice command's speech. The session tests now cover commands in both modes.
+  - The shell chunk is at 79.4 of 80 kB after raising the budget once (S41). Wave 8 must load its features on demand.
+  - Scripted multi-step edits failed partway when Biome reformatted a file between steps. Re-reading before each exact-match edit, and running the checks again, caught every case before commit.
+- **Change for Wave 8:**
+  - Attachments, the library and message actions go behind `lazy()` imports from the start, and the bundle budget is checked on the first commit of each slice, not at the end.
+  - Keep `--no-workers-ai` for slice audits.
+
+### Decisions waiting on the owner
+- **Listen with real speakers and a microphone:** Groq's voices (with a Groq key), the Brief style, "keep going" and "read the code". Automated checks used a recording stand-in for speech.
+- **Real latency numbers:** export usage from Settings → Usage after some real use and run `pnpm site:latency -- <file.csv>`. The latency page then shows real first-audio times per model and per server voice.
+- Unchanged from before:
+  - Workers AI's free allowance, and Workers Paid (RISK-22);
+  - the board's visibility;
+  - a backup of the vault key;
+  - an optional `BRAVE_SEARCH_KEY`.
+
+### Next Up
+- **Wave 8 — Daily Driver**, starting with **S44: Attachments (#107)**.
+
