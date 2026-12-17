@@ -1,9 +1,38 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { diagramLabel } from "../../../shared/markdown/diagram-label";
 import { useColorScheme } from "../../lib/color-scheme";
 import { CodeBlock } from "./CodeBlock";
 
 type Drawn = { svg: string } | { error: string } | null;
+
+/** The smallest a diagram is shrunk to fit its column (S47); anything wider keeps its size and scrolls. */
+export const MIN_FIT_SCALE = 0.75;
+
+/** Whether a diagram `natural` px wide should be shrunk to fit `available` px rather than scroll sideways. */
+export function shouldFit(natural: number, available: number): boolean {
+  return natural > available && available / natural >= MIN_FIT_SCALE;
+}
+
+/** Marks the drawn diagram to fit its column when that shrinks it only a little, again on resize. */
+function useFit(drawn: Drawn, showSource: boolean) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || showSource || !drawn || "error" in drawn) return;
+    const measure = () => {
+      const svg = el.querySelector("svg");
+      const natural = Number.parseFloat(svg?.getAttribute("width") ?? "");
+      const pad = Number.parseFloat(getComputedStyle(el).paddingLeft) || 0;
+      el.toggleAttribute("data-fit", shouldFit(natural, el.clientWidth - 2 * pad));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [drawn, showSource]);
+  return box;
+}
 
 /** Draws a finished diagram with the lazily loaded renderer, again whenever the theme changes. */
 function useDiagram(source: string, closed: boolean): Drawn {
@@ -34,6 +63,7 @@ export function DiagramBlock({ source, closed }: { source: string; closed: boole
   const label = useMemo(() => diagramLabel(source), [source]);
   const [showSource, setShowSource] = useState(false);
   const [copied, setCopied] = useState(false);
+  const fitBox = useFit(drawn, showSource);
 
   if (!closed || !drawn) return <CodeBlock lang="mermaid" text={source} closed={false} />;
   if ("error" in drawn)
@@ -95,7 +125,7 @@ export function DiagramBlock({ source, closed }: { source: string; closed: boole
         // The labelled picture is also the scroll box, so a wide diagram scrolls sideways and keyboard users
         // can focus it. Its SVG is presentational: the label says what it shows.
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard
-        <div className="diagram-scroll" role="img" aria-label={label} tabIndex={0} data-no-speak="">
+        <div ref={fitBox} className="diagram-scroll" role="img" aria-label={label} tabIndex={0} data-no-speak="">
           <div
             className="diagram"
             // biome-ignore lint/security/noDangerouslySetInnerHtml: Mermaid's strict output, sanitised again by sanitizeSvg

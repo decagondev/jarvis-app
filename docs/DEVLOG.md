@@ -2719,3 +2719,42 @@ On Conversational replies, the duplicate notes S40 found are gone: the model's o
 
 ### Next Up
 - **S47: Release v0.2.0 (#110).**
+
+---
+
+## Entry #059 — S47: Release v0.2.0 & Site Refresh (#110)
+**Date:** 2026-12-17 | **Slice(s):** `S47` | **Wave:** Wave 8 | **Status:** Completed
+
+### What Was Built
+- **The tour shows what Waves 6 to 8 added.** `pnpm docs:screenshots` now keeps 18 screens, up from 13. The new ones:
+  - **Rich replies:** headings, a task list, a scrolling table and highlighted code with Copy.
+  - **Code, diagrams and maths:** a diff with line numbers, a Mermaid flowchart drawn in place, KaTeX maths and a Warning callout, in one view.
+  - **Conversation library:** a search with its highlighted snippet.
+  - **Edit, regenerate and compare:** a reply with "1 of 2" versions.
+  - **Attachments:** an image and a file sent together.
+
+  The README tour and the site's gallery and tour pages follow from the same index.
+- **A new demo clip: a reply with code, read aloud.** The audit records Jarvis reading the showcase reply (14 s). The transcript on the site is what the speech stand-in actually received in that run, so it can't drift from the app:
+  > "There's a table on screen with two rows comparing typed and Notes on the language… Three snippets are on screen. There's a flowchart on screen. … The area of a circle is pi r squared, and a coffee costs $3 or $4. I've put the formula on screen. Warning. Back up your data first."
+- **`pnpm docs:screenshots -- --no-workers-ai`.** Arguments after `--` go to the audit. When the account's Workers AI allowance is spent, the run skips the server voice round trips and keeps the earlier hands-free and wake-word screenshots and the barge-in and wake-word clips. Clips recorded again replace their entries in place.
+- **Diagrams a little wider than the column are shrunk to fit (BUG-039).** The new tour screen showed the four-box showcase flowchart scrolling sideways on a 1280 px desktop. A diagram is now scaled to its column when that shrinks it by at most 25%; wider ones keep their size and scroll, as before, so text stays readable. It's measured again on resize.
+- **The latency page keeps its stand-in label.** No usage export from the live app was available, so the snapshot is again the audit's own turns, labelled as such.
+- **v0.2.0:** `package.json` moves to `0.2.0`, and `CHANGELOG.md` gains the 0.2.0 section (12 features and 5 maintenance entries), which the site's release and changelog pages read. The README status links the release notes and lists the new shortcuts. This is the release PR (`chore(release)`). After it merges, production is deployed with migrations 0019 to 0021, audited live, tagged `v0.2.0`, and a GitHub Release is published with hand-written notes.
+
+### Key Decisions & Trade-offs
+- **The clip's speech runs at 600 ms a sentence**, not the audit's usual 20 ms, so the highlight can be followed. The checks around it wait up to 30 s instead of 15 s.
+- **Shrink to fit only up to 25%.** Mermaid's natural size keeps labels at the reply's text size. Below three quarters of that, labels get too small to read, so sideways scrolling is still the better choice for big diagrams.
+- **Skipped screenshots are kept only when asked for.** Without `--no-workers-ai`, a missing screenshot still fails the run, so a broken flow can't hide behind an old picture.
+
+### Gotchas / Friction
+- **The first run failed on Workers AI (HTTP 502)**, the account's daily allowance again (RISK-22). That led to the pass-through flag above.
+- **`scrollIntoView` scrolled the whole window** for the first drawn-reply screenshot, cutting off the header and leaving a blank strip. The audit now scrolls only the conversation's own scroll box.
+
+### Verification
+- Gate green, 1474 tests (+3): the fit rule (shrinks a little, never a narrow or much wider diagram, NaN widths ignored), the fitted diagram marked in the page, and the demo index merge.
+- `pnpm docs:screenshots -- --no-workers-ai` ran the full app audit (passed, 178 checks), including the new check that the showcase flowchart fits with no sideways scroll. All 18 screens and the new clip were reviewed by eye.
+- **Bundle:** entry 134.9 of 136 kB, shell 81.9 of 82 kB.
+
+### Next Up
+- Merge, deploy, live audit, tag `v0.2.0` and publish the Release.
+- Then the **Wave 8 close-out** with the Stage 9 gate and retrospective.

@@ -6,7 +6,7 @@ A voice-first AI assistant on Cloudflare's edge. Talk to it, and it answers out 
 
 **Stack:** Cloudflare Workers · Hono · D1 (Drizzle) · Vite + React 19 · Better Auth · Workers AI
 
-> Status: **Wave 5 (hardening and release) in progress.** Live at https://jarvis.tomtarpeydev.workers.dev. Devlog site: <https://jarvis-site.tomtarpeydev.workers.dev> ([how it is built](docs/SITE.md)).
+> Status: **v0.2.0 released** ([release notes](https://github.com/decagondev/jarvis-app/releases/tag/v0.2.0), [changelog](CHANGELOG.md)): rich replies, natural spoken delivery and the daily-driver features. Live at https://jarvis.tomtarpeydev.workers.dev. Devlog site: <https://jarvis-site.tomtarpeydev.workers.dev> ([how it is built](docs/SITE.md)).
 
 ## Keyboard shortcuts
 
@@ -20,6 +20,9 @@ Jarvis installs as an app (from the browser's install button) and works fully by
 | <kbd>Alt</kbd> + <kbd>N</kbd> (<kbd>Option</kbd> + <kbd>N</kbd>) | New conversation |
 | <kbd>Alt</kbd> + <kbd>A</kbd> (<kbd>Option</kbd> + <kbd>A</kbd>) | Switch assistant |
 | <kbd>/</kbd> | Go to the message box |
+| <kbd>Alt</kbd> + <kbd>E</kbd> | Edit your last message |
+| <kbd>Alt</kbd> + <kbd>R</kbd> / <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> | Regenerate the last reply / with another model or assistant |
+| <kbd>Alt</kbd> + <kbd>[</kbd> / <kbd>Alt</kbd> + <kbd>]</kbd> | Previous / next version of the last reply |
 | <kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd> | Send / new line |
 | <kbd>?</kbd> | Show the shortcuts |
 
@@ -35,6 +38,18 @@ Screens from a real Chrome session against the local Worker and a stand-in model
 Replies stream in as Markdown, with the model, connection and time to first token under each one.
 
 <img src="docs/screenshots/chat-light-1280.png" alt="Chat: Replies stream in as Markdown, with the model, connection and time to first token under each one." width="720">
+
+### Rich replies
+
+Headings, task lists, footnotes, scrolling tables and code blocks with syntax highlighting, line numbers, wrap and Copy.
+
+<img src="docs/screenshots/rich-reply-light-1280.png" alt="Rich replies: Headings, task lists, footnotes, scrolling tables and code blocks with syntax highlighting, line numbers, wrap and Copy." width="720">
+
+### Code, diagrams and maths
+
+Highlighted code in many languages, Mermaid diagrams drawn in place with a text alternative, and maths by KaTeX.
+
+<img src="docs/screenshots/rich-drawn-light-1280.png" alt="Code, diagrams and maths: Highlighted code in many languages, Mermaid diagrams drawn in place with a text alternative, and maths by KaTeX." width="720">
 
 ### Talking to Jarvis
 
@@ -95,6 +110,24 @@ Personas with their own instructions, model, voice, tools, memory and fallback m
 Tokens, estimated cost and p50/p95 latency by provider, model and day, with CSV export.
 
 <img src="docs/screenshots/usage-light-1280.png" alt="Usage: Tokens, estimated cost and p50/p95 latency by provider, model and day, with CSV export." width="720">
+
+### Conversation library
+
+Pin conversations, search every message with highlighted snippets, export to Markdown or JSON, and automatic titles.
+
+<img src="docs/screenshots/library-light-1280.png" alt="Conversation library: Pin conversations, search every message with highlighted snippets, export to Markdown or JSON, and automatic titles." width="720">
+
+### Edit, regenerate and compare
+
+Edit a message, regenerate a reply or ask another model, and step between the versions of each answer.
+
+<img src="docs/screenshots/versions-light-1280.png" alt="Edit, regenerate and compare: Edit a message, regenerate a reply or ask another model, and step between the versions of each answer." width="720">
+
+### Attachments
+
+Attach images and files; images go only to models that can see them, and are stored for their owner only.
+
+<img src="docs/screenshots/attachments-light-1280.png" alt="Attachments: Attach images and files; images go only to models that can see them, and are stored for their owner only." width="720">
 
 ### Command palette
 

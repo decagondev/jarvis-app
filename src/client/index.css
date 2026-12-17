@@ -293,6 +293,10 @@
     height: auto;
     margin: 0 auto;
   }
+  /* S47: a diagram only a little wider than its column is shrunk to fit instead of scrolling. */
+  .md .diagram-scroll[data-fit] svg {
+    width: 100%;
+  }
   .md .diagram-note {
     margin: 0 0 var(--jv-space-2);
     font-size: 0.9em;

@@ -2,6 +2,31 @@
 
 Generated from the conventional commits on `main` by `pnpm changelog`; edit commit messages, not this file. Dates are when each release was tagged.
 
+## [0.2.0](https://github.com/decagondev/jarvis-app/releases/tag/v0.2.0) — 2026-12-17
+
+### Features
+
+- **S46:** Message actions: edit, regenerate with versions, compare models ([#124](https://github.com/decagondev/jarvis-app/pull/124))
+- **S45:** Conversation library: pins, search snippets, export, automatic titles ([#123](https://github.com/decagondev/jarvis-app/pull/123))
+- **chat:** image and file attachments, sent only to models that can see, stored for their owner only ([#122](https://github.com/decagondev/jarvis-app/pull/122))
+- **voice:** Groq Orpheus voices, voice samples before saving, first audio per engine, better browser voices and a browser fallback ([#120](https://github.com/decagondev/jarvis-app/pull/120))
+- **voice:** give the gist out loud and leave the rest on screen, with a per-assistant speaking limit, a natural cue and a marked unread part, hands-free commands (keep going, say that again, read the code, stop) handled on the device, per-assistant speaking speed and short pauses between paragraphs ([#119](https://github.com/decagondev/jarvis-app/pull/119))
+- **voice:** speak like a person, with notes that name code by language, merge neighbouring blocks, describe tables, diagrams and formulas, text normalised for speech, one chunker for streamed and replayed speech, the highlight kept in line by each sentence's on-screen words, and footnote markers no longer read (BUG-036) ([#118](https://github.com/decagondev/jarvis-app/pull/118))
+- **voice:** write replies for the ear when they will be read aloud, with a per-assistant voice style (Conversational, Brief or Off), the same guidance on Worker and browser-direct turns, through tool rounds and fallbacks, and a before-and-after eval script ([#117](https://github.com/decagondev/jarvis-app/pull/117))
+- **chat:** draw maths in replies with KaTeX loaded on demand (prices left alone, untrusted commands refused, invalid TeX kept as source), render GitHub-style alerts as labelled callouts, and keep maths out of speech ([#115](https://github.com/decagondev/jarvis-app/pull/115))
+- **chat:** draw Mermaid diagrams in replies, loaded on demand at Mermaid's strict level and sanitised again, theme-matched with a text alternative, source toggle, copy and SVG download, a source fallback for invalid diagrams, and uniquely named table regions (BUG-035) ([#114](https://github.com/decagondev/jarvis-app/pull/114))
+- **chat:** highlight code blocks in 29 languages with Shiki's core loaded on demand, theme-matched AA token colours, line numbers and a wrap toggle for long blocks, and a bundle budget in the gate ([#113](https://github.com/decagondev/jarvis-app/pull/113))
+- **chat:** draw replies block by block with fuller Markdown (headings, task lists, footnotes, scrolling tables), code blocks with their language and a Copy button, streaming-safe blocks, restored list markers (BUG-034), audit accessibility fixes (BUG-033), and an audit option to skip Workers AI when its daily allowance is used up (RISK-22) ([#112](https://github.com/decagondev/jarvis-app/pull/112))
+- **site:** add gallery and tour pages from the screenshot index, voice demo clips of the wake word and barge-in recorded by the app audit with full transcripts, a latency page charting time to first token and first audio from a committed usage snapshot, and releases and changelog pages generated from CHANGELOG.md ([#93](https://github.com/decagondev/jarvis-app/pull/93))
+
+### Maintenance
+
+- **wave-7:** close out Wave 7 with production deployed, the live audit, the Stage 8 gate and retrospective ([#121](https://github.com/decagondev/jarvis-app/pull/121))
+- **wave-6:** close out Wave 6 with production deployed and checked, a seeded-account option so the live audit works with sign-up closed, the Stage 7 gate and retrospective, and refreshed snapshots ([#116](https://github.com/decagondev/jarvis-app/pull/116))
+- **plan:** plan Waves 6 to 8, with rich replies (Markdown polish, syntax highlighting, Mermaid diagrams, maths), natural spoken delivery (replies written for the ear, natural notes, spoken summaries and voice commands, Groq voices) and a daily-driver wave ending in v0.2.0 ([#111](https://github.com/decagondev/jarvis-app/pull/111))
+- **auth:** close public sign-up in production now that the owner has an account, with RISK-20 marked mitigated and the known gap updated ([#95](https://github.com/decagondev/jarvis-app/pull/95))
+- **wave-5:** close out Wave 5 and the delivery plan, with production redeployed and the live audit passing, test users cleaned up, the Stage 6 gate and the final retrospective in the devlog, and refreshed site snapshots ([#94](https://github.com/decagondev/jarvis-app/pull/94))
+
 ## [0.1.0](https://github.com/decagondev/jarvis-app/releases/tag/v0.1.0) — 2026-12-16
 
 ### Features
