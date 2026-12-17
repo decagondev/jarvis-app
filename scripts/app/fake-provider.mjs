@@ -3,6 +3,39 @@
 // whether the client (the Worker) closed the connection early, proving aborts reach the provider.
 import { createServer } from "node:http";
 
+/** A reply using the rich Markdown the app draws (S36 onwards), for the audit's "showcase" prompt. */
+export const RICH_REPLY = [
+  "## Showcase",
+  "",
+  "Here is a plan[^plan]:",
+  "",
+  "1. Install",
+  "   - with pnpm",
+  "2. Run",
+  "",
+  "- [x] Highlight code",
+  "- [ ] Draw diagrams",
+  "",
+  "| Language | Typed | Notes on the language and why it matters for this very wide column |",
+  "| --- | --- | --- |",
+  "| TypeScript | yes | Types help catch mistakes before the code runs, which is handy |",
+  "| Python | optional | Type hints are checked by separate tools such as mypy or pyright |",
+  "",
+  "```ts",
+  "export function add(a: number, b: number): number {",
+  "  return a + b; // a long comment that makes this line wider than a phone screen can show",
+  "}",
+  "```",
+  "",
+  "```python",
+  'print("hello")',
+  "```",
+  "",
+  "> ~~Old~~ advice.",
+  "",
+  "[^plan]: From the docs.",
+].join("\n");
+
 export function startFakeProvider(port) {
   const state = { chats: 0, closedEarly: 0, last: null };
   const server = createServer(async (req, res) => {
@@ -76,6 +109,10 @@ export function startFakeProvider(port) {
         : lastMessage?.role === "tool"
           ? ["The", "answer", "is", `${last.startsWith("<untrusted_web_content") ? "a fenced page" : last}.`]
           : ["Hello", "from", "the", "**fake**", "provider.", "You", "said:", JSON.stringify(last)];
+      // S36: "showcase" streams a reply using rich Markdown in small raw chunks, the way real models do.
+      const pieces = /\bshowcase\b/i.test(last)
+        ? (RICH_REPLY.match(/[\s\S]{1,9}/g) ?? [])
+        : words.map((w, i) => (i ? ` ${w}` : w));
       state.chats++;
       // What the last request asked for, so the audit can check personas (S22).
       state.last = {
@@ -88,14 +125,14 @@ export function startFakeProvider(port) {
       res.on("close", () => {
         if (!finished) state.closedEarly++;
       });
-      for (const [i, w] of words.entries()) {
+      for (const piece of pieces) {
         if (res.destroyed) return;
-        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: i ? ` ${w}` : w } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
         await new Promise((r) => setTimeout(r, slow ? 300 : 30));
       }
       res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n`);
       res.write(
-        `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 12, completion_tokens: words.length } })}\n\n`,
+        `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 12, completion_tokens: pieces.length } })}\n\n`,
       );
       res.write("data: [DONE]\n\n");
       finished = true;

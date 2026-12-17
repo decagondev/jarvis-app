@@ -23,7 +23,11 @@ export function findSpokenRange(
     .join("");
   if (!needle) return null;
   const doc = root.ownerDocument ?? (root as Document);
-  const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+  // Text marked `data-no-speak` (a code block's language and Copy button) is never matched.
+  const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */, {
+    acceptNode: (node) =>
+      node.parentElement?.closest("[data-no-speak]") ? 2 /* FILTER_REJECT */ : 1 /* FILTER_ACCEPT */,
+  });
   let hay = "";
   const at: [Node, number][] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
