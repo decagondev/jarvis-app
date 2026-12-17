@@ -219,6 +219,23 @@
     background: var(--jv-surface-2);
     overflow: hidden;
   }
+  /* Shiki's css-variables theme, mapped to the app's syntax tokens (S37). */
+  .md .code-block {
+    --shiki-foreground: var(--jv-text);
+    --shiki-background: transparent;
+    --shiki-token-keyword: var(--jv-code-keyword);
+    --shiki-token-string: var(--jv-code-string);
+    --shiki-token-string-expression: var(--jv-code-string);
+    --shiki-token-comment: var(--jv-code-comment);
+    --shiki-token-function: var(--jv-code-function);
+    --shiki-token-constant: var(--jv-code-constant);
+    --shiki-token-parameter: var(--jv-code-parameter);
+    --shiki-token-punctuation: var(--jv-code-punctuation);
+    --shiki-token-link: var(--jv-code-constant);
+    --shiki-token-inserted: var(--jv-code-inserted);
+    --shiki-token-deleted: var(--jv-code-deleted);
+    --shiki-token-changed: var(--jv-code-changed);
+  }
   .md .code-block pre {
     margin: 0;
     border: 0;
@@ -227,6 +244,32 @@
   .md .code-block pre:focus-visible {
     outline: 2px solid var(--jv-focus);
     outline-offset: -2px;
+  }
+  .md .code-actions {
+    display: inline-flex;
+    gap: var(--jv-space-1);
+  }
+  .md .code-copy[aria-pressed="true"] {
+    background: var(--jv-surface);
+    color: var(--jv-text);
+  }
+  /* Long blocks (S37): line numbers from a CSS counter, so they're never selected, copied or spoken. */
+  .md pre.numbered code {
+    counter-reset: code-line;
+  }
+  .md pre.numbered .code-line::before {
+    counter-increment: code-line;
+    content: counter(code-line);
+    display: inline-block;
+    width: 3ch;
+    margin-right: var(--jv-space-3);
+    text-align: right;
+    color: var(--jv-text-muted);
+    user-select: none;
+  }
+  .md pre.wrap {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .md .code-head {
     display: flex;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarkdownView } from "./MarkdownView";
 
@@ -43,5 +43,51 @@ describe("MarkdownView (S36)", () => {
   it("still escapes raw HTML from the model", () => {
     render(<MarkdownView source={"<script>alert(1)</script> <b>x</b>"} />);
     expect(document.querySelector("script, b")).toBeNull();
+  });
+
+  it("highlights a code block once its fence closes, keeping its text exactly (S37)", async () => {
+    // Warm the highlighter, so "not highlighted while streaming" can't pass just because it's still loading.
+    const { highlightCode } = await import("../../lib/highlight");
+    await highlightCode("const x = 1;", "ts");
+    const { rerender } = render(<MarkdownView source={"```ts\nconst a = 1; // one\n"} streaming />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.querySelector(".code-block[data-highlighted]")).toBeNull();
+    rerender(<MarkdownView source={"```ts\nconst a = 1; // one\n```"} />);
+    await waitFor(() => expect(document.querySelector(".code-block[data-highlighted]")).not.toBeNull());
+    const code = document.querySelector("pre code");
+    expect(code?.textContent).toBe("const a = 1; // one");
+    expect(code?.querySelector('span[style*="--shiki-token-keyword"]')?.textContent).toBe("const");
+  });
+
+  it("leaves unknown languages plain", async () => {
+    render(<MarkdownView source={"```cobol\nDISPLAY 'HI'.\n```"} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.querySelector(".code-block[data-highlighted]")).toBeNull();
+    expect(screen.getByText("cobol")).toBeTruthy();
+  });
+
+  it("numbers the lines of long blocks and lets them wrap, without changing the copied text", async () => {
+    const body = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<MarkdownView source={`\`\`\`text\n${body}\n\`\`\``} />);
+    const pre = document.querySelector("pre");
+    expect(pre?.classList.contains("numbered")).toBe(true);
+    expect(document.querySelectorAll(".code-line")).toHaveLength(12);
+    expect(document.querySelector("pre code")?.textContent).toBe(body);
+    const wrap = screen.getByRole("button", { name: "Wrap" });
+    expect(wrap.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(wrap);
+    expect(wrap.getAttribute("aria-pressed")).toBe("true");
+    expect(pre?.classList.contains("wrap")).toBe(true);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /^Copy/ })));
+    expect(writeText).toHaveBeenCalledWith(body);
+  });
+
+  it("gives blocks of up to ten lines no numbers or wrap toggle", () => {
+    const ten = Array.from({ length: 10 }, (_, i) => `l${i}`).join("\n");
+    render(<MarkdownView source={`\`\`\`text\n${ten}\n\`\`\``} />);
+    expect(document.querySelector("pre")?.classList.contains("numbered")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Wrap" })).toBeNull();
   });
 });

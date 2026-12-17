@@ -21,6 +21,17 @@
   --jv-danger: #b91c1c;
   --jv-success: #15803d;
   --jv-warning: #a16207;
+  /* Syntax highlighting (S37), each AA on surface-2. */
+  --jv-code-keyword: #b4235a;
+  --jv-code-string: #0b6b3a;
+  --jv-code-comment: #566174;
+  --jv-code-function: #6f3ccf;
+  --jv-code-constant: #0550ae;
+  --jv-code-parameter: #94470a;
+  --jv-code-punctuation: #334155;
+  --jv-code-inserted: #116329;
+  --jv-code-deleted: #a40e26;
+  --jv-code-changed: #7d4c00;
   --jv-focus: #0e7490;
   --jv-overlay: rgb(15 23 42 / 0.45);
 
@@ -60,6 +71,17 @@
   --jv-danger: #f87171;
   --jv-success: #4ade80;
   --jv-warning: #facc15;
+  /* Syntax highlighting (S37), each AA on surface-2. */
+  --jv-code-keyword: #ff7aa8;
+  --jv-code-string: #7ee2a8;
+  --jv-code-comment: #94a3b8;
+  --jv-code-function: #c4a5ff;
+  --jv-code-constant: #79c0ff;
+  --jv-code-parameter: #ffb86b;
+  --jv-code-punctuation: #cbd5e1;
+  --jv-code-inserted: #7ee2a8;
+  --jv-code-deleted: #ffa198;
+  --jv-code-changed: #f2cc60;
   --jv-focus: #67e8f9;
   --jv-overlay: rgb(2 6 23 / 0.65);
   --jv-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
@@ -81,6 +103,17 @@
     --jv-danger: #f87171;
     --jv-success: #4ade80;
     --jv-warning: #facc15;
+    /* Syntax highlighting (S37), each AA on surface-2. */
+    --jv-code-keyword: #ff7aa8;
+    --jv-code-string: #7ee2a8;
+    --jv-code-comment: #94a3b8;
+    --jv-code-function: #c4a5ff;
+    --jv-code-constant: #79c0ff;
+    --jv-code-parameter: #ffb86b;
+    --jv-code-punctuation: #cbd5e1;
+    --jv-code-inserted: #7ee2a8;
+    --jv-code-deleted: #ffa198;
+    --jv-code-changed: #f2cc60;
     --jv-focus: #67e8f9;
     --jv-overlay: rgb(2 6 23 / 0.65);
     --jv-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);

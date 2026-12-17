@@ -534,8 +534,38 @@ try {
       const rich = convo.locator(".md").last();
       await rich.locator(".footnotes").waitFor();
       check(
-        (await rich.locator(".code-lang").allTextContents()).join(",") === "TypeScript,Python",
+        (await rich.locator(".code-lang").allTextContents()).join(",") === "TypeScript,Python,Diff",
         "code blocks show their language",
+      );
+      // S37: each block is highlighted once its fence closes, in the theme's token colours, and long blocks
+      // are numbered with a wrap toggle.
+      await page.waitForFunction(() => document.querySelectorAll(".code-block[data-highlighted]").length >= 3, null, {
+        timeout: 15_000,
+      });
+      const syntax = await rich.evaluate((el) => {
+        const keyword = el.querySelector('.code-block span[style*="--shiki-token-keyword"]');
+        const ins = el.querySelector('.code-block span[style*="--shiki-token-inserted"]');
+        const text = getComputedStyle(el).color;
+        return {
+          keyword: keyword?.textContent,
+          keywordColour: keyword && getComputedStyle(keyword).color,
+          insertedColour: ins && getComputedStyle(ins).color,
+          text,
+        };
+      });
+      check(
+        syntax.keyword === "export" &&
+          syntax.keywordColour &&
+          syntax.keywordColour !== syntax.text &&
+          syntax.insertedColour &&
+          syntax.insertedColour !== syntax.text,
+        `code is highlighted in the theme's colours (${JSON.stringify(syntax)})`,
+      );
+      const diffBlock = rich.locator(".code-block").filter({ hasText: "config.toml" });
+      check(
+        (await diffBlock.locator("pre.numbered").count()) === 1 &&
+          (await diffBlock.getByRole("button", { name: "Wrap" }).getAttribute("aria-pressed")) === "false",
+        "a long block has line numbers and a wrap toggle",
       );
       await rich.getByRole("button", { name: "Copy TypeScript code" }).click();
       await page.waitForFunction(() =>
