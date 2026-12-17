@@ -1,10 +1,14 @@
+import { imageMatchesType } from "../../../shared/attachments/attachments";
 import { titleFrom } from "../../../shared/chat/context";
 import type { ChatMessage } from "../../../shared/ports/chat";
 import type { ChatRequestBody } from "../../../shared/validators/chat";
 import type { ConversationSummary } from "../../../shared/validators/conversations";
+import type { attachmentsRepo } from "../attachments/attachments.repo";
+import { historyWithAttachments, recentUserMessages } from "../attachments/history";
 import type { conversationsRepo } from "./conversations.repo";
 
 type Repo = ReturnType<typeof conversationsRepo>;
+type Files = ReturnType<typeof attachmentsRepo>;
 
 export type PreparedTurn =
   | { ok: true; conversation: ConversationSummary; history: ChatMessage[] }
@@ -20,7 +24,13 @@ export async function prepareTurn(
   body: ChatRequestBody,
   /** Recorded on a new conversation (S22). */
   assistantId: string | null = null,
+  /** Attachments (S44): where they're stored, and whether the model can see images. */
+  attach?: { files: Files; sees: boolean },
 ): Promise<PreparedTurn> {
+  // An image must really be its type before anything is saved, so nothing else can pose as one.
+  if (body.attachments?.some((a) => a.kind === "image" && !imageMatchesType(a.data, a.mime))) {
+    return { ok: false, status: 400, error: "invalid_input", message: "That image couldn't be read." };
+  }
   let conversation: ConversationSummary | null;
   if (body.conversationId) {
     conversation = await repo.get(userId, body.conversationId);
@@ -30,16 +40,20 @@ export async function prepareTurn(
     conversation = await repo.create(userId, titleFrom(body.content ?? ""), assistantId);
   }
   if (body.content) {
-    await repo.addMessage({ conversationId: conversation.id, role: "user", content: body.content });
+    const message = await repo.addMessage({ conversationId: conversation.id, role: "user", content: body.content });
+    if (body.attachments?.length && attach) {
+      await attach.files.add({ userId, conversationId: conversation.id, messageId: message.id }, body.attachments);
+    }
   } else {
     const rows = await repo.messages(conversation.id);
     const last = rows.at(-1);
     if (last?.role === "assistant") await repo.deleteMessage(conversation.id, last.id);
   }
   const rows = await repo.messages(conversation.id);
-  const history: ChatMessage[] = rows
-    .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim())
-    .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+  const files = attach
+    ? await attach.files.forHistory(conversation.id, attach.sees ? recentUserMessages(rows) : [])
+    : [];
+  const history: ChatMessage[] = historyWithAttachments(rows, files, { sees: attach?.sees ?? false });
   if (history.at(-1)?.role !== "user") {
     return { ok: false, status: 400, error: "invalid_input", message: "There is no message to reply to." };
   }

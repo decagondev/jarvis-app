@@ -23,9 +23,11 @@ export type BrowserTarget = {
   contextWindow?: number | null;
   /** False when the model is known not to take tools (S23). */
   supportsTools?: boolean;
+  /** The provider's own vision flag for the model, when its list has one (S44). */
+  supportsVision?: boolean;
 };
 
-async function prepare(body: ChatRequestBody, fetchImpl: FetchLike): Promise<PreparedTurnView> {
+async function prepare(body: ChatRequestBody, model: string, fetchImpl: FetchLike): Promise<PreparedTurnView> {
   const res = await fetchImpl("/api/conversations/turns", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -35,6 +37,9 @@ async function prepare(body: ChatRequestBody, fetchImpl: FetchLike): Promise<Pre
       regenerate: body.regenerate,
       // A spoken turn's persona carries the voice guidance (S40).
       spoken: body.spoken || undefined,
+      // Attachments are stored with the message (S44); the model lets the server leave images out for a blind one.
+      attachments: body.attachments?.length ? body.attachments : undefined,
+      model,
     }),
   });
   if (!res.ok) {
@@ -59,7 +64,18 @@ export async function* streamBrowserChat(
   fetchImpl: FetchLike = pageFetch,
 ): AsyncGenerator<ChatStreamEvent> {
   const { connection, model } = target;
-  const turn = await prepare(body, fetchImpl);
+  // A model that can't see is told so before anything is saved or sent (S44).
+  if (
+    body.attachments?.some((a) => a.kind === "image") &&
+    (await import("../../shared/attachments/vision")).visionSupport(connection.kind, model, target.supportsVision) ===
+      "no"
+  ) {
+    throw new ChatStartFailure(
+      "http",
+      `${model} can't see images. Choose a model with vision, or send the text without the image.`,
+    );
+  }
+  const turn = await prepare(body, model, fetchImpl);
   const conversationId = turn.conversation.id;
   yield {
     event: "meta",

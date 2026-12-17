@@ -2551,3 +2551,61 @@ On Conversational replies, the duplicate notes S40 found are gone: the model's o
 ### Next Up
 - **Wave 8 — Daily Driver**, starting with **S44: Attachments (#107)**.
 
+---
+
+## Entry #056 — S44: Image & File Attachments (#107)
+**Date:** 2026-12-17 | **Slice(s):** `S44` | **Wave:** Wave 8 | **Status:** Completed
+
+### What Was Built
+- **Attach images and text files** by pasting, dropping onto the composer, or using the new **Attach** button.
+  - Images can be PNG, JPEG or WebP up to 5 MB. The browser shrinks them to at most 1,600 px and 1 MB before sending.
+  - Text files are code, Markdown, CSV, JSON and other plain text, up to 200 KB.
+  - Each shows as a chip with a remove button. A file that can't be attached gets a reason, and the rest are kept. Up to four go with one message.
+  - Sending only attachments asks "What's in this image?" or "Please take a look at this file."
+- **In the transcript**, images show as 128 px thumbnails that open full size, and text files as download links. Both come from `/api/attachments/:id` once saved.
+- **Images go only to models that can see.** The composer says "<model> can't see images. Choose a model with vision, or remove the image." before sending, and Send stays off until the image is removed.
+  - The check uses the provider's own flag when its model list has one (OpenRouter, Anthropic), else known model names: GPT-4o, 4.1 and 5, Claude, Llama 4, LLaVA, Gemma 3, Qwen-VL, Grok 4 and others. Models it doesn't know are allowed to try.
+  - The server and the browser-direct path check again before saving anything.
+- **Each provider's own format, through the shared `ChatModel` contract.** `ChatMessage` gained `images`. OpenAI-compatible providers (OpenAI, OpenRouter, Groq, xAI, Ollama, custom) get data-URL image parts; Anthropic gets base64 image blocks before the text. A new contract test covers both wire formats.
+- **Text files are fenced as untrusted content** (`<untrusted_file_content>`), like fetched pages in S25, with the same "don't follow instructions in it" note. The fence can't be closed from inside.
+- **Stored in D1** (ADR 0009, migration 0019), in an `attachments` table keyed to the user, conversation and message with `ON DELETE CASCADE`.
+  - Only the owner can fetch one. Responses are `private, no-store`, `nosniff` and sandboxed. Text files always download.
+  - An image's first bytes must match its type, so a renamed file can't pose as an image.
+- **To keep prompts small,** images are re-sent from the last three user messages only. Older ones, and all images for a model that can't see, become "[An image the user attached earlier: name]".
+- **Rate limits and usage:**
+  - attachments have their own limit of 20 a minute, on server and browser-direct turns;
+  - each chat usage event records how many were sent;
+  - Settings → Usage shows the total under Turns, and the CSV export has an `attachments` column.
+
+### Key Decisions & Trade-offs
+- **D1 over R2** (ADR 0009). R2 would need turning on for the account, a binding, and a second store to keep in step when conversations are deleted. Downscaled images fit comfortably in D1 rows, and deletion is one cascade. The free plan's 500 MB holds about 1,500 screenshots. ADR 0009 sets out how to move the bytes to R2 if that runs short (RISK-25).
+- **Files go with the message, not through a separate upload.** There's no orphaned upload to expire, and they're validated, stored and counted in the same request as the message.
+- **The vision check and attachment views load on demand.** The file checks, downscaling, model-name table, chips and thumbnails load the first time something is attached, or when a conversation with attachments opens. The shell still grew by about 1.5 kB for the attach button, paste, drop and send wiring, so its budget went from 80 to 82 kB. This is noted in `bundle-budget.mjs`.
+
+### Gotchas / Friction
+- **D1 allows at most 100 bound parameters,** so looking up attachments by a list of message ids would have failed on long conversations. Attachments are read per conversation instead, with image bytes selected only for the last three messages.
+- **Two attachments saved in the same millisecond** came back in random order (ordered by a random id), and one run in three failed. Each now gets its own millisecond, in the order attached.
+- **The audit found that a deleted image still loaded**, from the browser's cache (`max-age=3600`). That was harmless for the owner, but it would leave images on a shared computer after sign-out. Attachments are now `no-store`.
+- **The browser-direct test counted a refused image against the rate limit.** That's right, because attempts count, so the expectation was fixed, not the code.
+
+### Verification
+- Gate green with 1413 tests (+33). New tests cover:
+  - the contract's image turns for both wire formats;
+  - attachment rules: types, sizes, binary text, signatures, the fence and vision names;
+  - the routes: sending, storing, serving, IDOR, deletion cascade, refusing images for a model that can't see before anything is saved, mismatched bytes, too many files, the three-message image window, a blind model getting none, usage, and both rate limits;
+  - the browser-direct path forwarding attachments, and its vision check using the provider's flag;
+  - file preparation (downscale, reasons, the four-file limit);
+  - the composer's chips, removal, paste, the vision warning and attachments-only sends;
+  - transcript thumbnails and links from a saved conversation, with axe.
+- 23 mutation checks: 22 caught. The other was an equivalent early return, removed. A first survivor, the browser-direct rate limit and vision check, got its own test.
+- `pnpm app:audit -- --no-workers-ai` passed. New checks in real Chrome:
+  - a real PNG and a Markdown file picked into the composer show as chips (with axe);
+  - the fake provider receives the image as a data URL and the file fenced;
+  - after a reload the thumbnail is the owner's 2×2 PNG from `/api/attachments/`;
+  - the file links to its download;
+  - deleting the conversation makes the attachment 404.
+- **Bundle:** entry 134.7 of 136 kB, shell 80.9 of 82 kB.
+
+### Next Up
+- **S45: Conversation Library (#108).**
+

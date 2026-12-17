@@ -2,6 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { visionSupport } from "../../../shared/attachments/vision";
 import { fallbackChatModel } from "../../../shared/chat/fallback";
 import type { ProviderError } from "../../../shared/errors";
 import { roundCoordinate } from "../../../shared/ports/web";
@@ -11,9 +12,11 @@ import { unavailableWebTools } from "../../../shared/tools/web";
 import { chatRequestSchema } from "../../../shared/validators/chat";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
 import { models } from "../../db/schema";
-import { rateLimit } from "../../middleware/rate-limit";
+import { limitItems, rateLimit } from "../../middleware/rate-limit";
 import type { AuthedEnv } from "../../types";
 import { turnAssistant } from "../assistants/turn-assistant";
+import { attachmentsRepo } from "../attachments/attachments.repo";
+import { cantSee } from "../attachments/vision";
 import { ConnectionInputError } from "../connections/connections.service";
 import { connectionDeps } from "../connections/deps";
 import { conversationsRepo } from "../conversations/conversations.repo";
@@ -46,15 +49,24 @@ export const chatRoutes = new Hono<AuthedEnv>()
     const plan = await planChat(connectionDeps(c), userId, body, chosen.settings);
     if (!plan.ok) return c.json({ error: plan.error, message: plan.message }, plan.error === "not_found" ? 404 : 400);
 
-    const repo = conversationsRepo(db);
-    const turn = await prepareTurn(repo, userId, body, chosen.assistant.id);
-    if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
-
+    const limited = await limitItems(c, "attachments", body.attachments?.length ?? 0);
+    if (limited) return limited;
     const cached = await db
-      .select({ contextWindow: models.contextWindow, supportsTools: models.supportsTools })
+      .select({
+        contextWindow: models.contextWindow,
+        supportsTools: models.supportsTools,
+        supportsVision: models.supportsVision,
+      })
       .from(models)
       .where(and(eq(models.connectionId, plan.row.id), eq(models.modelId, plan.model)))
       .get();
+    // A model that can't see is told so before anything is saved or sent (S44).
+    const sees = visionSupport(plan.row.kind, plan.model, cached?.supportsVision) !== "no";
+    if (!sees && body.attachments?.some((a) => a.kind === "image")) return c.json(cantSee(plan.model), 400);
+
+    const repo = conversationsRepo(db);
+    const turn = await prepareTurn(repo, userId, body, chosen.assistant.id, { files: attachmentsRepo(db), sees });
+    if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
 
     const { persona, memory } = await personaWithMemory(db, userId, chosen.assistant, turn.history, body.spoken);
     // The assistant's fallbacks (S27): each a server chat connection of the caller's. One that no longer exists
@@ -191,6 +203,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
               outputTokens: outcome.usage?.outputTokens ?? null,
               ttftMs: outcome.ttftMs,
               totalMs: outcome.totalMs,
+              attachments: body.attachments?.length ?? 0,
             });
           }
         } finally {

@@ -18,6 +18,8 @@ export type WireFormat = {
     calls: { id: string; name: string; input: unknown }[];
     results: { id: string; content: string }[];
   };
+  /** The text and images (media type, base64 data) of each user turn in a request body, in order (S44). */
+  userTurns(body: Record<string, unknown>): { text: string; images: { mime: string; data: string }[] }[];
 };
 
 const TOOL_REQ: ChatRequest = {
@@ -138,6 +140,35 @@ export function chatModelContract(opts: { make: (fetch: FetchLike) => ChatModel;
     });
   });
 
+  it("sends a user turn's images with its text, in the provider's format (S44)", async () => {
+    let body: Record<string, unknown> = {};
+    const fetchImpl: FetchLike = async (_url, init) => {
+      body = JSON.parse(String(init?.body));
+      return new Response(opts.wire.reply(["A cat."]), { headers: { "content-type": "text/event-stream" } });
+    };
+    const images = [
+      { mime: "image/png", data: "iVBORw0KGgo=" },
+      { mime: "image/jpeg", data: "/9j/4AAQ" },
+    ];
+    await collect(
+      opts.make(fetchImpl).stream(
+        {
+          ...REQ,
+          messages: [
+            { role: "user", content: "Hi" },
+            { role: "assistant", content: "Hello." },
+            { role: "user", content: "What is in these?", images },
+          ],
+        },
+        new AbortController().signal,
+      ),
+    );
+    expect(opts.wire.userTurns(body)).toEqual([
+      { text: "Hi", images: [] },
+      { text: "What is in these?", images },
+    ]);
+  });
+
   it("offers no tools when the request has none", async () => {
     let body: Record<string, unknown> = {};
     const fetchImpl: FetchLike = async (_url, init) => {
@@ -239,9 +270,34 @@ export const openAIWire: WireFormat = {
         .map((m) => ({ id: m.tool_call_id ?? "", content: String(m.content) })),
     };
   },
+  userTurns: (body) =>
+    (
+      body.messages as {
+        role: string;
+        content: string | { type: string; text?: string; image_url?: { url: string } }[];
+      }[]
+    )
+      .filter((m) => m.role === "user")
+      .map((m) => {
+        if (typeof m.content === "string") return { text: m.content, images: [] };
+        const images = m.content
+          .filter((p) => p.type === "image_url")
+          .map((p) => {
+            const match = /^data:([^;]+);base64,(.*)$/.exec(p.image_url?.url ?? "");
+            return { mime: match?.[1] ?? "", data: match?.[2] ?? "" };
+          });
+        return {
+          text: m.content
+            .filter((p) => p.type === "text")
+            .map((p) => p.text)
+            .join(""),
+          images,
+        };
+      }),
 };
 
 /** The Anthropic Messages wire format. */
+type AnthropicBlock = { type: string; text?: string; source?: { type: string; media_type: string; data: string } };
 const ev = (type: string, data: Record<string, unknown>) =>
   `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
 export const anthropicWire: WireFormat = {
@@ -301,4 +357,20 @@ export const anthropicWire: WireFormat = {
         .map((b) => ({ id: b.tool_use_id ?? "", content: String(b.content) })),
     };
   },
+  userTurns: (body) =>
+    (body.messages as { role: string; content: string | AnthropicBlock[] }[])
+      .filter((m) => m.role === "user")
+      .map((m) => {
+        if (typeof m.content === "string") return { text: m.content, images: [] };
+        const images = m.content
+          .filter((b) => b.type === "image" && b.source?.type === "base64")
+          .map((b) => ({ mime: b.source?.media_type ?? "", data: b.source?.data ?? "" }));
+        return {
+          text: m.content
+            .filter((b) => b.type === "text")
+            .map((b) => b.text)
+            .join(""),
+          images,
+        };
+      }),
 };

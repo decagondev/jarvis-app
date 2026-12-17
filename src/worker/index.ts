@@ -5,6 +5,7 @@ import { containerMiddleware } from "./middleware/container";
 import { dbMiddleware } from "./middleware/db";
 import { adminRoutes } from "./modules/admin/admin.routes";
 import { assistantsRoutes } from "./modules/assistants/assistants.routes";
+import { attachmentsRoutes } from "./modules/attachments/attachments.routes";
 import { configRoutes, meRoutes } from "./modules/auth/auth.routes";
 import { chatRoutes } from "./modules/chat/chat.routes";
 import { connectionsRoutes } from "./modules/connections/connections.routes";
@@ -36,6 +37,7 @@ const apiRoutes = app
   .route("/connections", connectionsRoutes)
   .route("/chat", chatRoutes)
   .route("/conversations", conversationsRoutes)
+  .route("/attachments", attachmentsRoutes)
   .route("/assistants", assistantsRoutes)
   .route("/memories", memoriesRoutes)
   .route("/web", webRoutes)

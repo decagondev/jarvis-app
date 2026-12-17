@@ -8,7 +8,9 @@ import { gzipSync } from "node:zlib";
 
 // S41 raised the shell from 76 to 80 kB for natural speech (about 4 kB: text normalisation, spoken notes and the
 // block-aware chunker), deliberately: it runs on every spoken reply, so it isn't worth loading on demand.
-export const BUDGETS = { entry: 136_000, shell: 80_000 };
+// S44 raised it to 82 kB for attachments (about 1.5 kB): the composer's attach button, paste and drop, and sending
+// files with a turn. The file checks, downscaling, vision table, chips and thumbnails all load on demand.
+export const BUDGETS = { entry: 136_000, shell: 82_000 };
 
 const gz = (file) => gzipSync(readFileSync(file)).length;
 

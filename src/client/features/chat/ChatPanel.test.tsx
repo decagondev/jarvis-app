@@ -278,3 +278,86 @@ describe("chat (S09)", () => {
     expect(screen.getByRole("link", { name: "Start a new conversation" }).getAttribute("href")).toBe("/");
   });
 });
+
+describe("attachments (S44)", () => {
+  const pick = (files: File[]) => {
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no file input");
+    Object.defineProperty(input, "files", { value: files, configurable: true });
+    fireEvent.change(input);
+  };
+
+  it("attaches a picked file as a chip, sends it with the message and shows it in the transcript", async () => {
+    const calls: ChatRequestBody[] = [];
+    renderPanel(scripted(reply("A plan."), { calls }));
+    fireEvent.click(screen.getByRole("button", { name: "Attach an image or file" }));
+    pick([new File(["# Plan"], "plan.md", { type: "text/markdown" })]);
+    const chips = await screen.findByRole("list", { name: "Attachments" });
+    expect(within(chips).getByText("plan.md")).toBeTruthy();
+    send("Summarise this");
+    await screen.findByText("A plan.");
+    expect(calls[0]).toEqual({
+      content: "Summarise this",
+      attachments: [{ kind: "text", name: "plan.md", text: "# Plan" }],
+    });
+    expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
+    const sent = screen.getByRole("list", { name: "Attached" });
+    expect(within(sent).getByText("plan.md")).toBeTruthy();
+  });
+
+  it("removes a chip, says why a file can't be attached, and sends attachments alone with a short question", async () => {
+    const calls: ChatRequestBody[] = [];
+    renderPanel(scripted(reply("Read it."), { calls }));
+    pick([new File(["a"], "a.md", { type: "text/markdown" }), new File(["x"], "clip.mp4", { type: "video/mp4" })]);
+    expect((await screen.findByRole("alert")).textContent).toContain("clip.mp4 can't be attached");
+    pick([new File(["b"], "b.csv", { type: "text/csv" })]);
+    await screen.findByText("b.csv");
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.md" }));
+    expect(screen.queryByText("a.md")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("Read it.");
+    expect(calls[0]).toEqual({
+      content: "Please take a look at this file.",
+      attachments: [{ kind: "text", name: "b.csv", text: "b" }],
+    });
+  });
+
+  it("pastes a file from the clipboard", async () => {
+    renderPanel(scripted(reply("ok")));
+    const box = screen.getByLabelText("Message Jarvis");
+    fireEvent.paste(box, { clipboardData: { files: [new File(["{}"], "x.json", { type: "application/json" })] } });
+    expect(await screen.findByText("x.json")).toBeTruthy();
+  });
+
+  it("shows a saved message's image and file from the server", async () => {
+    const load: LoadFn = async (id) => ({
+      id,
+      title: "Shot",
+      createdAt: 1,
+      updatedAt: 2,
+      assistantId: null,
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          content: "What's this?",
+          partial: false,
+          modelId: null,
+          providerKind: null,
+          ttftMs: null,
+          createdAt: 1,
+          attachments: [
+            { id: "att1", kind: "image", name: "shot.png", mime: "image/png", size: 10 },
+            { id: "att2", kind: "text", name: "log.txt", mime: "text/plain", size: 3 },
+          ],
+        },
+      ],
+    });
+    renderPanel(scripted(reply("x")), { conversationId: "c1", load });
+    const img = (await screen.findByRole("img", { name: "shot.png" })) as HTMLImageElement;
+    expect(img.getAttribute("src")).toBe("/api/attachments/att1");
+    expect(screen.getByRole("link", { name: "log.txt" }).getAttribute("href")).toBe("/api/attachments/att2");
+    const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
+    expect(results.violations.map((v) => v.id)).toEqual([]);
+  });
+});

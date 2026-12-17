@@ -124,7 +124,17 @@ export function startFakeProvider(port) {
       for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw);
       const lastMessage = body.messages.at(-1);
-      const last = lastMessage?.content ?? "";
+      // S44: a message with images arrives as parts: its text, and each image as a data URL.
+      const parts = Array.isArray(lastMessage?.content) ? lastMessage.content : null;
+      const images = parts
+        ? parts.filter((p) => p.type === "image_url" && p.image_url?.url?.startsWith("data:image/"))
+        : [];
+      const last = parts
+        ? parts
+            .filter((p) => p.type === "text")
+            .map((p) => p.text)
+            .join("")
+        : (lastMessage?.content ?? "");
       const slow = /slow/i.test(last);
       // S27: "overload" makes fake-model answer 429, so an assistant's fallback model takes the turn.
       if (/\boverload\b/i.test(last) && body.model === "fake-model") {
@@ -166,7 +176,16 @@ export function startFakeProvider(port) {
         ? Array.from({ length: 40 }, (_, i) => `word${i}`)
         : lastMessage?.role === "tool"
           ? ["The", "answer", "is", `${last.startsWith("<untrusted_web_content") ? "a fenced page" : last}.`]
-          : ["Hello", "from", "the", "**fake**", "provider.", "You", "said:", JSON.stringify(last)];
+          : /<untrusted_file_content/.test(last) || images.length
+            ? [
+                "I",
+                "see",
+                `${images.length}`,
+                `image${images.length === 1 ? "" : "s"}`,
+                "and",
+                /<untrusted_file_content name="[^"]+">/.test(last) ? "a fenced file." : "no file.",
+              ]
+            : ["Hello", "from", "the", "**fake**", "provider.", "You", "said:", JSON.stringify(last)];
       // S36: "showcase" streams a reply using rich Markdown in small raw chunks, the way real models do.
       const pieces = /\bshowcase\b/i.test(last)
         ? (RICH_REPLY.match(/[\s\S]{1,9}/g) ?? [])

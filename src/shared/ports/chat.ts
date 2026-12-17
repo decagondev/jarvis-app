@@ -5,7 +5,16 @@ export type ChatRole = "system" | "user" | "assistant" | "tool";
 
 export type ToolCall = { id: string; name: string; arguments: string };
 
-export type ChatMessage = { role: ChatRole; content: string; toolCallId?: string; toolCalls?: ToolCall[] };
+/** An image on a user turn (S44): its media type and base64 bytes. Sent only to models that can see. */
+export type ChatImage = { mime: string; data: string };
+
+export type ChatMessage = {
+  role: ChatRole;
+  content: string;
+  toolCallId?: string;
+  toolCalls?: ToolCall[];
+  images?: ChatImage[];
+};
 
 export type ChatRequest = {
   model: string;

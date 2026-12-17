@@ -1,5 +1,5 @@
 import { and, eq, lt, sql } from "drizzle-orm";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { decide, RATE_LIMITS, type RateBucket, rateLimitMessage, windowStart } from "../../shared/limits/rate";
 import { rateLimits } from "../db/schema";
 import type { AuthedEnv, Db } from "../types";
@@ -24,6 +24,26 @@ export async function hit(db: Db, userId: string, bucket: RateBucket, now = Date
       .run();
   }
   return { count, start };
+}
+
+/**
+ * Counts `n` items (attachments, S44) in the user's current window: null when allowed, else a 429 response.
+ */
+export async function limitItems(c: Context<AuthedEnv>, bucket: RateBucket, n: number): Promise<Response | null> {
+  const now = Date.now();
+  let last = { count: 0, start: windowStart(now) };
+  for (let i = 0; i < n; i++) last = await hit(c.get("db"), c.get("user").id, bucket, now);
+  const verdict = decide(last.count, RATE_LIMITS[bucket], last.start, now);
+  if (verdict.ok) return null;
+  c.header("retry-after", String(verdict.retryAfterSec));
+  return c.json(
+    {
+      error: "rate_limited" as const,
+      message: rateLimitMessage(verdict.retryAfterSec),
+      retryAfter: verdict.retryAfterSec,
+    },
+    429,
+  );
 }
 
 /**

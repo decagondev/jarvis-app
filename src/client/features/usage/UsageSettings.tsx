@@ -245,7 +245,11 @@ export function UsageSettings() {
       {data && !empty && (
         <>
           <dl aria-label="Totals" className="m-0 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-            {tile("Turns", count(data.totals.turns))}
+            {tile(
+              "Turns",
+              count(data.totals.turns),
+              data.totals.attachments ? `${count(data.totals.attachments)} attachments sent` : undefined,
+            )}
             {tile("Tokens in / out", `${count(data.totals.inputTokens)} / ${count(data.totals.outputTokens)}`)}
             {tile(
               "Estimated cost",
