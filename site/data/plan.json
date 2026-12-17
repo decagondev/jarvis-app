@@ -1,5 +1,5 @@
 {
-  "snapshot": "2026-12-16",
+  "snapshot": "2026-12-17",
   "stages": [
     {
       "name": "Stage 0 — Plan & Bootstrap",
@@ -47,6 +47,27 @@
         5
       ],
       "gate": "Hardening done, PWA installable, a11y audit clean, docs, screenshots, voice demos and latency pages on the site, v0.1.0 tagged with a GitHub Release."
+    },
+    {
+      "name": "Stage 7 — Rich Replies",
+      "waves": [
+        6
+      ],
+      "gate": "Replies show polished Markdown, syntax-highlighted code in at least 25 languages, Mermaid diagrams and maths, safely for untrusted output and smoothly while streaming; checked in real Chrome in both themes and at phone width."
+    },
+    {
+      "name": "Stage 8 — Natural Voice",
+      "waves": [
+        7
+      ],
+      "gate": "Spoken replies are written for the ear, with code, tables and diagrams mentioned naturally; long replies give the gist with \"keep going\" to continue; Groq voices and voice previews available; before and after transcripts in the devlog."
+    },
+    {
+      "name": "Stage 9 — Release v0.2.0",
+      "waves": [
+        8
+      ],
+      "gate": "Attachments, the conversation library and message actions shipped; v0.2.0 tagged with a GitHub Release, deployed, and shown on the site."
     }
   ],
   "waves": [
@@ -528,6 +549,162 @@
               "issue": 49,
               "url": "https://github.com/decagondev/jarvis-app/issues/49",
               "status": "Done"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "name": "Rich Replies",
+      "description": "Replies rendered the way a developer expects: polished Markdown, syntax-highlighted code, Mermaid diagrams and maths, all safe for untrusted model output and smooth while streaming (S36–S39).",
+      "epics": [
+        {
+          "id": "E13",
+          "title": "Rich Replies",
+          "goal": "Show code, Markdown, diagrams and maths properly in every reply, safely for untrusted model output and without jank while a reply streams.",
+          "issue": 96,
+          "url": "https://github.com/decagondev/jarvis-app/issues/96",
+          "slices": [
+            {
+              "id": "S36",
+              "title": "Markdown Rendering Polish & Streaming-Safe Blocks",
+              "size": "M",
+              "priority": "p0",
+              "issue": 99,
+              "url": "https://github.com/decagondev/jarvis-app/issues/99",
+              "status": "Todo"
+            },
+            {
+              "id": "S37",
+              "title": "Syntax Highlighting for Code Blocks",
+              "size": "M",
+              "priority": "p0",
+              "issue": 100,
+              "url": "https://github.com/decagondev/jarvis-app/issues/100",
+              "status": "Todo"
+            },
+            {
+              "id": "S38",
+              "title": "Mermaid Diagrams in Replies",
+              "size": "M",
+              "priority": "p1",
+              "issue": 101,
+              "url": "https://github.com/decagondev/jarvis-app/issues/101",
+              "status": "Todo"
+            },
+            {
+              "id": "S39",
+              "title": "Maths & Callout Blocks",
+              "size": "S",
+              "priority": "p2",
+              "issue": 102,
+              "url": "https://github.com/decagondev/jarvis-app/issues/102",
+              "status": "Todo"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 7,
+      "name": "Natural Voice",
+      "description": "Spoken replies that sound like a person talking: written for the ear, code and diagrams mentioned naturally, long answers summarised with voice commands to continue, and better voices (S40–S43).",
+      "epics": [
+        {
+          "id": "E14",
+          "title": "Natural Spoken Delivery",
+          "goal": "Make spoken replies sound like a person talking: written for the ear, with code, tables and diagrams mentioned naturally, length under the user's control, and voices worth listening to.",
+          "issue": 97,
+          "url": "https://github.com/decagondev/jarvis-app/issues/97",
+          "slices": [
+            {
+              "id": "S40",
+              "title": "Replies Written for the Ear",
+              "size": "M",
+              "priority": "p0",
+              "issue": 103,
+              "url": "https://github.com/decagondev/jarvis-app/issues/103",
+              "status": "Todo"
+            },
+            {
+              "id": "S41",
+              "title": "Natural Spoken Notes & Text Normalisation",
+              "size": "M",
+              "priority": "p0",
+              "issue": 104,
+              "url": "https://github.com/decagondev/jarvis-app/issues/104",
+              "status": "Todo"
+            },
+            {
+              "id": "S42",
+              "title": "Long Replies: Spoken Summary & Voice Commands",
+              "size": "M",
+              "priority": "p1",
+              "issue": 105,
+              "url": "https://github.com/decagondev/jarvis-app/issues/105",
+              "status": "Todo"
+            },
+            {
+              "id": "S43",
+              "title": "More Natural Voices: Groq Text-to-Speech & Voice Previews",
+              "size": "M",
+              "priority": "p1",
+              "issue": 106,
+              "url": "https://github.com/decagondev/jarvis-app/issues/106",
+              "status": "Todo"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 8,
+      "name": "Daily Driver & v0.2.0",
+      "description": "Image and file attachments, a conversation library, message editing and model comparison, then the v0.2.0 release (S44–S47).",
+      "epics": [
+        {
+          "id": "E15",
+          "title": "Daily Driver",
+          "goal": "The everyday conveniences of a mature assistant: attachments, a conversation library, message actions and the v0.2.0 release.",
+          "issue": 98,
+          "url": "https://github.com/decagondev/jarvis-app/issues/98",
+          "slices": [
+            {
+              "id": "S44",
+              "title": "Image & File Attachments",
+              "size": "L",
+              "priority": "p1",
+              "issue": 107,
+              "url": "https://github.com/decagondev/jarvis-app/issues/107",
+              "status": "Todo"
+            },
+            {
+              "id": "S45",
+              "title": "Conversation Library: Pin, Export & Search in Context",
+              "size": "M",
+              "priority": "p2",
+              "issue": 108,
+              "url": "https://github.com/decagondev/jarvis-app/issues/108",
+              "status": "Todo"
+            },
+            {
+              "id": "S46",
+              "title": "Message Actions: Edit, Regenerate & Compare Models",
+              "size": "M",
+              "priority": "p2",
+              "issue": 109,
+              "url": "https://github.com/decagondev/jarvis-app/issues/109",
+              "status": "Todo"
+            },
+            {
+              "id": "S47",
+              "title": "Release v0.2.0 & Site Refresh",
+              "size": "M",
+              "priority": "p1",
+              "issue": 110,
+              "url": "https://github.com/decagondev/jarvis-app/issues/110",
+              "status": "Todo"
             }
           ]
         }

@@ -158,7 +158,8 @@ describe("progress and stages", () => {
     expect(stages[0]).toMatchObject({ name: "Stage 0 — Plan & Bootstrap", waves: [] });
     expect(stages[1]).toMatchObject({ name: "Stage 1 — Walking Skeleton", waves: [0] });
     expect(stages[2].gate).toMatch(/^Same conversation streamed from at least OpenAI/);
-    expect(stages.length).toBe(7);
+    expect(stages[9]).toMatchObject({ name: "Stage 9 — Release v0.2.0", waves: [8] });
+    expect(stages.length).toBe(10);
   });
 
   it("counts a slice done only when a Completed entry names it", () => {
@@ -246,8 +247,9 @@ describe("built devlog and bugs pages", () => {
     const stage = currentStage(parseStages(read("docs/PRODUCT_ROADMAP.md")), waves);
     const done = waves.reduce((n, w) => n + w.done, 0);
     expect(card).toContain(`<dt>Stage</dt><dd>${stage.name.replace("&", "&amp;")}</dd>`);
-    expect(card).toContain(`<dt>Slices done</dt><dd>${done} of 35</dd>`);
-    expect(card).toContain(`<dt>Waves done</dt><dd>${waves.filter((w) => w.complete).length} of 6</dd>`);
+    const total = waves.reduce((n, w) => n + w.total, 0);
+    expect(card).toContain(`<dt>Slices done</dt><dd>${done} of ${total}</dd>`);
+    expect(card).toContain(`<dt>Waves done</dt><dd>${waves.filter((w) => w.complete).length} of ${waves.length}</dd>`);
     expect(card).toContain('href="/devlog/feed.xml"');
     expect(html.match(/<li class="entry-card">/g).length).toBe(entries.length);
   });
