@@ -2758,3 +2758,52 @@ On Conversational replies, the duplicate notes S40 found are gone: the model's o
 ### Next Up
 - Merge, deploy, live audit, tag `v0.2.0` and publish the Release.
 - Then the **Wave 8 close-out** with the Stage 9 gate and retrospective.
+
+---
+
+## Entry #060 — Wave 8 Close-Out: v0.2.0 Released, Verified and Retrospective
+**Date:** 2026-12-17 | **Slice(s):** Wave 8 close-out (S44–S47) | **Wave:** Wave 8 | **Status:** Completed
+
+### What Was Built
+- **Production runs v0.2.0.** `pnpm run deploy` applied migrations 0019 (attachments), 0020 (library) and 0021 (versions) to the remote D1, deployed `main`, and the smoke test passed ("LIVE and healthy").
+- **The live audit passed** against https://jarvis.tomtarpeydev.workers.dev with the seeded account (`--seeded`): 49 checks, axe on every screen, and no console or page errors.
+- **Live checks:**
+  - health answers 200 with the database connected;
+  - conversations, export and the version switch need a session (401);
+  - public sign-up still answers 403.
+- **`v0.2.0` is tagged** on the release commit and published as a GitHub Release with hand-written notes, under the owner's account. The site's release and changelog pages read it from `CHANGELOG.md`.
+- Every throwaway account was deleted (7 rows), and a count afterwards found none left. Production has one user, the owner.
+
+### Stage 9 exit gate (Release v0.2.0)
+- [x] **Attachments:** images and text files sent only to models that can see them, stored in D1 for their owner only, with type, size and rate checks and the file fenced as untrusted (S44).
+- [x] **Conversation library:** pinned and recent groups, search across every message with highlighted snippets that jump to the message, Markdown and JSON export, and automatic titles that never overwrite a user's own (S45).
+- [x] **Message actions:** edit a sent message, regenerate any reply and keep its versions, regenerate with another model or assistant, and switch versions, with the choice kept on reload and on Worker and browser-direct turns alike (S46).
+- [x] **`v0.2.0` tagged, released, deployed and on the site:** the tour shows the new screens, a demo clip has a reply with code read aloud, the changelog and the release page are generated, and production passed the live audit (S47).
+
+### Retrospective
+- **What went well:**
+  - Loading new UI on demand from the first commit, the change agreed for this wave, held the shell at 81.9 of 82 kB through three feature slices. The one budget raise (80 to 82 kB, S44) paid for the attach button and paste and drop wiring, which have to be on the first screen.
+  - Keeping versions as inactive rows in `messages` (S46) meant history, search and export needed no changes. They already read only active rows.
+  - Mutation checks stayed cheap and kept finding real gaps: 118 mutants across the wave (S44 23, S45 40, S46 55). Every survivor got a test, was simplified away as equivalent, or was kept on purpose as defence in depth and written down.
+  - The tour refresh found a real visual bug (BUG-039, a small diagram scrolling sideways on desktop). Taking screenshots inside the audit keeps doing its job.
+- **What hurt:**
+  - A race in S46 (BUG-038) showed up only when tests ran in a particular order. A refresh that copies state from the last render is a trap when streaming updates are still landing.
+  - The Workers AI allowance ran out again during S47 (RISK-22), so `docs:screenshots` needed a way to skip those flows and keep earlier pictures.
+  - Playwright matches names by substring, so "Conversation" also found "Conversation history". Exact names are now the rule for new audit locators.
+- **If there is a Wave 9:**
+  - The shell has 0.1 kB to spare. Before anything else goes on the first screen, move more of it (the settings tab bodies, the voice orb) behind `lazy()`.
+  - Move library search to FTS5 when a history reaches tens of thousands of messages (RISK-26), and attachment bytes to R2 if D1 nears its limit (RISK-25, ADR 0009).
+  - Let an edit keep the original message's attachments.
+
+### Decisions waiting on the owner
+- **Listen with real speakers and a microphone:** Groq voices, the Brief style, "keep going", "read the code", and then edit and regenerate by voice and keyboard. The automated checks used a recording stand-in for speech.
+- **Real latency numbers:** export usage from Settings → Usage after some real use and run `pnpm site:latency -- <file.csv>`. The latency page still shows the audit's stand-in data, labelled as such.
+- Unchanged from before:
+  - Workers AI's free allowance, and Workers Paid (RISK-22);
+  - the board's visibility;
+  - a backup of the vault key;
+  - an optional `BRAVE_SEARCH_KEY`;
+  - the wake-word models' CC BY-NC-SA licence, which rules out commercial use as they stand.
+
+### Next Up
+- The post-v0.1.0 plan (Waves 6 to 8) is complete. New work starts from the owner's next ideas, added through `scripts/github/roadmap_data.py`.
