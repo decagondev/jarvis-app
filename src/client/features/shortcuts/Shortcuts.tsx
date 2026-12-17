@@ -21,6 +21,23 @@ export function focusMessageBox() {
   requestAnimationFrame(retry);
 }
 
+/** Asks the shell to show the conversations (the drawer on phones) so the search box can take focus. */
+export const SEARCH_CONVERSATIONS_EVENT = "jarvis:search-conversations";
+
+/** Focuses the conversation search box (S45), opening the conversations drawer first on small screens. */
+export function focusConversationSearch() {
+  window.dispatchEvent(new Event(SEARCH_CONVERSATIONS_EVENT));
+  let tries = 0;
+  const retry = () => {
+    const box = document.querySelector<HTMLInputElement>("input[data-conversation-search]");
+    box?.focus();
+    if (!box || document.activeElement !== box) {
+      if (++tries < 20) requestAnimationFrame(retry);
+    } else box.select();
+  };
+  requestAnimationFrame(retry);
+}
+
 /**
  * The app's keyboard layer (S28): global shortcuts, the command palette and the shortcuts help, plus the
  * header button that opens the palette for pointer and touch users.
@@ -58,6 +75,7 @@ export function Shortcuts() {
     else if (action.type === "assistant") switchAssistant(action.id);
     else if (action.type === "theme") save.mutate({ theme: action.theme });
     else if (action.type === "focus-message") focusMessageBox();
+    else if (action.type === "search-conversations") focusConversationSearch();
     else setHelp(true);
   };
   const mac = isMacPlatform();

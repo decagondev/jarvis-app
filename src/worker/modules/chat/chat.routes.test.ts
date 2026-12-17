@@ -139,6 +139,12 @@ describe("POST /api/chat (S09, S11)", () => {
     expect(evs.map((e) => e.event)).toEqual(["meta", "error"]);
     expect(evs[1].data).toMatchObject({ kind: "rate_limit" });
     expect(JSON.stringify(evs)).not.toContain(KEY);
+    // No reply, no new title (S45): the first message's stays.
+    const { conversationId } = evs[0].data as { conversationId: string };
+    expect((await (await call(env, `/api/conversations/${conversationId}`, { cookie })).json()).title).toBe("Hi");
+    const other = await events(await chat(cookie, { content: "hello" }));
+    const id = (other[0].data as { conversationId: string }).conversationId;
+    expect((await (await call(env, `/api/conversations/${id}`, { cookie })).json()).title).toBe("hello");
   });
 
   it("cancels the upstream request when the client disconnects mid-stream", async () => {
@@ -197,6 +203,31 @@ describe("POST /api/chat (S09, S11)", () => {
       ["assistant", "7"],
     ]);
     expect(detail.messages[1]).toMatchObject({ partial: false, modelId: "llama-x", providerKind: "groq" });
+  });
+
+  it("titles a new conversation from its first exchange, once, and never over a rename (S45)", async () => {
+    const { cookie } = await setup();
+    const fetchMock = stubProvider();
+    const first = await events(await chat(cookie, { content: "Could you please list three primes for me?" }));
+    const { conversationId } = first[0].data as { conversationId: string };
+    const title = async () =>
+      (await (await call(env, `/api/conversations/${conversationId}`, { cookie })).json()).title;
+    expect(await title()).toBe("List three primes for me");
+
+    fetchMock.mockImplementation(
+      async () => new Response(openAIWire.reply(["7"]), { headers: { "content-type": "text/event-stream" } }),
+    );
+    await events(await chat(cookie, { conversationId, content: "Now explain quantum gravity" }));
+    expect(await title()).toBe("List three primes for me");
+
+    // A renamed conversation keeps its name, even when its first reply is regenerated.
+    await call(env, `/api/conversations/${conversationId}`, { method: "PATCH", cookie, json: { title: "Mine" } });
+    const second = await events(await chat(cookie, { content: "hello there friend" }));
+    const other = (second[0].data as { conversationId: string }).conversationId;
+    await call(env, `/api/conversations/${other}`, { method: "PATCH", cookie, json: { title: "Named" } });
+    await events(await chat(cookie, { conversationId: other, regenerate: true }));
+    expect(await title()).toBe("Mine");
+    expect((await (await call(env, `/api/conversations/${other}`, { cookie })).json()).title).toBe("Named");
   });
 
   it("regenerate replaces the last reply rather than adding a user message (S11)", async () => {

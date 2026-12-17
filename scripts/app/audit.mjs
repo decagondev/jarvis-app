@@ -232,6 +232,12 @@ async function axe(page, label) {
   check(bad.length === 0, `${label} axe${bad.length ? ` -> ${bad.join("; ")}` : ""}`);
 }
 
+/** A conversation's row action (S45): Pin, Rename, Delete and the exports sit behind its "Actions" button. */
+async function rowAction(page, title, action) {
+  await page.getByRole("button", { name: `Actions for “${title}”` }).click();
+  await page.getByRole("button", { name: `${action} “${title}”` }).click();
+}
+
 async function shot(page, name) {
   if (shotsDir) await page.screenshot({ path: join(shotsDir, `${name}.png`) });
 }
@@ -548,7 +554,7 @@ try {
       );
       await page.getByRole("searchbox", { name: "Search conversations" }).fill("slow");
       await page.waitForFunction(
-        () => document.querySelectorAll('[aria-label="Conversation history"] a').length === 1,
+        () => document.querySelectorAll('[aria-label="Conversation history"] > li').length === 1,
         null,
         { timeout: 10_000 },
       );
@@ -557,7 +563,7 @@ try {
         "search finds the conversation by its message text (and not the other one)",
       );
       await page.getByRole("searchbox", { name: "Search conversations" }).fill("");
-      await history.getByRole("button", { name: "Rename “Hi there”" }).click();
+      await rowAction(page, "Hi there", "Rename");
       const renameDialog = page.getByRole("dialog", { name: "Rename conversation" });
       await renameDialog.getByLabel("Title").fill("Audit chat");
       await renameDialog.getByRole("button", { name: "Save" }).click();
@@ -570,7 +576,7 @@ try {
       await history.getByRole("link", { name: "Audit chat" }).click();
       await convo.getByText(/You said: "One more"/).waitFor();
       check(true, "New conversation clears the stage and the history link reopens the old one");
-      await history.getByRole("button", { name: "Delete “Audit chat”" }).click();
+      await rowAction(page, "Audit chat", "Delete");
       await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
       check(
@@ -615,11 +621,77 @@ try {
       );
       await axe(page, "conversation with attachments");
       await shot(page, `attachments-${scheme}-${width}`);
-      await history.getByRole("button", { name: "Delete “What are these?”" }).click();
+      await rowAction(page, "What are these", "Delete");
       await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
       const gone = (await page.context().request.get(new URL(served.src, page.url()).href)).status();
       check(gone === 404, `deleting the conversation deletes its attachments (${gone})`);
+      // S45: a short automatic title from the first exchange, pinning that survives a reload, search results
+      // with the match marked that open at the message, exports, and search from the command palette.
+      await page.getByLabel("Message Jarvis").fill("Hey Jarvis, could you please summarise the launch plan?");
+      await page.keyboard.press("Enter");
+      await convo.getByText(/You said: "Hey Jarvis, could you please summarise/).waitFor();
+      const titled = history.getByRole("link", { name: "Summarise the launch plan" });
+      await titled.waitFor();
+      check(true, "the first exchange gives the conversation a short automatic title");
+      await rowAction(page, "Summarise the launch plan", "Pin");
+      const pinnedList = page.getByRole("list", { name: "Pinned conversations" });
+      await pinnedList.getByRole("link", { name: "Summarise the launch plan" }).waitFor();
+      await page.reload({ waitUntil: "networkidle" });
+      await pinnedList.getByRole("link", { name: "Summarise the launch plan" }).waitFor();
+      check(true, "a pinned conversation sits in its own group at the top and stays pinned after a reload");
+      await page.getByRole("button", { name: "Actions for “Summarise the launch plan”" }).click();
+      const mdHref = await page
+        .getByRole("link", { name: "Export “Summarise the launch plan” as Markdown" })
+        .getAttribute("href");
+      const md = await page.context().request.get(new URL(mdHref, page.url()).href);
+      const mdText = await md.text();
+      check(
+        md.status() === 200 &&
+          md.headers()["content-disposition"] === 'attachment; filename="summarise-the-launch-plan.md"' &&
+          mdText.startsWith("# Summarise the launch plan\n") &&
+          mdText.includes("## Jarvis · "),
+        `exports the conversation as a Markdown download (${md.status()} ${md.headers()["content-disposition"]})`,
+      );
+      const jsonHref = await page
+        .getByRole("link", { name: "Export “Summarise the launch plan” as JSON" })
+        .getAttribute("href");
+      const exportedJson = await (await page.context().request.get(new URL(jsonHref, page.url()).href)).json();
+      check(
+        exportedJson.title === "Summarise the launch plan" && exportedJson.messages.length === 2,
+        "exports the conversation as JSON",
+      );
+      await axe(page, "conversation actions");
+      await page.getByRole("button", { name: "Actions for “Summarise the launch plan”" }).click();
+      await page.getByRole("link", { name: "New conversation" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      await page.keyboard.press("Control+k");
+      const palette = page.getByRole("dialog", { name: "Commands" });
+      await palette.getByRole("combobox", { name: "Search commands" }).fill("search conv");
+      await page.keyboard.press("Enter");
+      const searchBox = page.getByRole("searchbox", { name: "Search conversations" });
+      await page.waitForFunction(() => document.activeElement?.matches("input[data-conversation-search]"));
+      check(true, "Search conversations in the command palette puts focus in the conversation search");
+      await searchBox.fill("launch");
+      const result = history.getByRole("link", { name: /Summarise the launch plan/ });
+      await result.locator("mark").waitFor();
+      check(
+        (await result.locator("mark").first().textContent())?.toLowerCase() === "launch",
+        "a search result shows the matching words, marked",
+      );
+      await axe(page, "search results");
+      await shot(page, `library-${scheme}-${width}`);
+      await result.click();
+      await page.locator("li[data-found]").waitFor();
+      check(
+        new URL(page.url()).searchParams.has("m") &&
+          (await page.evaluate(() => document.activeElement?.hasAttribute("data-found"))),
+        "opening a result scrolls to the matching message, marks it and moves focus there",
+      );
+      await searchBox.fill("");
+      await rowAction(page, "Summarise the launch plan", "Delete");
+      await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
       // S36: rich Markdown streams in and is drawn properly: code blocks with a language and Copy, tables that
       // scroll inside their own region, task lists, footnotes, and nothing wider than the screen.
       await page.getByLabel("Message Jarvis").fill("Show me the showcase");
@@ -745,7 +817,7 @@ try {
         window.__speech.setDuration(4000);
         window.__speech.clear();
       });
-      await history.getByRole("button", { name: "Delete “Show me the showcase”" }).click();
+      await rowAction(page, "Show me the showcase", "Delete");
       await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
       // S38: every kind of diagram draws in real Chrome, and an invalid one falls back to its source.
@@ -798,7 +870,7 @@ try {
       check(diagramsOverflow <= 0, `wide diagrams scroll inside the reply (${diagramsOverflow}px)`);
       await axe(page, "diagrams");
       await shot(page, `diagrams-${scheme}-${width}`);
-      await history.getByRole("button", { name: "Delete “Show me the diagrams”" }).click();
+      await rowAction(page, "Show me the diagrams", "Delete");
       await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
       // S13: push-to-talk with the talk button, then with the Space bar, then with auto-send off.
@@ -1671,6 +1743,25 @@ try {
       );
       await axe(page, "diagrams (phone, dark)");
       await shot(page, `diagrams-${scheme}-${width}`);
+      // S45 at phone width: the palette's Search conversations opens the drawer with focus in the search box,
+      // and a result's actions fit the screen.
+      await page.keyboard.press("Control+k");
+      await page.getByRole("dialog", { name: "Commands" }).getByRole("combobox").fill("search conv");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.activeElement?.matches("input[data-conversation-search]"));
+      const drawerToggle = page.getByRole("button", { name: "Conversations", exact: true });
+      check(
+        (await drawerToggle.getAttribute("aria-expanded")) === "true",
+        "on a phone, Search conversations opens the drawer with focus in the search box",
+      );
+      await page.getByRole("searchbox", { name: "Search conversations" }).fill("diagrams");
+      await page.getByRole("list", { name: "Conversation history" }).locator("mark").first().waitFor();
+      await page.getByRole("button", { name: "Actions for “Show me the showcase”" }).click();
+      const libraryOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(libraryOverflow <= 0, `search results and row actions fit a phone screen (${libraryOverflow}px)`);
+      await axe(page, "search results (phone, dark)");
+      await shot(page, `library-${scheme}-${width}`);
+      await page.keyboard.press("Escape");
     }
     await page
       .getByRole("button", { name: /sign out/i })

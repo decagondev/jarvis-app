@@ -2609,3 +2609,55 @@ On Conversational replies, the duplicate notes S40 found are gone: the model's o
 ### Next Up
 - **S45: Conversation Library (#108).**
 
+## Entry #057 — S45: Conversation Library (#108)
+**Date:** 2026-12-17 | **Slice(s):** `S45` | **Wave:** Wave 8 | **Status:** Completed
+
+### What Was Built
+- **Pin conversations.** Pinned ones sit in their own "Pinned" group at the top of the sidebar, the most recently pinned first, above a "Recent" group.
+  - The pin is stored on the conversation (migration 0020, `pinned_at`), so it survives reloads and shows on every device.
+  - Pinning doesn't count as using a conversation, so it doesn't move in the recent order.
+- **Search results show where they matched.** Each result shows a short snippet of the first matching message, with the matched words marked.
+  - Opening a result goes to `/c/:id?m=<message>`. The conversation scrolls to that message, outlines it for a moment and moves focus to it, once per result opened.
+  - A title-only match has no snippet. System and tool messages are never searched.
+- **Search from the command palette.** "Search conversations" puts focus in the conversation search. On a phone it opens the conversations drawer first.
+- **Export a conversation** as Markdown or JSON from its row actions, through `GET /api/conversations/:id/export?format=md|json`.
+  - Markdown keeps message text as written, so code, diagrams and maths stay as their source. Each turn is headed "You" or the assistant's name, with the time, and attachments are listed by name.
+  - JSON has each message's role, text, time, model, tools and attachment names, without attachment bytes.
+  - Downloads are owner-only, `private, no-store` and `nosniff`, with a file name made from the title.
+- **Short automatic titles.** The first reply titles the conversation from the exchange: the subject of the first message without greetings or "can you", at most seven words and 48 characters.
+  - When the message says almost nothing ("hi"), the reply's first heading or sentence is used.
+  - Renaming sets `title_custom`, and automatic titles never replace a name the user chose. This works for server and browser-direct turns.
+- **Row actions.** Each sidebar row has one "Actions for …" button (a disclosure, `aria-expanded`) for Pin, Rename, Markdown, JSON and Delete, so rows stay one line at 360 px.
+
+### Key Decisions & Trade-offs
+- **A heuristic title, not a model call.** A model would title better, but it would cost a request per conversation and send the first message to a provider again. The heuristic is instant and free, and covers the common shapes. A rename always wins.
+- **The snippet query uses SQLite's bare-column rule:** `min(created_at)` grouped by conversation returns the first matching message in one query. Scanning with `LIKE` is fine at personal scale. RISK-26 notes when that would change.
+- **A disclosure, not a menu.** A disclosure needs no focus management or roving keys, works the same with touch, and costs less in the shell than a menu component. The shell is at 81.8 of 82 kB, so S46 has to lazy-load its additions.
+
+### Gotchas / Friction
+- **The audit's conversation count included the export links** once each row had them, so the count of "links in the history list" doubled. The audit now counts rows instead.
+- **The row actions stayed open after Rename,** so the audit found "Audit chat" three times (the title and both export links). Choosing Rename or Delete now closes the actions (BUG-037).
+- **Auto titles changed one audit name:** "What are these?" is now titled "What are these".
+
+### Verification
+- Gate green, with tests for:
+  - titles, snippets, file names and both export formats;
+  - routes: pin order and unpinning, pinning not touching `updatedAt`, IDOR on pin and export, empty changes refused, snippets from the first match only, system and tool messages excluded, export headers, and the assistant's name in Markdown;
+  - auto titles on server and browser-direct turns: only the first reply, never over a rename, and not from an empty or failed reply;
+  - the sidebar's groups, actions, snippet marks and links, with axe;
+  - the chat scrolling to, marking and focusing the matched message once;
+  - the palette command, focus retry and drawer opening on phones;
+  - the router's query-string navigation.
+- 40 mutation checks: 39 caught. The survivor is the user-id condition on the snippet query, which is defence in depth (results are already limited to the caller's conversations), so it was kept deliberately. The first run's eight survivors each got a test.
+- `pnpm app:audit -- --no-workers-ai` passed with 167 checks. New checks in real Chrome:
+  - the automatic title appears;
+  - a pin survives a reload;
+  - the Markdown and JSON exports download;
+  - the palette focuses search;
+  - a result's match is marked and opens at the message;
+  - at 360 px, the palette opens the drawer, and results and actions fit with no overflow;
+  - axe passes on the actions and on search results in both themes.
+- **Bundle:** entry 134.9 of 136 kB, shell 81.8 of 82 kB.
+
+### Next Up
+- **S46: Message Actions (#109).**

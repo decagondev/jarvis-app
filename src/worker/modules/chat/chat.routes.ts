@@ -190,7 +190,8 @@ export const chatRoutes = new Hono<AuthedEnv>()
         try {
           // Saved and counted against the model that actually answered.
           const used = chain.current();
-          await saveReply(repo, turn.conversation.id, used, outcome);
+          const first = body.content && !turn.history.some((m) => m.role === "assistant");
+          await saveReply(repo, turn.conversation.id, used, outcome, first ? body.content : undefined);
           // Every turn that produced something is counted (S26), stopped ones included: the tokens were used.
           if (outcome.text.trim() || outcome.tools.length || outcome.usage) {
             await recordChatUsage(db, userId, {

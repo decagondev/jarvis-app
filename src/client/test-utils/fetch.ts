@@ -120,9 +120,15 @@ export function stubApi(
     const one = url.pathname.match(/^\/api\/conversations\/([^/]+)$/);
     if (one && method === "PATCH") {
       const body = JSON.parse(String(init?.body ?? (input instanceof Request ? await input.text() : "{}")));
-      const title = String(body.title ?? "").trim();
-      if (!title) return Response.json({ error: "invalid" }, { status: 400 });
-      conversations = conversations.map((c) => (c.id === one[1] ? { ...c, title } : c));
+      const title = body.title === undefined ? undefined : String(body.title).trim();
+      if (title === "" || (title === undefined && body.pinned === undefined))
+        return Response.json({ error: "invalid" }, { status: 400 });
+      conversations = conversations.map((c) =>
+        c.id === one[1]
+          ? { ...c, ...(title ? { title } : {}), ...(body.pinned !== undefined ? { pinned: body.pinned } : {}) }
+          : c,
+      );
+      conversations.sort((a, b) => Number(b.pinned) - Number(a.pinned));
       return Response.json(conversations.find((c) => c.id === one[1]));
     }
     if (one && method === "DELETE") {

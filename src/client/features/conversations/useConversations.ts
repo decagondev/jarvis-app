@@ -41,6 +41,23 @@ export function useRenameConversation() {
   });
 }
 
+/** Pins a conversation to the top of the list, or unpins it (S45); the list updates straight away. */
+export function usePinConversation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, pinned }: { id: string; pinned: boolean }) => {
+      const res = await api.api.conversations[":id"].$patch({ param: { id }, json: { pinned } });
+      if (!res.ok) throw new Error(`${pinned ? "Pinning" : "Unpinning"} failed (${res.status}).`);
+      return res.json();
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: CONVERSATIONS_KEY }),
+  });
+}
+
+/** Where a conversation's export downloads from (S45). */
+export const exportUrl = (id: string, format: "md" | "json") =>
+  `/api/conversations/${encodeURIComponent(id)}/export?format=${format}`;
+
 export function useDeleteConversation() {
   const qc = useQueryClient();
   return useMutation({

@@ -246,6 +246,10 @@ export const conversations = sqliteTable(
     /** The assistant the conversation was started with (S22); kept as a plain id so deleting it keeps history. */
     assistantId: text("assistant_id"),
     title: text("title").notNull(),
+    /** Set once the user renames it, so automatic titles leave it alone (S45). */
+    titleCustom: integer("title_custom", { mode: "boolean" }).notNull().default(false),
+    /** When it was pinned to the top of the list; null when it isn't (S45). */
+    pinnedAt: integer("pinned_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },

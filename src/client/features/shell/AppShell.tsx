@@ -4,7 +4,7 @@ import { Link, matchPath, navigate, usePathname } from "../../lib/router";
 import type { SessionUser } from "../auth/auth-service";
 import { isSettingsTab, SettingsPage } from "../settings/SettingsPage";
 import { useApplySavedTheme } from "../settings/theme";
-import { Shortcuts } from "../shortcuts/Shortcuts";
+import { SEARCH_CONVERSATIONS_EVENT, Shortcuts } from "../shortcuts/Shortcuts";
 import { AssistantStage } from "../stage/AssistantStage";
 import { TimersProvider } from "../tools/timers";
 import { Sidebar } from "./Sidebar";
@@ -42,6 +42,15 @@ export function AppShell({ user, onSignOut }: { user: SessionUser; onSignOut: ()
     if (pathname === "/settings" || (settings && !isSettingsTab(settings.tab)))
       navigate("/settings/providers", { replace: true });
   }, [pathname, settings]);
+
+  // "Search conversations" from the palette (S45): on phones the list is in the drawer, so open it.
+  useEffect(() => {
+    const onSearch = () => {
+      if (!window.matchMedia?.("(min-width: 768px)").matches) setDrawerOpen(true);
+    };
+    window.addEventListener(SEARCH_CONVERSATIONS_EVENT, onSearch);
+    return () => window.removeEventListener(SEARCH_CONVERSATIONS_EVENT, onSearch);
+  }, []);
 
   // Close the mobile drawer whenever the route changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger, not a value used inside

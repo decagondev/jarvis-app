@@ -240,6 +240,7 @@ describe("chat (S09)", () => {
       createdAt: 1,
       updatedAt: 2,
       assistantId: null,
+      pinned: false,
       messages: [
         {
           id: "u1",
@@ -270,6 +271,84 @@ describe("chat (S09)", () => {
     send("Anywhere else?");
     expect(await screen.findByText("Porto too")).toBeTruthy();
     expect(calls[0]).toEqual({ conversationId: "c9", content: "Anywhere else?" });
+  });
+
+  it("opens a search result at the matching message: scrolled to, marked for a moment and focused (S45)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, opts?: boolean | ScrollIntoViewOptions) {
+      if (typeof opts === "object" && opts.block === "center") scrolled.push(this.id);
+    };
+    window.history.replaceState(null, "", "/c/c9?m=u1");
+    const msg = (id: string, role: "user" | "assistant", content: string) => ({
+      id,
+      role,
+      content,
+      partial: false,
+      modelId: null,
+      providerKind: null,
+      ttftMs: null,
+      createdAt: 1,
+    });
+    const load: LoadFn = async (id) => ({
+      id,
+      title: "Trip",
+      createdAt: 1,
+      updatedAt: 2,
+      assistantId: null,
+      pinned: false,
+      messages: [msg("u1", "user", "Where to?"), msg("a1", "assistant", "Lisbon")],
+    });
+    try {
+      renderPanel(scripted(reply("Porto")), { conversationId: "c9", load });
+      await screen.findByText("Lisbon");
+      const found = document.getElementById("m-u1");
+      await waitFor(() => expect(found?.hasAttribute("data-found")).toBe(true));
+      expect(scrolled).toEqual(["m-u1"]);
+      expect(document.activeElement).toBe(found);
+      expect(document.getElementById("m-a1")?.hasAttribute("data-found")).toBe(false);
+      // Once only: more messages don't scroll back to it.
+      send("And then?");
+      await screen.findByText("Porto");
+      expect(scrolled).toEqual(["m-u1"]);
+      act(() => {
+        vi.advanceTimersByTime(2600);
+      });
+      expect(found?.hasAttribute("data-found")).toBe(false);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      vi.useRealTimers();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("ignores a message id that isn't in the conversation", async () => {
+    window.history.replaceState(null, "", "/c/c9?m=nope");
+    const load: LoadFn = async (id) => ({
+      id,
+      title: "Trip",
+      createdAt: 1,
+      updatedAt: 2,
+      assistantId: null,
+      pinned: false,
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          content: "Where to?",
+          partial: false,
+          modelId: null,
+          providerKind: null,
+          ttftMs: null,
+          createdAt: 1,
+        },
+      ],
+    });
+    renderPanel(scripted([]), { conversationId: "c9", load });
+    await screen.findByText("Where to?");
+    expect(document.querySelector("[data-found]")).toBeNull();
+    window.history.replaceState(null, "", "/");
   });
 
   it("explains a conversation that no longer exists (S11)", async () => {
@@ -336,6 +415,7 @@ describe("attachments (S44)", () => {
       createdAt: 1,
       updatedAt: 2,
       assistantId: null,
+      pinned: false,
       messages: [
         {
           id: "u1",

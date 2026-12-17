@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it } from "vitest";
 import * as schema from "../../db/schema";
 import { call, createTestEnv, signUp, type TestEnv } from "../../test-utils/api";
+import { assistantsRepo } from "../assistants/assistants.repo";
 import { conversationsRepo } from "./conversations.repo";
 
 let env: TestEnv;
@@ -24,6 +25,127 @@ async function seed() {
   const b1 = await repo.create(bob.userId, "Bob's secrets");
   return { ada, bob, a1, a2, b1, repo };
 }
+
+describe("the conversation library (S45)", () => {
+  const patch = (cookie: string, id: string, json: unknown) =>
+    call(env, `/api/conversations/${id}`, { method: "PATCH", cookie, json });
+  const ids = async (cookie: string, q = "") =>
+    (await (await call(env, `/api/conversations${q ? `?q=${encodeURIComponent(q)}` : ""}`, { cookie })).json()).map(
+      (c: { id: string }) => c.id,
+    );
+
+  it("pins to the top, most recently pinned first, and unpins, without counting as use", async () => {
+    const { ada, a1, a2, repo } = await seed();
+    const a3 = await repo.create(ada.userId, "Third");
+    await repo.touch(a3.id, new Date(Date.now() + 30_000));
+    await repo.touch(a2.id, new Date(Date.now() + 20_000));
+    await repo.touch(a1.id, new Date(Date.now() + 10_000));
+    expect(await ids(ada.cookie)).toEqual([a3.id, a2.id, a1.id]);
+
+    const pinned = await patch(ada.cookie, a1.id, { pinned: true });
+    expect(pinned.status).toBe(200);
+    const body = await pinned.json();
+    expect(body).toMatchObject({ id: a1.id, pinned: true, title: "Planning a trip" });
+    expect(await ids(ada.cookie)).toEqual([a1.id, a3.id, a2.id]);
+    // The newest pin goes on top, even above a conversation used more recently.
+    await patch(ada.cookie, a1.id, { pinned: false });
+    await patch(ada.cookie, a2.id, { pinned: true });
+    await new Promise((r) => setTimeout(r, 5));
+    await patch(ada.cookie, a1.id, { pinned: true });
+    expect(await ids(ada.cookie)).toEqual([a1.id, a2.id, a3.id]);
+    const list = await (await call(env, "/api/conversations", { cookie: ada.cookie })).json();
+    expect(list.map((c: { pinned: boolean }) => c.pinned)).toEqual([true, true, false]);
+
+    expect((await (await patch(ada.cookie, a2.id, { pinned: false })).json()).pinned).toBe(false);
+    expect(await ids(ada.cookie)).toEqual([a1.id, a3.id, a2.id]);
+  });
+
+  it("keeps the recent order when pinning: pinning doesn't touch updatedAt", async () => {
+    const { ada, a1 } = await seed();
+    const before = (await (await call(env, `/api/conversations/${a1.id}`, { cookie: ada.cookie })).json()).updatedAt;
+    await new Promise((r) => setTimeout(r, 5));
+    const after = (await (await patch(ada.cookie, a1.id, { pinned: true })).json()).updatedAt;
+    expect(after).toBe(before);
+    const renamed = await (await patch(ada.cookie, a1.id, { title: "New name", pinned: false })).json();
+    expect(renamed).toMatchObject({ title: "New name", pinned: false });
+    expect(renamed.updatedAt).toBeGreaterThan(before);
+  });
+
+  it("refuses an empty change and never pins another user's conversation (IDOR)", async () => {
+    const { ada, bob, b1 } = await seed();
+    expect((await patch(ada.cookie, b1.id, {})).status).toBe(400);
+    expect((await patch(ada.cookie, b1.id, { pinned: "yes" })).status).toBe(400);
+    expect((await patch(ada.cookie, b1.id, { pinned: true })).status).toBe(404);
+    const bobs = await (await call(env, "/api/conversations", { cookie: bob.cookie })).json();
+    expect(bobs[0]).toMatchObject({ id: b1.id, pinned: false });
+  });
+
+  it("returns the first matching message with a snippet, and none for a title-only match", async () => {
+    const { ada, a1, a2, repo } = await seed();
+    await repo.addMessage({ conversationId: a1.id, role: "user", content: "Is LISBON busy in May too?" });
+    const res = await (await call(env, "/api/conversations?q=lisbon", { cookie: ada.cookie })).json();
+    expect(res).toHaveLength(1);
+    const first = (await repo.messages(a1.id)).find((m) => m.content.startsWith("Try"));
+    expect(res[0].match).toEqual({ messageId: first?.id, snippet: "Try Lisbon_100% sunny", start: 4, length: 6 });
+
+    const titleOnly = await (await call(env, "/api/conversations?q=recipes", { cookie: ada.cookie })).json();
+    expect(titleOnly.map((c: { id: string }) => c.id)).toEqual([a2.id]);
+    expect(titleOnly[0]).not.toHaveProperty("match");
+    const plainList = await (await call(env, "/api/conversations", { cookie: ada.cookie })).json();
+    expect(plainList.some((c: object) => "match" in c)).toBe(false);
+  });
+
+  it("never matches system or tool messages, nor another user's messages", async () => {
+    const { ada, bob, b1, repo } = await seed();
+    await repo.addMessage({ conversationId: b1.id, role: "user", content: "zebra secrets" });
+    const a3 = await repo.create(ada.userId, "Quiet");
+    await repo.addMessage({ conversationId: a3.id, role: "user", content: "hello" });
+    await repo.addMessage({ conversationId: a3.id, role: "tool" as never, content: "zebra tool output" });
+    await repo.addMessage({ conversationId: a3.id, role: "user", content: "a zebra appears" });
+    const res = await (await call(env, "/api/conversations?q=zebra", { cookie: ada.cookie })).json();
+    expect(res.map((c: { id: string }) => c.id)).toEqual([a3.id]);
+    expect(res[0].match.snippet).toBe("a zebra appears");
+    expect(await ids(bob.cookie, "zebra")).toEqual([b1.id]);
+  });
+
+  it("exports Markdown and JSON as downloads, only for the owner", async () => {
+    const { ada, bob, a1 } = await seed();
+    await patch(ada.cookie, a1.id, { title: "Lisbon: in May!" });
+    const md = await call(env, `/api/conversations/${a1.id}/export`, { cookie: ada.cookie });
+    expect(md.status).toBe(200);
+    expect(md.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(md.headers.get("content-disposition")).toBe('attachment; filename="lisbon-in-may.md"');
+    expect(md.headers.get("cache-control")).toBe("private, no-store");
+    expect(md.headers.get("x-content-type-options")).toBe("nosniff");
+    const text = await md.text();
+    expect(text.startsWith("# Lisbon: in May!\n")).toBe(true);
+    expect(text).toContain("Where should I go in May?");
+    expect(text).toContain("## Jarvis · ");
+
+    const json = await call(env, `/api/conversations/${a1.id}/export?format=json`, { cookie: ada.cookie });
+    expect(json.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect(json.headers.get("content-disposition")).toBe('attachment; filename="lisbon-in-may.json"');
+    const data = await json.json();
+    expect(data.messages.map((m: { content: string }) => m.content)).toEqual([
+      "Where should I go in May?",
+      "Try Lisbon_100% sunny",
+    ]);
+
+    expect((await call(env, `/api/conversations/${a1.id}/export?format=pdf`, { cookie: ada.cookie })).status).toBe(400);
+    expect((await call(env, `/api/conversations/${a1.id}/export`, { cookie: bob.cookie })).status).toBe(404);
+    expect((await call(env, `/api/conversations/${a1.id}/export`)).status).toBe(401);
+  });
+
+  it("names the assistant in the Markdown export", async () => {
+    const { ada, repo } = await seed();
+    const db = drizzle(env.DB as never, { schema });
+    const assistant = await assistantsRepo(db).create(ada.userId, { name: "Ada Bot", systemPrompt: "Be brief." });
+    const conv = await repo.create(ada.userId, "Named", assistant.id);
+    await repo.addMessage({ conversationId: conv.id, role: "assistant", content: "Hello" });
+    const text = await (await call(env, `/api/conversations/${conv.id}/export`, { cookie: ada.cookie })).text();
+    expect(text).toContain(`## ${assistant.name} · `);
+  });
+});
 
 describe("/api/conversations (S11)", () => {
   it("lists only the caller's conversations, newest first", async () => {
@@ -163,6 +285,29 @@ describe("/api/conversations (S11)", () => {
         { role: "assistant", content: "Porto" },
         { role: "user", content: "And after?" },
       ]);
+    });
+
+    it("titles the conversation from the first saved reply, unless it was renamed (S45)", async () => {
+      const { ada } = await seed();
+      const title = async (id: string) =>
+        (await (await call(env, `/api/conversations/${id}`, { cookie: ada.cookie })).json()).title;
+      const a = (await (await turn(ada.cookie, { content: "hi" })).json()).conversation.id;
+      await save(ada.cookie, a, { ...REPLY, content: "## Saying hello\n\nHi!" });
+      expect(await title(a)).toBe("Saying hello");
+      await turn(ada.cookie, { conversationId: a, content: "Tell me about whales" });
+      await save(ada.cookie, a, REPLY);
+      expect(await title(a)).toBe("Saying hello");
+
+      const b = (await (await turn(ada.cookie, { content: "hi" })).json()).conversation.id;
+      await call(env, `/api/conversations/${b}`, { method: "PATCH", cookie: ada.cookie, json: { title: "Kept" } });
+      await save(ada.cookie, b, { ...REPLY, content: "## Saying hello" });
+      expect(await title(b)).toBe("Kept");
+
+      // A reply with no text (only tools) leaves the first-message title.
+      const c = (await (await turn(ada.cookie, { content: "hi" })).json()).conversation.id;
+      const run = { id: "t1", name: "set_timer", runs: "client", ok: true, args: null, summary: "Set" };
+      await save(ada.cookie, c, { ...REPLY, content: "", tools: [run] });
+      expect(await title(c)).toBe("hi");
     });
 
     it("regenerate drops the last reply", async () => {

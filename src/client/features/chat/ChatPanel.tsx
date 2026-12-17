@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { codeForSpeech, lastCodeBlock } from "../../../shared/speech/code-speech";
 import { type VoiceCommand, voiceCommand } from "../../../shared/speech/voice-commands";
-import { Link } from "../../lib/router";
+import { Link, useSearchParam } from "../../lib/router";
 import { reportFirstAudio } from "../../lib/usage-client";
 import { VoiceSessionController } from "../../voice/session-controller";
 import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
@@ -86,6 +86,27 @@ function Conversation({
   useEffect(() => {
     if (lastText >= 0) endRef.current?.scrollIntoView?.({ block: "end" });
   }, [lastText]);
+
+  // A search result opens the conversation at the message that matched (S45): scrolled to, marked for a
+  // moment and focused, once per result opened.
+  const target = useSearchParam("m");
+  const reached = useRef<string | null>(null);
+  const [marked, setMarked] = useState<string | null>(null);
+  const loaded = chat.messages.length;
+  useEffect(() => {
+    if (!target || reached.current === target || !loaded) return;
+    const el = document.getElementById(`m-${target}`);
+    if (!el) return;
+    reached.current = target;
+    el.scrollIntoView?.({ block: "center" });
+    el.focus({ preventScroll: true });
+    setMarked(target);
+  }, [target, loaded]);
+  useEffect(() => {
+    if (!marked) return;
+    const timer = setTimeout(() => setMarked(null), 2500);
+    return () => clearTimeout(timer);
+  }, [marked]);
 
   // S17: read the reply aloud while it streams, sentence by sentence, if the user's setting says so.
   const { live, speak } = speaker;
@@ -267,7 +288,13 @@ function Conversation({
               className="mx-auto m-0 flex w-full max-w-3xl list-none flex-col gap-6 p-4 sm:p-6"
             >
               {chat.messages.map((m, i) => (
-                <li key={m.id} className={m.role === "user" ? "self-end" : "self-stretch"}>
+                <li
+                  key={m.id}
+                  id={`m-${m.id}`}
+                  tabIndex={-1}
+                  data-found={marked === m.id ? "" : undefined}
+                  className={`${m.role === "user" ? "self-end" : "self-stretch"} rounded-lg outline-none data-[found]:ring-2 data-[found]:ring-accent data-[found]:ring-offset-4 data-[found]:ring-offset-canvas`}
+                >
                   <h2 className="sr-only">{m.role === "user" ? "You said" : "Jarvis replied"}</h2>
                   {m.role === "user" ? (
                     <div className="flex flex-col items-end gap-2">
