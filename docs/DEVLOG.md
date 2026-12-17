@@ -2004,3 +2004,57 @@ The service worker controlled the page after one load. Cache Storage held the sh
 
 ### Next Up
 - The delivery plan is complete. New work starts as new slices in `scripts/github/roadmap_data.py`.
+
+---
+
+## Entry #046 — S36: Markdown Rendering Polish & Streaming-Safe Blocks (#99)
+**Date:** 2026-12-17 | **Slice(s):** `S36` | **Wave:** Wave 6 | **Status:** Completed
+
+### What Was Built
+- **Replies are drawn block by block** (`MarkdownView`). The Markdown is split into its top-level blocks, and each block's sanitised HTML is cached by its source. While a reply streams, only the last block or two re-render; the others keep their DOM nodes.
+- **Code blocks are components.** Each has a header with the language's name (`ts` shows as TypeScript, `ps1` as PowerShell) and a Copy button. The button copies just that block's code and announces "Copied". The header is marked `data-no-speak`, so the spoken-sentence highlight never lands on it. This is the hook S37's highlighting and S38's diagrams build on.
+- **Fuller Markdown:**
+  - headings with a proper scale;
+  - nested lists;
+  - read-only task lists, labelled "Done" or "Not done";
+  - rules and strikethrough;
+  - tables with a header row, inside a focusable, labelled region that scrolls sideways;
+  - footnotes, numbered in the order they're defined and listed at the end of the reply.
+- **Streaming-safe:**
+  - an unclosed code fence shows as a code block straight away;
+  - a table's lone header row is held back until the next line arrives, so it doesn't flash up as a paragraph first;
+  - a finished reply renders exactly like a fresh render of the same text (tested).
+- **The audit's fake provider has a "showcase" reply.** It streams rich Markdown in 9-character pieces, the way real models send it. S37–S39 add their blocks to it.
+
+### Key Decisions & Trade-offs
+- **Footnotes are plain numbers, not links.** Anchors would need ids unique across every reply on the page. The numbered list is right under the reply.
+- **The cache forgets old versions.** Every streamed update changes the last block, so the cache keeps only the blocks still in the reply. Without pruning, a long reply would keep every partial copy of its last paragraph.
+- **One sanitiser.** The new renderer hooks (task list boxes, footnotes, table wrapper) go through the same Marked instance. Raw HTML is still escaped, and only http(s) and mailto links survive, footnote text included.
+
+### Gotchas / Friction
+- **BUG-033:** axe failed the first rich reply. A wide code block couldn't be scrolled from the keyboard (a latent issue: no earlier audit reply had code wider than the screen), task list boxes had no label, and the Copy button's `aria-label` hid its visible text.
+- **BUG-034:** looking at the audit's screenshot showed that lists in replies had no bullets or numbers. Tailwind's base styles remove them, and the reply styles never put them back. This dates from S11 and is likely part of why replies looked unformatted. The audit now checks the computed list markers.
+- **The Workers AI daily allowance ran out mid-slice (RISK-22).** After several audit runs, Workers AI answered 429: "you have used up your daily free allocation of 10,000 neurons". It resets at 00:00 UTC, and production's Workers AI voices are down until then too. `pnpm app:audit -- --no-workers-ai` now skips only the S14–S21 voice round trips and says so in its summary.
+- Table cells broke words mid-word at phone width ("Lang uage"), inheriting the message's break-anywhere wrapping. Cells now wrap between words, and the table scrolls.
+- The accessible name of `Copy<span> Python code</span>` came out as "CopyPython code", because name computation trims the hidden span's leading space. The space now sits in the visible text.
+
+### Verification
+- Gate green. New tests cover:
+  - headings, lists, task lists, quotes, rules and strikethrough;
+  - the table region;
+  - footnote numbering, undefined references, and footnotes that try to inject HTML or `javascript:` links;
+  - code blocks' language, text and closed state;
+  - streamed output against a fresh render;
+  - incremental rendering and cache pruning;
+  - the table hold-back;
+  - language labels;
+  - the Copy button and its announcement;
+  - unchanged blocks keeping their DOM nodes;
+  - the highlight skipping code headers.
+- 8 mutation checks, all caught: the HTML escape, undefined footnotes, cache use, cache pruning, the fence-closed flag, the hold-back, the table wrapper and the no-speak filter.
+- `pnpm app:audit` passed in full (164 checks) before the allowance ran out. After the last CSS change it passed again with `--no-workers-ai` (132 checks, the S14–S21 section reported as skipped).
+  - **Light pass (1280 px):** the showcase reply streamed in. The audit checked code languages, Copy (read back from the real clipboard), the table region, task lists, footnotes, strikethrough and list markers, that nothing was wider than the page, and axe on the reply.
+  - **Dark pass (360 px):** the same reply, checked for fit and with axe. The screenshots were looked at in both themes.
+
+### Next Up
+- **S37:** syntax highlighting for code blocks.

@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ToolRun } from "../../../shared/ports/tools";
 import { TOOL_LABELS } from "../../../shared/tools/ids";
 import { isToolId } from "../../../shared/tools/registry";
-import { renderMarkdown } from "../../lib/markdown";
 import { Link } from "../../lib/router";
 import { useSpokenHighlight } from "../voice/highlight";
 import { useSpeaker } from "../voice/Speaker";
+import { MarkdownView } from "./MarkdownView";
 import type { ChatMessageView } from "./useChat";
 
 /** The tools a reply used (S23), as short lines above it. Never spoken: only the reply's text is read aloud. */
@@ -40,12 +40,11 @@ export function AssistantMessage({
   isLast: boolean;
   onRetry: () => void;
 }) {
-  const html = useMemo(() => renderMarkdown(message.content), [message.content]);
   const [copied, setCopied] = useState(false);
   const speaker = useSpeaker();
   const reading = speaker.speakingId === message.id;
   const body = useRef<HTMLDivElement>(null);
-  useSpokenHighlight(body, speaker.spoken?.id === message.id ? speaker.spoken.text : null, html);
+  useSpokenHighlight(body, speaker.spoken?.id === message.id ? speaker.spoken.text : null, message.content);
   const firstAudio = speaker.firstAudioMs[message.id];
   const settingsHint =
     message.error &&
@@ -55,13 +54,11 @@ export function AssistantMessage({
     <div className="flex flex-col gap-2">
       {message.tools && message.tools.length > 0 && <ToolsUsed tools={message.tools} />}
       {message.content && (
-        // Sanitised by renderMarkdown: raw HTML is escaped and only safe links survive.
-        <div
+        <MarkdownView
           ref={body}
-          className="md"
-          data-speaking={reading || undefined}
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: output of the sanitising Markdown renderer
-          dangerouslySetInnerHTML={{ __html: html }}
+          source={message.content}
+          streaming={message.status === "streaming"}
+          speaking={reading}
         />
       )}
       {message.status === "streaming" && !message.content && <p className="m-0 text-muted">Thinking…</p>}

@@ -21,6 +21,15 @@ describe("findSpokenRange (S17)", () => {
     expect(findSpokenRange(root, "A, 1.")?.range.toString()).toBe("A1");
   });
 
+  it("never matches a code block's header (its language and Copy button)", () => {
+    const root = reply(
+      '<div class="code-head" data-no-speak=""><span>Python</span><button>Copy</button></div><p>Copy the Python file.</p>',
+    );
+    const found = findSpokenRange(root, "Python");
+    expect(found?.range.startContainer.parentElement?.tagName).toBe("P");
+    expect(findSpokenRange(reply('<div data-no-speak=""><span>Copy</span></div>'), "Copy")).toBeNull();
+  });
+
   it("finds the next occurrence of a repeated sentence, and nothing for text not on screen", () => {
     const root = reply("<p>Yes. No. Yes.</p>");
     const first = findSpokenRange(root, "Yes.");

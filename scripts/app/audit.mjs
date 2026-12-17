@@ -34,6 +34,10 @@ const password = "correct-horse-battery-audit";
 const FAKE_KEY = "sk-audit-NOTAREALKEY-0000000000-zzzz";
 
 const failures = [];
+// `--no-workers-ai` skips the voice round trips that call Workers AI (S14–S21), for when the account's daily
+// free allocation is used up. They are reported as skipped, never as passed; a release audit runs them all.
+const workersAi = !process.argv.includes("--no-workers-ai");
+const skipped = [];
 const check = (ok, what) => {
   console.log(`  ${ok ? "✓" : "✗"} ${what}`);
   if (!ok) failures.push(what);
@@ -293,7 +297,7 @@ try {
     const ctx = await browser.newContext({
       viewport: { width, height: 860 },
       colorScheme: scheme,
-      permissions: ["microphone"],
+      permissions: ["microphone", "clipboard-read", "clipboard-write"],
     });
     await ctx.addInitScript(voiceInitScript);
     const page = await ctx.newPage();
@@ -523,6 +527,51 @@ try {
         new URL(page.url()).pathname === "/" && (await history.getByRole("link", { name: "Audit chat" }).count()) === 0,
         "deleting the open conversation removes it and returns to a new one",
       );
+      // S36: rich Markdown streams in and is drawn properly: code blocks with a language and Copy, tables that
+      // scroll inside their own region, task lists, footnotes, and nothing wider than the screen.
+      await page.getByLabel("Message Jarvis").fill("Show me the showcase");
+      await page.keyboard.press("Enter");
+      const rich = convo.locator(".md").last();
+      await rich.locator(".footnotes").waitFor();
+      check(
+        (await rich.locator(".code-lang").allTextContents()).join(",") === "TypeScript,Python",
+        "code blocks show their language",
+      );
+      await rich.getByRole("button", { name: "Copy TypeScript code" }).click();
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll(".code-copy")].some((b) => b.textContent === "Copied"),
+      );
+      const copiedText = await page.evaluate(() => navigator.clipboard.readText());
+      check(
+        copiedText.startsWith("export function add("),
+        "a code block's Copy button copies just its code and says so",
+      );
+      check(
+        (await rich.getByRole("region", { name: "Table" }).getAttribute("tabindex")) === "0" &&
+          (await rich.locator("table th").count()) === 3,
+        "the table is drawn in a focusable scrolling region",
+      );
+      check(
+        (await rich.locator('input[type="checkbox"][disabled]').count()) === 2 &&
+          (await rich.locator("h2").textContent()) === "Showcase" &&
+          (await rich.locator(".fn-ref").textContent()) === "[1]" &&
+          (await rich.locator("del").count()) === 1,
+        "headings, task lists, footnotes and strikethrough render",
+      );
+      check(
+        (await rich.evaluate((el) => {
+          const style = (sel) => getComputedStyle(el.querySelector(sel)).listStyleType;
+          return `${style("ol")} ${style("ol ul")}`;
+        })) === "decimal circle",
+        "numbered and bulleted lists show their markers",
+      );
+      const richOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(richOverflow <= 0, `wide tables and code scroll inside the reply, not the page (${richOverflow}px)`);
+      await axe(page, "rich reply");
+      await shot(page, `rich-reply-${scheme}-${width}`);
+      await history.getByRole("button", { name: "Delete “Show me the showcase”" }).click();
+      await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
       // S13: push-to-talk with the talk button, then with the Space bar, then with auto-send off.
       const mic = page.getByRole("button", { name: "Hold to talk" });
       const at = await mic.boundingBox();
@@ -649,333 +698,338 @@ try {
       await autoSend.check();
       await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
 
-      // S14: server speech-to-text. The page records with the real MediaRecorder and uploads the audio.
-      const sttGroup = page.getByRole("group", { name: "Speech-to-text" });
-      const ttsGroup = page.getByRole("group", { name: "Voice engine" });
-      await sttGroup.getByRole("radio", { name: /Workers AI/ }).check();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
-      await page.getByLabel("Language you speak").selectOption("en-GB");
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
-      await axe(page, "voice settings with a server engine");
-      const uploads = [];
-      await page.route("**/api/stt", async (route) => {
-        const req = route.request();
-        uploads.push({ type: req.headers()["content-type"], bytes: req.postDataBuffer()?.length ?? 0 });
-        await route.fulfill({
-          json: { text: "Transcribed on the server", language: "en", durationSec: 1.2, engine: "workers-ai" },
+      if (workersAi) {
+        // S14: server speech-to-text. The page records with the real MediaRecorder and uploads the audio.
+        const sttGroup = page.getByRole("group", { name: "Speech-to-text" });
+        const ttsGroup = page.getByRole("group", { name: "Voice engine" });
+        await sttGroup.getByRole("radio", { name: /Workers AI/ }).check();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        await page.getByLabel("Language you speak").selectOption("en-GB");
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        await axe(page, "voice settings with a server engine");
+        const uploads = [];
+        await page.route("**/api/stt", async (route) => {
+          const req = route.request();
+          uploads.push({ type: req.headers()["content-type"], bytes: req.postDataBuffer()?.length ?? 0 });
+          await route.fulfill({
+            json: { text: "Transcribed on the server", language: "en", durationSec: 1.2, engine: "workers-ai" },
+          });
         });
-      });
-      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
-      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
-      await mic.hover();
-      await page.mouse.down();
-      await page.getByText("Listening. Let go to send.").waitFor();
-      await page.waitForTimeout(600);
-      await page.mouse.up();
-      await convo.getByText(/You said: "Transcribed on the server"/).waitFor();
-      check(
-        uploads.length === 1 && /^audio\//.test(uploads[0].type) && uploads[0].bytes > 0,
-        `the server engine uploads the recording (${uploads[0]?.type}, ${uploads[0]?.bytes} bytes) and sends the transcript`,
-      );
-      await page.unroute("**/api/stt");
-      // A real round trip: Workers AI must accept what this browser records (the fake device's tone has no
-      // words, so an empty transcript is the expected answer).
-      const real = await page.evaluate(async () => {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const rec = new MediaRecorder(stream);
-        const parts = [];
-        rec.ondataavailable = (e) => parts.push(e.data);
-        rec.start();
-        await new Promise((r) => setTimeout(r, 1200));
-        await new Promise((r) => {
-          rec.onstop = r;
-          rec.stop();
+        await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+        await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+        await mic.hover();
+        await page.mouse.down();
+        await page.getByText("Listening. Let go to send.").waitFor();
+        await page.waitForTimeout(600);
+        await page.mouse.up();
+        await convo.getByText(/You said: "Transcribed on the server"/).waitFor();
+        check(
+          uploads.length === 1 && /^audio\//.test(uploads[0].type) && uploads[0].bytes > 0,
+          `the server engine uploads the recording (${uploads[0]?.type}, ${uploads[0]?.bytes} bytes) and sends the transcript`,
+        );
+        await page.unroute("**/api/stt");
+        // A real round trip: Workers AI must accept what this browser records (the fake device's tone has no
+        // words, so an empty transcript is the expected answer).
+        const real = await page.evaluate(async () => {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const rec = new MediaRecorder(stream);
+          const parts = [];
+          rec.ondataavailable = (e) => parts.push(e.data);
+          rec.start();
+          await new Promise((r) => setTimeout(r, 1200));
+          await new Promise((r) => {
+            rec.onstop = r;
+            rec.stop();
+          });
+          for (const t of stream.getTracks()) t.stop();
+          const blob = new Blob(parts, { type: rec.mimeType });
+          const res = await fetch("/api/stt", { method: "POST", body: blob, headers: { "content-type": blob.type } });
+          return { status: res.status, body: await res.text(), type: blob.type };
         });
-        for (const t of stream.getTracks()) t.stop();
-        const blob = new Blob(parts, { type: rec.mimeType });
-        const res = await fetch("/api/stt", { method: "POST", body: blob, headers: { "content-type": blob.type } });
-        return { status: res.status, body: await res.text(), type: blob.type };
-      });
-      check(
-        real.status === 200,
-        `Workers AI transcribes the browser's ${real.type} recording (HTTP ${real.status} ${real.body.slice(0, 120)})`,
-      );
-      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
-      await page.getByRole("tab", { name: "Voice" }).click();
-      await sttGroup.getByRole("radio", { name: /This browser/ }).check();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        check(
+          real.status === 200,
+          `Workers AI transcribes the browser's ${real.type} recording (HTTP ${real.status} ${real.body.slice(0, 120)})`,
+        );
+        await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+        await page.getByRole("tab", { name: "Voice" }).click();
+        await sttGroup.getByRole("radio", { name: /This browser/ }).check();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
 
-      // S16: spoken replies from the server. A real round trip: Workers AI (Deepgram Aura) speaks the preview
-      // and the page plays the MP3 it streams back.
-      await ttsGroup.getByRole("radio", { name: /Workers AI/ }).check();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
-      const serverVoice = page.getByRole("combobox", { name: "Voice", exact: true });
-      await serverVoice.locator("option", { hasText: "Athena (British)" }).waitFor({ state: "attached" });
-      check(
-        (await page.getByRole("slider", { name: /Speed|Pitch/ }).count()) === 0,
-        "Workers AI voices offer no speed or pitch control",
-      );
-      await serverVoice.selectOption("athena");
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
-      await axe(page, "voice settings with a server voice engine");
-      const spokenOnServer = page.waitForResponse((r) => r.url().endsWith("/api/tts"), { timeout: 45_000 });
-      await page.getByRole("button", { name: "Preview voice" }).click();
-      const ttsRes = await spokenOnServer;
-      const ttsBytes = ttsRes.ok() ? (await ttsRes.body()).length : 0;
-      check(
-        ttsRes.status() === 200 && ttsRes.headers()["content-type"] === "audio/mpeg" && ttsBytes > 1000,
-        `Workers AI speaks the preview in the chosen voice (HTTP ${ttsRes.status()}, ${ttsBytes} bytes of ${ttsRes.headers()["content-type"]})`,
-      );
-      check(
-        JSON.parse(ttsRes.request().postData() ?? "{}").voice === "athena",
-        "the preview asks for the chosen server voice",
-      );
-      await page.getByRole("button", { name: "Preview voice" }).waitFor({ timeout: 30_000 });
+        // S16: spoken replies from the server. A real round trip: Workers AI (Deepgram Aura) speaks the preview
+        // and the page plays the MP3 it streams back.
+        await ttsGroup.getByRole("radio", { name: /Workers AI/ }).check();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        const serverVoice = page.getByRole("combobox", { name: "Voice", exact: true });
+        await serverVoice.locator("option", { hasText: "Athena (British)" }).waitFor({ state: "attached" });
+        check(
+          (await page.getByRole("slider", { name: /Speed|Pitch/ }).count()) === 0,
+          "Workers AI voices offer no speed or pitch control",
+        );
+        await serverVoice.selectOption("athena");
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        await axe(page, "voice settings with a server voice engine");
+        const spokenOnServer = page.waitForResponse((r) => r.url().endsWith("/api/tts"), { timeout: 45_000 });
+        await page.getByRole("button", { name: "Preview voice" }).click();
+        const ttsRes = await spokenOnServer;
+        const ttsBytes = ttsRes.ok() ? (await ttsRes.body()).length : 0;
+        check(
+          ttsRes.status() === 200 && ttsRes.headers()["content-type"] === "audio/mpeg" && ttsBytes > 1000,
+          `Workers AI speaks the preview in the chosen voice (HTTP ${ttsRes.status()}, ${ttsBytes} bytes of ${ttsRes.headers()["content-type"]})`,
+        );
+        check(
+          JSON.parse(ttsRes.request().postData() ?? "{}").voice === "athena",
+          "the preview asks for the chosen server voice",
+        );
+        await page.getByRole("button", { name: "Preview voice" }).waitFor({ timeout: 30_000 });
 
-      // S17: a typed question read aloud as it streams, through Workers AI, with time to first audio measured.
-      await page.getByRole("radio", { name: "Always" }).check();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
-      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
-      const firstTts = page.waitForResponse((r) => r.url().endsWith("/api/tts"), { timeout: 45_000 });
-      await page.getByLabel("Message Jarvis").fill("Read this aloud");
-      await page.keyboard.press("Enter");
-      const firstTtsRes = await firstTts;
-      check(
-        firstTtsRes.status() === 200 &&
-          JSON.parse(firstTtsRes.request().postData() ?? "{}").text === "Hello from the fake provider.",
-        `the first sentence goes to Workers AI on its own (HTTP ${firstTtsRes.status()}: ${JSON.parse(firstTtsRes.request().postData() ?? "{}").text})`,
-      );
-      const ttfaText = await convo
-        .getByText(/first audio \d+ ms/)
-        .last()
-        .textContent({ timeout: 45_000 });
-      const ttfa = Number(ttfaText?.match(/first audio (\d+) ms/)?.[1]);
-      check(
-        Number.isFinite(ttfa) && ttfa < 1500,
-        `time to first audio with Workers AI voices: ${ttfa} ms (target under 1500 ms)`,
-      );
-      await convo
-        .getByRole("button", { name: /Stop reading/ })
-        .click()
-        .catch(() => {});
-      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
-      await page.getByRole("tab", { name: "Voice" }).click();
-      await page.getByRole("radio", { name: "When I asked by voice" }).check();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
-      await ttsGroup.getByRole("radio", { name: /This browser/ }).check();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        // S17: a typed question read aloud as it streams, through Workers AI, with time to first audio measured.
+        await page.getByRole("radio", { name: "Always" }).check();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+        const firstTts = page.waitForResponse((r) => r.url().endsWith("/api/tts"), { timeout: 45_000 });
+        await page.getByLabel("Message Jarvis").fill("Read this aloud");
+        await page.keyboard.press("Enter");
+        const firstTtsRes = await firstTts;
+        check(
+          firstTtsRes.status() === 200 &&
+            JSON.parse(firstTtsRes.request().postData() ?? "{}").text === "Hello from the fake provider.",
+          `the first sentence goes to Workers AI on its own (HTTP ${firstTtsRes.status()}: ${JSON.parse(firstTtsRes.request().postData() ?? "{}").text})`,
+        );
+        const ttfaText = await convo
+          .getByText(/first audio \d+ ms/)
+          .last()
+          .textContent({ timeout: 45_000 });
+        const ttfa = Number(ttfaText?.match(/first audio (\d+) ms/)?.[1]);
+        check(
+          Number.isFinite(ttfa) && ttfa < 1500,
+          `time to first audio with Workers AI voices: ${ttfa} ms (target under 1500 ms)`,
+        );
+        await convo
+          .getByRole("button", { name: /Stop reading/ })
+          .click()
+          .catch(() => {});
+        await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+        await page.getByRole("tab", { name: "Voice" }).click();
+        await page.getByRole("radio", { name: "When I asked by voice" }).check();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        await ttsGroup.getByRole("radio", { name: /This browser/ }).check();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
 
-      // S19: hands-free with the Silero speech model on real speech. Workers AI says a sentence, the page's
-      // microphone plays it with pauses, and Silero must hear it start and stop; the scripted recogniser
-      // supplies the words. The model's assets must come from the versioned path with year-long caching.
-      const vadAssets = [];
-      const onVadAsset = (r) => {
-        if (r.url().includes("/vad/"))
-          vadAssets.push({ url: r.url(), status: r.status(), cache: r.headers()["cache-control"] ?? "" });
-      };
-      page.on("response", onVadAsset);
-      await page.evaluate(async () => {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text: "Hello Jarvis, please turn on the kitchen lights." }),
+        // S19: hands-free with the Silero speech model on real speech. Workers AI says a sentence, the page's
+        // microphone plays it with pauses, and Silero must hear it start and stop; the scripted recogniser
+        // supplies the words. The model's assets must come from the versioned path with year-long caching.
+        const vadAssets = [];
+        const onVadAsset = (r) => {
+          if (r.url().includes("/vad/"))
+            vadAssets.push({ url: r.url(), status: r.status(), cache: r.headers()["cache-control"] ?? "" });
+        };
+        page.on("response", onVadAsset);
+        await page.evaluate(async () => {
+          const res = await fetch("/api/tts", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text: "Hello Jarvis, please turn on the kitchen lights." }),
+          });
+          window.__voice.feed(await res.arrayBuffer());
+          window.__voice.nextPhrase = "Hands-free hello";
         });
-        window.__voice.feed(await res.arrayBuffer());
-        window.__voice.nextPhrase = "Hands-free hello";
-      });
-      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
-      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
-      const handsFree = page.getByRole("button", { name: "Hands-free", exact: true });
-      await handsFree.click();
-      check((await handsFree.getAttribute("aria-pressed")) === "true", "the Hands-free toggle turns on");
-      await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
-      await page.evaluate(() => {
-        window.__voice.nextPhrase = undefined;
-      });
-      await convo.getByText(/You said: "Hands-free hello"/).waitFor({ timeout: 30_000 });
-      check(true, "Silero heard real speech start and stop, and the pause sent the message");
-      const onnx = vadAssets.find((a) => a.url.endsWith("silero_vad_v5.onnx"));
-      const wasm = vadAssets.find((a) => a.url.endsWith("ort-wasm-simd-threaded.wasm"));
-      check(
-        onnx?.status === 200 && wasm?.status === 200 && /max-age=31536000, immutable/.test(onnx.cache + wasm.cache),
-        `the model and runtime load from /vad/ with year-long caching (${vadAssets.map((a) => `${a.url.split("/").pop()} ${a.status}`).join(", ")})`,
-      );
-      page.off("response", onVadAsset);
-      await page.locator('.voice-status[data-phase="speaking"]').waitFor({ timeout: 20_000 });
-      check(
-        (await page.evaluate(() => window.__voice.liveTracks())) === 0,
-        "the microphone is closed while Jarvis speaks",
-      );
-      await page.keyboard.press("Escape");
-      await page.getByText("Hands-free: just talk. Escape stops listening.").waitFor({ timeout: 20_000 });
-      check(true, "after Jarvis stops, hands-free listens again by itself");
-      await axe(page, "hands-free listening");
-      await shot(page, `hands-free-${scheme}-${width}`);
-      await page.keyboard.press("Escape");
-      await page.waitForFunction(() => window.__voice.liveTracks() === 0);
-      check(
-        (await handsFree.getAttribute("aria-pressed")) === "false",
-        "Escape while listening leaves hands-free and releases the microphone",
-      );
-
-      // S20: barge-in. With it on, the microphone listens (detector only) while Jarvis speaks; real speech fed
-      // to that microphone must cut Jarvis off within the first sentence, keep only what was said (on screen
-      // and saved), and the pause after it sends the new words.
-      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
-      await page.getByRole("tab", { name: "Voice" }).click();
-      await page.getByRole("checkbox", { name: /Interrupt Jarvis by speaking/ }).check();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
-      await axe(page, "voice settings with barge-in");
-      await page.evaluate(async () => {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text: "Hello Jarvis, please turn on the kitchen lights." }),
+        await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+        await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+        const handsFree = page.getByRole("button", { name: "Hands-free", exact: true });
+        await handsFree.click();
+        check((await handsFree.getAttribute("aria-pressed")) === "true", "the Hands-free toggle turns on");
+        await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
+        await page.evaluate(() => {
+          window.__voice.nextPhrase = undefined;
         });
-        window.__bargeAudio = await res.arrayBuffer();
-        window.__voice.feed(window.__bargeAudio.slice(0));
-        window.__voice.nextPhrase = "Tell me two things";
-      });
-      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
-      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
-      const bargeCancels = await page.evaluate(() => window.__speech.cancels());
-      const trimmed = page.waitForResponse((r) => r.url().endsWith("/last-reply"), { timeout: 60_000 });
-      const bargeClip = await startClip(page);
-      await handsFree.click();
-      await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
-      // The next microphone (the one listening while Jarvis speaks) hears the user talk over it.
-      await page.evaluate(() => {
-        window.__voice.feed(window.__bargeAudio.slice(0));
-        window.__voice.nextPhrase = "Never mind";
-      });
-      await page.locator('.voice-status[data-phase="speaking"]').waitFor({ timeout: 30_000 });
-      check(
-        (await page.evaluate(() => window.__voice.liveTracks())) === 1,
-        "with barge-in on, the microphone listens while Jarvis speaks",
-      );
-      await page.locator('.voice-status[data-phase="listening"]').waitFor({ timeout: 20_000 });
-      const trimRes = await trimmed;
-      const bargeSaid = await page.evaluate(() => window.__speech.said());
-      check(
-        (await page.evaluate(() => window.__speech.cancels())) > bargeCancels &&
-          !bargeSaid.some((t) => /two things/.test(t)),
-        `talking over Jarvis cut it off within the first sentence (said: ${JSON.stringify(bargeSaid.slice(-2))})`,
-      );
-      check(
-        trimRes.status() === 200 &&
-          JSON.parse(trimRes.request().postData() ?? "{}").content === "Hello from the **fake** provider.",
-        `the reply is saved as only what was said (HTTP ${trimRes.status()} ${trimRes.request().postData()})`,
-      );
-      await convo.getByText(/You said: "Never mind"/).waitFor({ timeout: 30_000 });
-      check(true, "after the interruption, the pause sent the new words");
-      await page.waitForTimeout(1_500);
-      await stopClip(bargeClip, "barge-in", {
-        title: "Barge-in: talking over Jarvis",
-        summary:
-          "Hands-free with barge-in on. Jarvis starts reading a two-sentence reply; the user talks over it, Jarvis stops within the first sentence, keeps only what it said, and sends the new words at the pause.",
-        transcript: [
-          { who: "You", text: "Tell me two things" },
-          { who: "Jarvis (spoken, cut off in the first sentence)", text: "Hello from the fake provider." },
-          { who: "You (talking over Jarvis)", text: "Never mind" },
-          { who: "Jarvis", text: 'Hello from the fake provider. You said: "Never mind"' },
-        ],
-      });
-      await axe(page, "after barge-in");
-      await handsFree.click();
-      await page.waitForFunction(() => window.__voice.liveTracks() === 0, null, { timeout: 20_000 });
-      check(true, "turning hands-free off closes the microphone, even while Jarvis speaks");
-      await page.reload({ waitUntil: "networkidle" });
-      const replies = convo.locator("li.self-stretch");
-      await replies.first().waitFor();
-      const firstReply = await replies.first().textContent();
-      check(
-        /Hello from the fake provider\./.test(firstReply ?? "") &&
-          !/two things/.test(firstReply ?? "") &&
-          /Stopped\./.test(firstReply ?? ""),
-        `after a reload the interrupted reply holds only what was said, marked stopped (${firstReply?.slice(0, 80)})`,
-      );
-      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
-      await page.getByRole("tab", { name: "Voice" }).click();
-      await page.getByRole("checkbox", { name: /Interrupt Jarvis by speaking/ }).uncheck();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        await convo.getByText(/You said: "Hands-free hello"/).waitFor({ timeout: 30_000 });
+        check(true, "Silero heard real speech start and stop, and the pause sent the message");
+        const onnx = vadAssets.find((a) => a.url.endsWith("silero_vad_v5.onnx"));
+        const wasm = vadAssets.find((a) => a.url.endsWith("ort-wasm-simd-threaded.wasm"));
+        check(
+          onnx?.status === 200 && wasm?.status === 200 && /max-age=31536000, immutable/.test(onnx.cache + wasm.cache),
+          `the model and runtime load from /vad/ with year-long caching (${vadAssets.map((a) => `${a.url.split("/").pop()} ${a.status}`).join(", ")})`,
+        );
+        page.off("response", onVadAsset);
+        await page.locator('.voice-status[data-phase="speaking"]').waitFor({ timeout: 20_000 });
+        check(
+          (await page.evaluate(() => window.__voice.liveTracks())) === 0,
+          "the microphone is closed while Jarvis speaks",
+        );
+        await page.keyboard.press("Escape");
+        await page.getByText("Hands-free: just talk. Escape stops listening.").waitFor({ timeout: 20_000 });
+        check(true, "after Jarvis stops, hands-free listens again by itself");
+        await axe(page, "hands-free listening");
+        await shot(page, `hands-free-${scheme}-${width}`);
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => window.__voice.liveTracks() === 0);
+        check(
+          (await handsFree.getAttribute("aria-pressed")) === "false",
+          "Escape while listening leaves hands-free and releases the microphone",
+        );
 
-      // S21: the wake word. First 11 s of the fake microphone's tone: the detector runs on this device, nothing
-      // goes to /api and no recogniser starts, and the worker reports its CPU. Then real speech saying "Hey
-      // Jarvis" wakes it, the earcon plays and the words after it are sent.
-      await page.getByRole("checkbox", { name: /Wait for “Hey Jarvis”/ }).check();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
-      await page.getByRole("slider", { name: /Wake word sensitivity/ }).waitFor();
-      await axe(page, "voice settings with the wake word");
-      await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
-      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
-      const wakeLogs = [];
-      const onWakeLog = (m) => m.text().startsWith("[jarvis] wake word:") && wakeLogs.push(m.text());
-      page.on("console", onWakeLog);
-      const waitingRequests = [];
-      const onWaitingRequest = (r) => waitingRequests.push(new URL(r.url()).pathname);
-      const recognitionsBefore = await page.evaluate(() => window.__voice.recognitions());
-      await handsFree.click();
-      await page.getByText(/Say “Hey Jarvis” to start/).waitFor({ timeout: 30_000 });
-      page.on("request", onWaitingRequest);
-      await page.waitForFunction(() => window.__voice.liveTracks() === 1);
-      await axe(page, "waiting for the wake word");
-      await shot(page, `wake-word-${scheme}-${width}`);
-      await page.waitForTimeout(11_000);
-      page.off("request", onWaitingRequest);
-      check(
-        waitingRequests.every((p) => !p.startsWith("/api/")) &&
-          (await page.evaluate(() => window.__voice.recognitions())) === recognitionsBefore,
-        `while waiting for the wake word nothing was recognised or sent (${waitingRequests.length} requests, none to /api: ${[...new Set(waitingRequests)].join(", ") || "none"})`,
-      );
-      const cpu = Number(wakeLogs.at(-1)?.match(/([\d.]+) ms per 80 ms/)?.[1]);
-      check(
-        Number.isFinite(cpu) && cpu < 40,
-        `the wake word detector costs ${cpu} ms per 80 ms of audio (${Math.round((cpu / 80) * 100)}% of one core) in a Web Worker`,
-      );
-      check(
-        await page.getByText(/Say “Hey Jarvis” to start/).isVisible(),
-        "the fake microphone's tone didn't wake it, and the armed microphone stays shown",
-      );
-      await handsFree.click();
-      await page.waitForFunction(() => window.__voice.liveTracks() === 0);
-      await page.evaluate(async () => {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text: "Hey Jarvis! Turn on the kitchen lights, please." }),
+        // S20: barge-in. With it on, the microphone listens (detector only) while Jarvis speaks; real speech fed
+        // to that microphone must cut Jarvis off within the first sentence, keep only what was said (on screen
+        // and saved), and the pause after it sends the new words.
+        await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+        await page.getByRole("tab", { name: "Voice" }).click();
+        await page.getByRole("checkbox", { name: /Interrupt Jarvis by speaking/ }).check();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        await axe(page, "voice settings with barge-in");
+        await page.evaluate(async () => {
+          const res = await fetch("/api/tts", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text: "Hello Jarvis, please turn on the kitchen lights." }),
+          });
+          window.__bargeAudio = await res.arrayBuffer();
+          window.__voice.feed(window.__bargeAudio.slice(0));
+          window.__voice.nextPhrase = "Tell me two things";
         });
-        window.__voice.feed(await res.arrayBuffer());
-        window.__voice.nextPhrase = "Woken by name";
-      });
-      const wakeClip = await startClip(page);
-      await handsFree.click();
-      await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
-      check(true, "saying “Hey Jarvis” woke it, and listening started on the same microphone");
-      await convo.getByText(/You said: "Woken by name"/).waitFor({ timeout: 30_000 });
-      check(true, "the words after the wake word were sent at the pause");
-      await page.waitForTimeout(1_500);
-      await stopClip(wakeClip, "wake-word", {
-        title: "Wake word to answer",
-        summary:
-          "Hands-free waiting for “Hey Jarvis”, with the detector running on the device. Saying the wake word starts listening on the same microphone, and the pause sends the words.",
-        transcript: [
-          { who: "You", text: "Hey Jarvis!" },
-          { who: "Jarvis", text: "(a short chime: the wake word was heard on this device)" },
-          { who: "You", text: "Woken by name" },
-          { who: "Jarvis", text: 'Hello from the fake provider. You said: "Woken by name"' },
-        ],
-      });
-      page.off("console", onWakeLog);
-      await page.evaluate(() => {
-        window.__voice.nextPhrase = undefined;
-      });
-      await handsFree.click();
-      await page.waitForFunction(() => window.__voice.liveTracks() === 0, null, { timeout: 20_000 });
-      check((await handsFree.getAttribute("aria-pressed")) === "false", "turning hands-free off stops the wake word");
-      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
-      await page.getByRole("tab", { name: "Voice" }).click();
-      await page.getByRole("checkbox", { name: /Wait for “Hey Jarvis”/ }).uncheck();
-      await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+        await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+        const bargeCancels = await page.evaluate(() => window.__speech.cancels());
+        const trimmed = page.waitForResponse((r) => r.url().endsWith("/last-reply"), { timeout: 60_000 });
+        const bargeClip = await startClip(page);
+        await handsFree.click();
+        await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
+        // The next microphone (the one listening while Jarvis speaks) hears the user talk over it.
+        await page.evaluate(() => {
+          window.__voice.feed(window.__bargeAudio.slice(0));
+          window.__voice.nextPhrase = "Never mind";
+        });
+        await page.locator('.voice-status[data-phase="speaking"]').waitFor({ timeout: 30_000 });
+        check(
+          (await page.evaluate(() => window.__voice.liveTracks())) === 1,
+          "with barge-in on, the microphone listens while Jarvis speaks",
+        );
+        await page.locator('.voice-status[data-phase="listening"]').waitFor({ timeout: 20_000 });
+        const trimRes = await trimmed;
+        const bargeSaid = await page.evaluate(() => window.__speech.said());
+        check(
+          (await page.evaluate(() => window.__speech.cancels())) > bargeCancels &&
+            !bargeSaid.some((t) => /two things/.test(t)),
+          `talking over Jarvis cut it off within the first sentence (said: ${JSON.stringify(bargeSaid.slice(-2))})`,
+        );
+        check(
+          trimRes.status() === 200 &&
+            JSON.parse(trimRes.request().postData() ?? "{}").content === "Hello from the **fake** provider.",
+          `the reply is saved as only what was said (HTTP ${trimRes.status()} ${trimRes.request().postData()})`,
+        );
+        await convo.getByText(/You said: "Never mind"/).waitFor({ timeout: 30_000 });
+        check(true, "after the interruption, the pause sent the new words");
+        await page.waitForTimeout(1_500);
+        await stopClip(bargeClip, "barge-in", {
+          title: "Barge-in: talking over Jarvis",
+          summary:
+            "Hands-free with barge-in on. Jarvis starts reading a two-sentence reply; the user talks over it, Jarvis stops within the first sentence, keeps only what it said, and sends the new words at the pause.",
+          transcript: [
+            { who: "You", text: "Tell me two things" },
+            { who: "Jarvis (spoken, cut off in the first sentence)", text: "Hello from the fake provider." },
+            { who: "You (talking over Jarvis)", text: "Never mind" },
+            { who: "Jarvis", text: 'Hello from the fake provider. You said: "Never mind"' },
+          ],
+        });
+        await axe(page, "after barge-in");
+        await handsFree.click();
+        await page.waitForFunction(() => window.__voice.liveTracks() === 0, null, { timeout: 20_000 });
+        check(true, "turning hands-free off closes the microphone, even while Jarvis speaks");
+        await page.reload({ waitUntil: "networkidle" });
+        const replies = convo.locator("li.self-stretch");
+        await replies.first().waitFor();
+        const firstReply = await replies.first().textContent();
+        check(
+          /Hello from the fake provider\./.test(firstReply ?? "") &&
+            !/two things/.test(firstReply ?? "") &&
+            /Stopped\./.test(firstReply ?? ""),
+          `after a reload the interrupted reply holds only what was said, marked stopped (${firstReply?.slice(0, 80)})`,
+        );
+        await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+        await page.getByRole("tab", { name: "Voice" }).click();
+        await page.getByRole("checkbox", { name: /Interrupt Jarvis by speaking/ }).uncheck();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+
+        // S21: the wake word. First 11 s of the fake microphone's tone: the detector runs on this device, nothing
+        // goes to /api and no recogniser starts, and the worker reports its CPU. Then real speech saying "Hey
+        // Jarvis" wakes it, the earcon plays and the words after it are sent.
+        await page.getByRole("checkbox", { name: /Wait for “Hey Jarvis”/ }).check();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+        await page.getByRole("slider", { name: /Wake word sensitivity/ }).waitFor();
+        await axe(page, "voice settings with the wake word");
+        await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
+        await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+        const wakeLogs = [];
+        const onWakeLog = (m) => m.text().startsWith("[jarvis] wake word:") && wakeLogs.push(m.text());
+        page.on("console", onWakeLog);
+        const waitingRequests = [];
+        const onWaitingRequest = (r) => waitingRequests.push(new URL(r.url()).pathname);
+        const recognitionsBefore = await page.evaluate(() => window.__voice.recognitions());
+        await handsFree.click();
+        await page.getByText(/Say “Hey Jarvis” to start/).waitFor({ timeout: 30_000 });
+        page.on("request", onWaitingRequest);
+        await page.waitForFunction(() => window.__voice.liveTracks() === 1);
+        await axe(page, "waiting for the wake word");
+        await shot(page, `wake-word-${scheme}-${width}`);
+        await page.waitForTimeout(11_000);
+        page.off("request", onWaitingRequest);
+        check(
+          waitingRequests.every((p) => !p.startsWith("/api/")) &&
+            (await page.evaluate(() => window.__voice.recognitions())) === recognitionsBefore,
+          `while waiting for the wake word nothing was recognised or sent (${waitingRequests.length} requests, none to /api: ${[...new Set(waitingRequests)].join(", ") || "none"})`,
+        );
+        const cpu = Number(wakeLogs.at(-1)?.match(/([\d.]+) ms per 80 ms/)?.[1]);
+        check(
+          Number.isFinite(cpu) && cpu < 40,
+          `the wake word detector costs ${cpu} ms per 80 ms of audio (${Math.round((cpu / 80) * 100)}% of one core) in a Web Worker`,
+        );
+        check(
+          await page.getByText(/Say “Hey Jarvis” to start/).isVisible(),
+          "the fake microphone's tone didn't wake it, and the armed microphone stays shown",
+        );
+        await handsFree.click();
+        await page.waitForFunction(() => window.__voice.liveTracks() === 0);
+        await page.evaluate(async () => {
+          const res = await fetch("/api/tts", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text: "Hey Jarvis! Turn on the kitchen lights, please." }),
+          });
+          window.__voice.feed(await res.arrayBuffer());
+          window.__voice.nextPhrase = "Woken by name";
+        });
+        const wakeClip = await startClip(page);
+        await handsFree.click();
+        await page.getByText("Hearing you… pause to send.").waitFor({ timeout: 45_000 });
+        check(true, "saying “Hey Jarvis” woke it, and listening started on the same microphone");
+        await convo.getByText(/You said: "Woken by name"/).waitFor({ timeout: 30_000 });
+        check(true, "the words after the wake word were sent at the pause");
+        await page.waitForTimeout(1_500);
+        await stopClip(wakeClip, "wake-word", {
+          title: "Wake word to answer",
+          summary:
+            "Hands-free waiting for “Hey Jarvis”, with the detector running on the device. Saying the wake word starts listening on the same microphone, and the pause sends the words.",
+          transcript: [
+            { who: "You", text: "Hey Jarvis!" },
+            { who: "Jarvis", text: "(a short chime: the wake word was heard on this device)" },
+            { who: "You", text: "Woken by name" },
+            { who: "Jarvis", text: 'Hello from the fake provider. You said: "Woken by name"' },
+          ],
+        });
+        page.off("console", onWakeLog);
+        await page.evaluate(() => {
+          window.__voice.nextPhrase = undefined;
+        });
+        await handsFree.click();
+        await page.waitForFunction(() => window.__voice.liveTracks() === 0, null, { timeout: 20_000 });
+        check((await handsFree.getAttribute("aria-pressed")) === "false", "turning hands-free off stops the wake word");
+        await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+        await page.getByRole("tab", { name: "Voice" }).click();
+        await page.getByRole("checkbox", { name: /Wait for “Hey Jarvis”/ }).uncheck();
+        await page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+      } else {
+        skipped.push("S14–S21 voice round trips through Workers AI (--no-workers-ai)");
+        console.log("  - skipped: S14–S21 voice round trips through Workers AI (--no-workers-ai)");
+      }
 
       // S12: a browser-direct connection. The page calls the local server itself; the server only saves.
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
@@ -1310,6 +1364,32 @@ try {
         manifest.icons,
       `the web app manifest names the app with 192 and 512 px icons (${JSON.stringify(manifest)})`,
     );
+    if (fake && scheme === "dark") {
+      // S36: the same rich reply at phone width in the dark theme. Wide tables and code scroll inside it.
+      // This pass is its own user, so it adds the fake provider first.
+      await page.goto(`${base}/settings/providers`, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "Add connection" }).first().click();
+      const addFake = page.getByRole("dialog", { name: "Add a connection" });
+      await addFake.getByLabel("Provider").selectOption("custom");
+      await addFake.getByLabel("Name").fill("Fake local");
+      await addFake.getByLabel("Base URL").fill("http://127.0.0.1:5199/v1");
+      await addFake.getByRole("button", { name: "Save" }).click();
+      await page.getByRole("heading", { name: "Fake local" }).waitFor();
+      await page
+        .getByLabel("Connection", { exact: true })
+        .selectOption({ label: "Fake local (Custom (OpenAI-compatible))" });
+      await page.getByRole("radio", { name: /^fake-model-large/ }).check();
+      await page.getByText("New conversations use fake-model-large on Fake local.").waitFor();
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await page.getByLabel("Message Jarvis").fill("Show me the showcase");
+      await page.keyboard.press("Enter");
+      const phoneRich = page.getByRole("list", { name: "Conversation" }).locator(".md").last();
+      await phoneRich.locator(".footnotes").waitFor();
+      const phoneOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(phoneOverflow <= 0, `the rich reply fits a phone screen (${phoneOverflow}px)`);
+      await axe(page, "rich reply (phone, dark)");
+      await shot(page, `rich-reply-${scheme}-${width}`);
+    }
     await page
       .getByRole("button", { name: /sign out/i })
       .first()
@@ -1334,4 +1414,6 @@ if (failures.length) {
   console.error(`\n${failures.length} check(s) failed.`);
   process.exit(1);
 }
-console.log("\nApp audit passed.");
+console.log(
+  `\nApp audit passed${skipped.length ? `, with ${skipped.length} section(s) skipped: ${skipped.join("; ")}` : ""}.`,
+);
