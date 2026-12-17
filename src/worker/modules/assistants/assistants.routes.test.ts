@@ -133,6 +133,7 @@ describe("/api/assistants (S22)", () => {
           ttsEngine: "openai",
           ttsConnectionId: openai,
           ttsVoice: "onyx",
+          voiceStyle: "brief",
         },
       })
     ).json();
@@ -147,6 +148,7 @@ describe("/api/assistants (S22)", () => {
       name: "Coder",
       model: { connection: { provider: "groq", label: "Fast" }, modelId: "llama-big" },
       voice: { engine: "openai", connection: { provider: "openai", label: "Main" }, voice: "onyx" },
+      voiceStyle: "brief",
     });
 
     const mine = await (await api(ada, "/import", { method: "POST", json: file })).json();
@@ -156,7 +158,13 @@ describe("/api/assistants (S22)", () => {
       connectionId: groq,
       ttsConnectionId: openai,
       ttsEngine: "openai",
+      voiceStyle: "brief",
     });
+    // A file from before S40 has no voice style and imports as conversational.
+    const { voiceStyle: _dropped, ...older } = file;
+    expect((await (await api(ada, "/import", { method: "POST", json: older })).json()).assistant.voiceStyle).toBe(
+      "conversational",
+    );
     // Bob has no "Main" OpenAI connection: the voice engine falls back to his settings, and he's told.
     const his = await (await api(bob, "/import", { method: "POST", json: file })).json();
     expect(his.assistant).toMatchObject({ connectionId: null, modelId: null, ttsEngine: null, ttsVoice: "onyx" });

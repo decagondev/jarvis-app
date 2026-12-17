@@ -2247,3 +2247,72 @@ The service worker controlled the page after one load. Cache Storage held the sh
 
 ### Next Up
 - **Wave 7 — Natural Voice**, starting with **S40: Replies Written for the Ear (#103)**.
+
+---
+
+## Entry #051 — S40: Replies Written for the Ear (#103)
+**Date:** 2026-12-17 | **Slice(s):** `S40` | **Wave:** Wave 7 | **Status:** Completed
+
+### What Was Built
+- **Voice guidance on spoken turns.** When a reply will be read aloud, the turn carries `spoken: true`, and the system prompt gains guidance after the assistant's own instructions and memories. It asks the model to:
+  - lead with the answer;
+  - use short, conversational sentences;
+  - describe code, tables and links instead of reading them out;
+  - say what it has put on screen.
+
+  Typed turns are sent exactly as before.
+- **"Spoken" means the reply will actually be read.** The flag follows the same rule as speaking: a voice turn with "speak replies after I speak", or any turn with "always". A voice turn with speaking set to "never" isn't marked, and nor is a typed turn unless speaking is "always". Retries keep the flag.
+- **Both transports.** On the Worker path, the guidance joins the persona before the tool loop, so every tool round and any fallback model gets the same system prompt. On the browser-direct path, the page passes the flag to `/api/conversations/turns`, and the server returns the persona with the guidance already added, so both paths share one implementation (`withVoiceGuidance` in `src/shared/assistant/voice-style.ts`).
+- **A per-assistant "Voice style":**
+  - **Conversational** (the default);
+  - **Brief**, which also asks for two or three spoken sentences;
+  - **Off**, which adds nothing.
+
+  It's stored in a new `voice_style` column (migration 0017), checked by the validators, set in the assistant editor, and carried in exported assistant files. Files from before S40 import as Conversational.
+- **An eval script**, `scripts/eval/voice-style-eval.mjs`. It asks any OpenAI-compatible model ten fixed, non-personal prompts as a typed turn and in each spoken style, then measures what a listener would hear through `toSpeakable`:
+  - spoken words and seconds;
+  - symbols left in the spoken text;
+  - Markdown symbols in the reply;
+  - the length of the first sentence;
+  - code notes.
+
+### Eval: before and after
+Ten prompts (a fact, Python, a table, git, a recipe, a formula, a link, an explainer, pros and cons, and SQL) on `glm-5.2` through Ollama. Workers AI's free allowance was used up (RISK-22). Means per reply:
+
+| Turn | Reply chars | Spoken words | Spoken seconds | Symbols left in speech | Markdown symbols | First sentence (words) | Code notes |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Typed (before) | 718 | 112.5 | 42 | 1.3 | 25.2 | 10.7 | 0.4 |
+| Conversational | 527 | 86.6 | 33 | 0 | 11.0 | 16.1 | 0.4 |
+| Brief | 450 | 72.0 | 27 | 0.5 | 13.2 | 14.8 | 0.2 |
+
+- **Spoken length:** 23% shorter with Conversational and 36% shorter with Brief. No symbols were left in Conversational speech.
+- **Markdown:** less than half as many Markdown symbols. Recipes and comparisons came back as prose instead of lists and tables.
+- **On-screen notes:** the replies now say what they've put on screen ("I've put the code on screen for you").
+- **First sentences are longer.** They now carry the answer and a short description of what's on screen, instead of a bare "Here is…".
+- **A doubled note.** The fixed "The code is on screen." note now repeats the model's own mention. S41 replaces that note with natural notes, and should skip it when the reply already says so.
+
+### Key Decisions & Trade-offs
+- **The guidance is added on the server.** `personaWithMemory` builds the system prompt for both the Worker turn and the browser-direct `/turns` response. So the guidance can't drift between transports, and the page never builds prompts itself.
+- **It goes after the persona and memories, before the tool guidance.** The assistant's own voice comes first, and the guidance only changes how it is said.
+- **The page decides "spoken", not the server.** Only the page knows the speech settings and whether the user spoke. The flag is a hint about formatting and grants nothing, so trusting it is safe.
+
+### Gotchas / Friction
+- The browser-direct `prepare` call copied only three fields of the request, so the flag would have been dropped there. A test written first caught it.
+- Workers AI's allowance was used up again at 02:08 UTC, two hours after the daily reset, so the eval ran on another model (RISK-22).
+
+### Verification
+- Gate green with 1225 tests. New tests cover:
+  - the guidance text for each style, and its placement;
+  - typed turns left unchanged;
+  - brief and off styles;
+  - an unknown style refused;
+  - the guidance kept through a tool round and a fallback;
+  - browser-direct `/turns` with and without the flag;
+  - the page marking turns spoken only when they'll be read;
+  - the form;
+  - export and import, including older files.
+- 11 mutation checks, all caught.
+- `pnpm app:audit -- --no-workers-ai` passed with 146 checks. New checks: the assistant editor sets Brief and the export keeps it, and the fake provider saw guidance on the push-to-talk turn but not on the typed turn before it.
+
+### Next Up
+- **S41: Natural Spoken Notes & Text Normalisation (#104).**

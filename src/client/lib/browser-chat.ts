@@ -29,7 +29,13 @@ async function prepare(body: ChatRequestBody, fetchImpl: FetchLike): Promise<Pre
   const res = await fetchImpl("/api/conversations/turns", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ conversationId: body.conversationId, content: body.content, regenerate: body.regenerate }),
+    body: JSON.stringify({
+      conversationId: body.conversationId,
+      content: body.content,
+      regenerate: body.regenerate,
+      // A spoken turn's persona carries the voice guidance (S40).
+      spoken: body.spoken || undefined,
+    }),
   });
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { message?: string };

@@ -1,0 +1,1 @@
+ALTER TABLE `assistants` ADD `voice_style` text DEFAULT 'conversational' NOT NULL;

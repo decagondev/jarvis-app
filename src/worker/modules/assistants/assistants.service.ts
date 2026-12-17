@@ -118,6 +118,7 @@ export async function toFile(db: Db, userId: string, a: AssistantRow): Promise<A
     wakeWord: a.wakeWord,
     tools: a.tools,
     memoryScope: a.memoryScope,
+    voiceStyle: a.voiceStyle,
   };
 }
 
@@ -163,6 +164,7 @@ export async function fromFile(
       wakeWord: file.wakeWord,
       tools: file.tools,
       memoryScope: file.memoryScope,
+      voiceStyle: file.voiceStyle,
     },
     unmatched,
   };

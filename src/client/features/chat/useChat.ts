@@ -58,6 +58,9 @@ export const fromStored = (m: StoredMessage): ChatMessageView =>
  * and retries. The server owns history; the first turn of a new conversation moves the URL to `/c/:id`
  * without reloading it.
  */
+export type TurnOptions = { spoken?: boolean };
+const spokenFlag = (opts: TurnOptions) => (opts.spoken ? { spoken: true as const } : {});
+
 export function useChat(
   conversationId: string | null,
   stream: StreamFn = streamChat,
@@ -181,12 +184,13 @@ export function useChat(
     [patch, stream, qc],
   );
 
+  /** Sends a message; `spoken` says the reply will be read aloud, so it is written for the ear (S40). */
   const send = useCallback(
-    (text: string) => {
+    (text: string, opts: TurnOptions = {}) => {
       const content = text.trim();
       if (!content || streaming || state !== "ready") return;
       const user: ChatMessageView = { id: nextId(), role: "user", content };
-      void run([...messages, user], { conversationId: current ?? undefined, content }, user.id);
+      void run([...messages, user], { conversationId: current ?? undefined, content, ...spokenFlag(opts) }, user.id);
     },
     [messages, run, streaming, state, current],
   );
@@ -212,18 +216,26 @@ export function useChat(
   );
 
   /** Asks again: regenerates the last reply, or resends the last message if the server never got it. */
-  const retry = useCallback(() => {
-    if (streaming) return;
-    let lastUser = -1;
-    messages.forEach((m, i) => {
-      if (m.role === "user") lastUser = i;
-    });
-    const user = messages[lastUser];
-    if (user?.role !== "user") return;
-    const history = messages.slice(0, lastUser + 1);
-    if (user.saved && current) void run(history, { conversationId: current, regenerate: true });
-    else void run(history, { conversationId: current ?? undefined, content: user.content }, user.id);
-  }, [messages, run, streaming, current]);
+  const retry = useCallback(
+    (opts: TurnOptions = {}) => {
+      if (streaming) return;
+      let lastUser = -1;
+      messages.forEach((m, i) => {
+        if (m.role === "user") lastUser = i;
+      });
+      const user = messages[lastUser];
+      if (user?.role !== "user") return;
+      const history = messages.slice(0, lastUser + 1);
+      if (user.saved && current) void run(history, { conversationId: current, regenerate: true, ...spokenFlag(opts) });
+      else
+        void run(
+          history,
+          { conversationId: current ?? undefined, content: user.content, ...spokenFlag(opts) },
+          user.id,
+        );
+    },
+    [messages, run, streaming, current],
+  );
 
   return { messages, streaming, state, send, stop, retry, interrupt, conversationId: current };
 }

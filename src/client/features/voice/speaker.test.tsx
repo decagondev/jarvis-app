@@ -129,6 +129,36 @@ describe("spoken replies (S15)", () => {
     await waitFor(() => expect(g.spoken.map((s) => s.text)).toEqual(SENTENCES.slice(0, 1)));
   });
 
+  it("marks a turn spoken only when its reply will be read aloud, so the reply is written for the ear (S40)", async () => {
+    const bodies: unknown[] = [];
+    const recording: StreamFn = (body, signal) => {
+      bodies.push(body);
+      return reply(body, signal);
+    };
+    const e = fakeEngines();
+    renderChat(e.engines, {}, recording);
+    await typeAndSend("Typed question");
+    expect(bodies[0]).not.toHaveProperty("spoken");
+    cleanup();
+    bodies.length = 0;
+    const f = fakeEngines();
+    renderChat(f.engines, {}, recording);
+    await speakAndSend(f.say, "Spoken question");
+    expect(bodies[0]).toMatchObject({ content: "Spoken question", spoken: true });
+    cleanup();
+    bodies.length = 0;
+    const g = fakeEngines();
+    renderChat(g.engines, { autoSpeak: "never" }, recording);
+    await speakAndSend(g.say, "Spoken but never read");
+    expect(bodies[0]).not.toHaveProperty("spoken");
+    cleanup();
+    bodies.length = 0;
+    const h = fakeEngines();
+    renderChat(h.engines, { autoSpeak: "always" }, recording);
+    await typeAndSend("Typed, read anyway");
+    expect(bodies[0]).toMatchObject({ spoken: true });
+  });
+
   it("never: only Read aloud speaks, and Stop reading stops it", async () => {
     const f = fakeEngines();
     renderChat(f.engines, { autoSpeak: "never" });

@@ -1,5 +1,6 @@
 import type { ExecutionContext } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { voiceGuidance } from "../../../shared/assistant/voice-style";
 import { decodeSse, type SseMessage } from "../../../shared/streaming/sse";
 import { TOOL_IDS } from "../../../shared/tools/ids";
 import { call, createTestEnv, signUp, type TestEnv } from "../../test-utils/api";
@@ -545,5 +546,125 @@ describe("S27 resilience: fallbacks and rate limits", () => {
     await exhaust(await userId("ada@example.com"), "web", 60);
     const res = await call(env, "/api/web/weather", { method: "POST", cookie, json: { place: "Paris" } });
     expect(res.status).toBe(429);
+  });
+});
+
+describe("replies written for the ear (S40)", () => {
+  /** Records every request body; asks for a tool first when `tool` is set, and fails the primary when `fail`. */
+  function recorder(opts: { tool?: boolean; fail?: boolean } = {}) {
+    const bodies: { url: string; body: { messages: { role: string; content: string }[] } }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        bodies.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        if (opts.fail && String(url).includes("groq"))
+          return new Response(JSON.stringify({ error: { message: "slow down" } }), { status: 429 });
+        const first = bodies.filter((b) => !b.url.includes("groq") || !opts.fail).length === 1;
+        const sse =
+          opts.tool && first
+            ? openAIWire.toolCall("call_1", "calculate", '{"expression":"6*7"}')
+            : openAIWire.reply(["Ok"]);
+        return new Response(sse, { headers: { "content-type": "text/event-stream" } });
+      }),
+    );
+    return bodies;
+  }
+  const systemOf = (b: { body: { messages: { role: string; content: string }[] } }) =>
+    b.body.messages.find((m) => m.role === "system")?.content ?? "";
+
+  async function assistant(cookie: string, json: Record<string, unknown>) {
+    const res = await call(env, "/api/assistants", { method: "POST", cookie, json });
+    expect(res.status).toBe(201);
+    const a = await res.json();
+    await call(env, "/api/settings", { method: "PUT", cookie, json: { assistantId: a.id } });
+    return a as { id: string; voiceStyle: string };
+  }
+
+  it("adds the voice guidance after the persona when the reply will be spoken", async () => {
+    const { cookie } = await setup();
+    const a = await assistant(cookie, { name: "Ada", systemPrompt: "You are Ada." });
+    expect(a.voiceStyle).toBe("conversational");
+    const bodies = recorder();
+    await events(await chat(cookie, { content: "Hi", spoken: true }));
+    const system = systemOf(bodies[0]);
+    expect(system.startsWith("You are Ada.\n\n")).toBe(true);
+    expect(system).toContain(voiceGuidance("conversational"));
+  });
+
+  it("leaves a typed turn's instructions unchanged", async () => {
+    const { cookie } = await setup();
+    await assistant(cookie, { name: "Ada", systemPrompt: "You are Ada." });
+    const bodies = recorder();
+    await events(await chat(cookie, { content: "Hi" }));
+    await events(await chat(cookie, { content: "Hi", spoken: false }));
+    for (const b of bodies) expect(systemOf(b)).not.toContain("spoken aloud");
+  });
+
+  it("follows the assistant's voice style: brief asks for fewer sentences, off adds nothing", async () => {
+    const { cookie } = await setup();
+    const brief = await assistant(cookie, { name: "Brief", systemPrompt: "P", voiceStyle: "brief" });
+    let bodies = recorder();
+    await events(await chat(cookie, { content: "Hi", spoken: true }));
+    expect(systemOf(bodies[0])).toContain(voiceGuidance("brief"));
+
+    const patched = await call(env, `/api/assistants/${brief.id}`, {
+      method: "PATCH",
+      cookie,
+      json: { voiceStyle: "off" },
+    });
+    expect((await patched.json()).voiceStyle).toBe("off");
+    bodies = recorder();
+    await events(await chat(cookie, { content: "Hi", spoken: true }));
+    expect(systemOf(bodies[0])).not.toContain("spoken aloud");
+  });
+
+  it("refuses an unknown voice style", async () => {
+    const { cookie } = await setup();
+    const res = await call(env, "/api/assistants", {
+      method: "POST",
+      cookie,
+      json: { name: "X", systemPrompt: "P", voiceStyle: "shouty" },
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("keeps the guidance through tool rounds", async () => {
+    const { cookie } = await setup();
+    const bodies = recorder({ tool: true });
+    const evs = await events(await chat(cookie, { content: "6 times 7?", spoken: true }));
+    expect(evs.map((e) => e.event)).toContain("tool");
+    expect(bodies).toHaveLength(2);
+    for (const b of bodies) expect(systemOf(b)).toContain(voiceGuidance("conversational"));
+  });
+
+  it("keeps the guidance when a fallback answers", async () => {
+    const { cookie } = await setup();
+    const backup = await call(env, "/api/connections", {
+      method: "POST",
+      cookie,
+      json: { kind: "openai", label: "Backup", apiKey: KEY },
+    });
+    const backupId = (await backup.json()).id as string;
+    await assistant(cookie, {
+      name: "Steady",
+      systemPrompt: "Be steady.",
+      fallbacks: [{ connectionId: backupId, model: "gpt-x" }],
+    });
+    const bodies = recorder({ fail: true });
+    const evs = await events(await chat(cookie, { content: "Hi", spoken: true }));
+    expect(evs.map((e) => e.event)).toContain("fallback");
+    const answered = bodies.find((b) => b.url.includes("openai.com"));
+    expect(answered && systemOf(answered).startsWith("Be steady.\n\n")).toBe(true);
+    expect(answered && systemOf(answered)).toContain(voiceGuidance("conversational"));
+  });
+
+  it("gives a browser-direct spoken turn the same instructions, and a typed one none", async () => {
+    const { cookie } = await setup();
+    await assistant(cookie, { name: "Ada", systemPrompt: "You are Ada." });
+    const turn = (json: unknown) => call(env, "/api/conversations/turns", { method: "POST", cookie, json });
+    const spoken = await (await turn({ content: "Hi", spoken: true })).json();
+    expect(spoken.persona.system).toBe(`You are Ada.\n\n${voiceGuidance("conversational")}`);
+    const typed = await (await turn({ content: "Hi again", conversationId: spoken.conversation.id })).json();
+    expect(typed.persona.system).toBe("You are Ada.");
   });
 });

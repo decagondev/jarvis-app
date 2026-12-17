@@ -1,4 +1,5 @@
 import { type FormEvent, useId, useState } from "react";
+import { VOICE_STYLE_LABELS, VOICE_STYLES, type VoiceStyle } from "../../../shared/assistant/voice-style";
 import { PROVIDER_PRESETS } from "../../../shared/providers/presets";
 import { STT_ENGINE_IDS, STT_ENGINES, type SttEngineId } from "../../../shared/speech/stt-engines";
 import { TTS_ENGINE_IDS, TTS_ENGINES, type TtsEngineId } from "../../../shared/speech/tts-engines";
@@ -30,6 +31,7 @@ export const blankAssistant = (): AssistantFormValues => ({
   wakeWord: null,
   tools: null,
   memoryScope: "shared",
+  voiceStyle: "conversational",
   fallbacks: null,
 });
 
@@ -47,6 +49,7 @@ export const valuesOf = (a: AssistantView): AssistantFormValues => ({
   wakeWord: a.wakeWord,
   tools: a.tools,
   memoryScope: a.memoryScope,
+  voiceStyle: a.voiceStyle,
   fallbacks: a.fallbacks,
 });
 
@@ -294,6 +297,29 @@ export function AssistantForm(props: {
               : "A voice id from the provider. Leave it empty for the default."}
           </p>
         )}
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor={field("voiceStyle")} className="text-sm font-medium">
+          Voice style
+        </label>
+        <select
+          id={field("voiceStyle")}
+          className="input"
+          value={v.voiceStyle}
+          onChange={(e) => set({ voiceStyle: e.target.value as VoiceStyle })}
+          aria-describedby={`${field("voiceStyle")}-hint`}
+        >
+          {VOICE_STYLES.map((style) => (
+            <option key={style} value={style}>
+              {VOICE_STYLE_LABELS[style]}
+            </option>
+          ))}
+        </select>
+        <p id={`${field("voiceStyle")}-hint`} className="m-0 text-sm text-muted">
+          How replies that will be read aloud are written. Conversational and Brief ask for short spoken sentences that
+          describe code and tables instead of reading them out; Off leaves the instructions as they are.
+        </p>
       </div>
 
       <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
