@@ -4,7 +4,7 @@ import type { AttachmentInput } from "../../../shared/attachments/attachments";
 import { FRIENDLY_ERRORS, type ProviderErrorKind } from "../../../shared/errors";
 import type { ToolRun } from "../../../shared/ports/tools";
 import type { ChatRequestBody } from "../../../shared/validators/chat";
-import type { StoredMessage } from "../../../shared/validators/conversations";
+import type { ReplyVersion, StoredMessage } from "../../../shared/validators/conversations";
 import { ChatStartFailure, streamChat } from "../../lib/chat-client";
 import { navigate } from "../../lib/router";
 import { CONVERSATIONS_KEY, fetchConversation } from "../conversations/useConversations";
@@ -24,6 +24,8 @@ export type ChatMessageView =
       role: "user";
       content: string;
       saved?: boolean;
+      /** The stored message's id, once known (S46). */
+      serverId?: string;
       /** What was attached (S44): a local preview until saved, then the stored attachment. */
       attachments?: AttachmentView[];
       /** The attachments as sent, kept to send again if the message never reached the server. */
@@ -41,7 +43,13 @@ export type ChatMessageView =
       ttftMs?: number | null;
       /** Tools the reply used (S23). */
       tools?: ToolRun[];
+      /** The stored reply's id, once known, and every version of it when it was regenerated (S46). */
+      serverId?: string;
+      versions?: ReplyVersion[];
     };
+
+/** Regenerating with another model or assistant (S46). */
+export type RegenerateOptions = TurnOptions & { connectionId?: string; model?: string; assistantId?: string };
 
 /** How the page says why a fallback answered (S27). */
 const FALLBACK_REASONS: Partial<Record<ProviderErrorKind, string>> = {
@@ -63,6 +71,7 @@ export const fromStored = (m: StoredMessage): ChatMessageView =>
         role: "user",
         content: m.content,
         saved: true,
+        serverId: m.id,
         ...(m.attachments?.length
           ? {
               attachments: m.attachments.map((a) => ({
@@ -81,7 +90,9 @@ export const fromStored = (m: StoredMessage): ChatMessageView =>
         status: m.partial ? "stopped" : "done",
         meta: m.modelId ? { model: m.modelId } : undefined,
         ttftMs: m.ttftMs,
+        serverId: m.id,
         ...(m.tools?.length ? { tools: m.tools } : {}),
+        ...(m.versions ? { versions: m.versions } : {}),
       };
 
 /**
@@ -111,6 +122,8 @@ export function useChat(
   const adopted = useRef<string | null>(null);
   const streaming = messages.some((m) => m.role === "assistant" && m.status === "streaming");
   const latest = useRef({ messages, current });
+  // Set below; a ref so a turn that finishes can call the latest one.
+  const refreshing = useRef<() => Promise<unknown>>(async () => undefined);
   latest.current = { messages, current };
 
   // Follow the route: a different conversation (or a new one) replaces what is on screen. A route
@@ -210,10 +223,40 @@ export function useChat(
       } finally {
         if (controller.current === ac) controller.current = null;
         void qc.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+        // A regenerated reply has versions now (S46): fetch them, and the stored ids of what's on screen.
+        if (body.regenerate && !ac.signal.aborted) void refreshing.current();
       }
     },
     [patch, stream, qc],
   );
+
+  /**
+   * Brings in the stored ids of the messages on screen and the versions of each reply (S46), matched in
+   * order. Returns the messages as updated; unchanged if the conversation can't be loaded.
+   */
+  const refresh = useCallback(async (): Promise<ChatMessageView[]> => {
+    const { messages: shown, current: id } = latest.current;
+    if (!id) return shown;
+    const [detail, { matchStored }] = await Promise.all([
+      load(id).catch(() => null),
+      import("./actions/message-actions"),
+    ]);
+    if (!detail || latest.current.current !== id) return latest.current.messages;
+    const merge = (list: ChatMessageView[]) => {
+      const found = matchStored(list, detail.messages);
+      return list.map((m): ChatMessageView => {
+        const s = found.get(m.id);
+        if (!s) return m;
+        if (m.role === "user") return { ...m, serverId: s.id, saved: true };
+        return { ...m, serverId: s.id, versions: s.versions };
+      });
+    };
+    // Merged into the state as it is now, not a copy from before the last render: a reply that just
+    // finished streaming may not have been rendered yet.
+    setMessages(merge);
+    return merge(latest.current.messages);
+  }, [load]);
+  refreshing.current = refresh;
 
   /** Sends a message; `spoken` says the reply will be read aloud, so it is written for the ear (S40). */
   const send = useCallback(
@@ -298,5 +341,93 @@ export function useChat(
     [messages, run, streaming, current],
   );
 
-  return { messages, streaming, state, send, stop, retry, interrupt, conversationId: current };
+  /** The messages on screen with stored ids, fetching them if any message is missing one (S46). */
+  const withIds = useCallback(async () => {
+    const shown = latest.current.messages;
+    const missing = shown.some((m) => !m.serverId && (m.role === "user" || m.status !== "error"));
+    return missing ? refresh() : shown;
+  }, [refresh]);
+
+  /** Edits one of the user's messages and sends it again; it and everything after it are replaced (S46). */
+  const edit = useCallback(
+    async (id: string, text: string, opts: TurnOptions = {}) => {
+      const content = text.trim();
+      if (!content || streaming || state !== "ready" || !current) return;
+      const all = await withIds();
+      const at = all.findIndex((m) => m.id === id);
+      const target = all[at];
+      // The server checks it's one of the user's own messages in this conversation.
+      if (!target?.serverId) return;
+      const user: ChatMessageView = { id: nextId(), role: "user", content };
+      await run(
+        [...all.slice(0, at), user],
+        { conversationId: current, content, editOf: target.serverId, ...spokenFlag(opts) },
+        user.id,
+      );
+    },
+    [run, streaming, state, current, withIds],
+  );
+
+  /**
+   * Regenerates a reply (S46), optionally with another model or assistant. The reply it replaces is kept as a
+   * version; regenerating an earlier reply drops the turns after it.
+   */
+  const regenerate = useCallback(
+    async (id: string, opts: RegenerateOptions = {}) => {
+      if (streaming || state !== "ready" || !current) return;
+      const all = await withIds();
+      const at = all.findIndex((m) => m.id === id);
+      const reply = all[at];
+      if (reply?.role !== "assistant" || !reply.serverId) return;
+      const last = at === all.length - 1;
+      await run(all.slice(0, at), {
+        conversationId: current,
+        regenerate: true,
+        ...(last ? {} : { replyId: reply.serverId }),
+        ...(opts.connectionId ? { connectionId: opts.connectionId } : {}),
+        ...(opts.model ? { model: opts.model } : {}),
+        ...(opts.assistantId ? { assistantId: opts.assistantId } : {}),
+        ...spokenFlag(opts),
+      });
+    },
+    [run, streaming, state, current, withIds],
+  );
+
+  /** Shows another version of a regenerated reply (S46). */
+  const switchVersion = useCallback(
+    async (id: string, versionId: string) => {
+      const conversation = latest.current.current;
+      const reply = latest.current.messages.find((m) => m.id === id);
+      const version = reply?.role === "assistant" ? reply.versions?.find((v) => v.id === versionId) : undefined;
+      if (!conversation || !version || streaming) return false;
+      const { showVersion } = await import("./actions/message-actions");
+      if (!(await showVersion(conversation, versionId))) return false;
+      patch(id, () => ({
+        content: version.content,
+        status: version.partial ? "stopped" : "done",
+        meta: version.modelId ? { model: version.modelId } : undefined,
+        ttftMs: undefined,
+        tools: undefined,
+        error: undefined,
+        fallback: undefined,
+        serverId: version.id,
+      }));
+      return true;
+    },
+    [patch, streaming],
+  );
+
+  return {
+    messages,
+    streaming,
+    state,
+    send,
+    stop,
+    retry,
+    interrupt,
+    edit,
+    regenerate,
+    switchVersion,
+    conversationId: current,
+  };
 }

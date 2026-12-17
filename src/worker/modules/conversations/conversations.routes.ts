@@ -9,6 +9,7 @@ import {
   type ConversationDetail,
   exportConversationQuery,
   listConversationsQuery,
+  type ReplyVersion,
   renameConversationSchema,
   saveReplySchema,
   trimReplySchema,
@@ -21,24 +22,39 @@ import { attachmentsRepo } from "../attachments/attachments.repo";
 import { cantSee } from "../attachments/vision";
 import { personaWithMemory } from "../memories/turn-memory";
 import { recordChatUsage } from "../usage/record";
-import { conversationsRepo, toStoredMessage } from "./conversations.repo";
-import { prepareTurn, trimLastReply } from "./conversations.service";
+import { conversationsRepo, type MessageRow, toStoredMessage } from "./conversations.repo";
+import { prepareTurn, trimLastReply, versionGroup, versionsById } from "./conversations.service";
 
 const notFound = { error: "not_found" as const };
+
+const toVersion = (m: MessageRow): ReplyVersion => ({
+  id: m.id,
+  content: m.content,
+  partial: m.partial,
+  modelId: m.modelId,
+  providerKind: m.providerKind,
+  createdAt: m.createdAt.getTime(),
+});
 
 /** The caller's conversation with its visible messages and their attachments; null when it isn't theirs. */
 async function conversationDetail(db: Db, userId: string, id: string): Promise<ConversationDetail | null> {
   const repo = conversationsRepo(db);
   const conv = await repo.get(userId, id);
   if (!conv) return null;
-  const rows = await repo.messages(conv.id);
-  const visible = rows.filter((m) => m.role === "user" || m.role === "assistant");
+  const all = await repo.allMessages(conv.id);
+  const visible = all.filter((m) => m.active && (m.role === "user" || m.role === "assistant"));
   const attached = await attachmentsRepo(db).metaByMessage(conv.id);
+  const versions = versionsById(all);
   return {
     ...conv,
     messages: visible.map((m) => {
       const files = attached.get(m.id);
-      return files ? { ...toStoredMessage(m), attachments: files } : toStoredMessage(m);
+      const kept = versions.get(m.id);
+      return {
+        ...toStoredMessage(m),
+        ...(files ? { attachments: files } : {}),
+        ...(kept ? { versions: kept.map(toVersion) } : {}),
+      };
     }),
   };
 }
@@ -87,11 +103,12 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     if (!conv) return c.json(notFound, 404);
     const reply = c.req.valid("json");
     // The attachments the turn sent, on the message it answers (S44).
-    const rows = await repo.messages(conv.id);
+    const all = await repo.allMessages(conv.id);
+    const rows = all.filter((m) => m.active);
     const asked = rows.filter((m) => m.role === "user").at(-1);
     const attached = asked ? await attachmentsRepo(c.get("db")).count(asked.id) : 0;
     // The first reply titles the conversation from the exchange (S45), unless the user named it.
-    if (asked && reply.content.trim() && !rows.some((m) => m.role === "assistant")) {
+    if (asked && reply.content.trim() && !all.some((m) => m.role === "assistant")) {
       await repo.autoTitle(conv.id, autoTitle(asked.content, reply.content));
     }
     const row = await repo.addMessage({
@@ -106,6 +123,8 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
       inputTokens: reply.inputTokens ?? null,
       outputTokens: reply.outputTokens ?? null,
       toolCallsJson: reply.tools?.length ? JSON.stringify(reply.tools) : null,
+      // Another version of a regenerated reply (S46).
+      versionOf: versionGroup(all),
     });
     await repo.touch(conv.id);
     // A browser-direct turn's usage, as the page measured it (S26). Bounded by the save schema.
@@ -120,6 +139,7 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
       ttftMs: reply.ttftMs ?? null,
       totalMs: reply.latencyMs ?? null,
       attachments: attached,
+      action: reply.action ?? "send",
     });
     return c.json(toStoredMessage(row), 201);
   })
@@ -150,6 +170,14 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
       "cache-control": "private, no-store",
       "x-content-type-options": "nosniff",
     });
+  })
+  // Shows another version of a regenerated reply (S46). Later turns stay as they are.
+  .put("/:id/messages/:messageId/active", async (c) => {
+    const repo = conversationsRepo(c.get("db"));
+    const conv = await repo.get(c.get("user").id, c.req.param("id"));
+    if (!conv) return c.json(notFound, 404);
+    const shown = await repo.activate(conv.id, c.req.param("messageId"));
+    return shown ? c.json(toStoredMessage(shown), 200) : c.json(notFound, 404);
   })
   .patch("/:id", zValidator("json", renameConversationSchema), async (c) => {
     const conv = await conversationsRepo(c.get("db")).update(c.get("user").id, c.req.param("id"), c.req.valid("json"));

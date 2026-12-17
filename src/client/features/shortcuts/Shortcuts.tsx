@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useAssistants, useSwitchAssistant } from "../assistants/useAssistants";
 import { useSaveSettings } from "../settings/useSettings";
-import { CommandPalette } from "./CommandPalette";
-import { buildCommands, type Command } from "./commands";
+import type { Command, CommandAction } from "./commands";
 import { isMacPlatform, shortcutFor } from "./keys";
-import { ShortcutsDialog } from "./ShortcutsDialog";
+
+// The palette and the shortcuts help load the first time they open, and stay mounted after.
+const screens = () => import("./PaletteScreens");
+const Palette = lazy(() => screens().then((m) => ({ default: m.Palette })));
+const ShortcutsDialog = lazy(() => screens().then((m) => ({ default: m.ShortcutsDialog })));
 
 /** Focuses the message box, opening the chat first if it isn't on screen. */
 export function focusMessageBox() {
@@ -19,6 +22,11 @@ export function focusMessageBox() {
     else if (++tries < 20) requestAnimationFrame(retry);
   };
   requestAnimationFrame(retry);
+}
+
+/** Asks the open conversation to edit, regenerate or switch versions (S46); ChatPanel listens. */
+export function messageAction(action: Extract<CommandAction, { type: "message" }>["action"]) {
+  window.dispatchEvent(new CustomEvent("jarvis:message-action", { detail: action }));
 }
 
 /** Asks the shell to show the conversations (the drawer on phones) so the search box can take focus. */
@@ -37,6 +45,8 @@ export function focusConversationSearch() {
   };
   requestAnimationFrame(retry);
 }
+
+const NO_ASSISTANTS: { id: string; name: string }[] = [];
 
 /**
  * The app's keyboard layer (S28): global shortcuts, the command palette and the shortcuts help, plus the
@@ -61,21 +71,22 @@ export function Shortcuts() {
       else if (id === "new-conversation") navigate("/");
       else if (id === "focus-message") focusMessageBox();
       else if (id === "help") setHelp(true);
+      else messageAction(id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const commands = buildCommands({
-    assistants: assistants.data?.assistants ?? [],
-    activeId: assistants.data?.activeId,
-  });
+  const [opened, setOpened] = useState({ palette: false, help: false });
+  if (palette && !opened.palette) setOpened((o) => ({ ...o, palette: true }));
+  if (help && !opened.help) setOpened((o) => ({ ...o, help: true }));
   const run = ({ action }: Command) => {
     if (action.type === "navigate") navigate(action.to);
     else if (action.type === "assistant") switchAssistant(action.id);
     else if (action.type === "theme") save.mutate({ theme: action.theme });
     else if (action.type === "focus-message") focusMessageBox();
     else if (action.type === "search-conversations") focusConversationSearch();
+    else if (action.type === "message") messageAction(action.action);
     else setHelp(true);
   };
   const mac = isMacPlatform();
@@ -91,14 +102,19 @@ export function Shortcuts() {
       >
         Commands <kbd className="kbd ml-1">{mac ? "⌘K" : "Ctrl K"}</kbd>
       </button>
-      <CommandPalette
-        open={palette !== null}
-        initialQuery={palette?.query}
-        commands={commands}
-        onRun={run}
-        onClose={() => setPalette(null)}
-      />
-      <ShortcutsDialog open={help} onClose={() => setHelp(false)} />
+      <Suspense fallback={null}>
+        {opened.palette && (
+          <Palette
+            open={palette !== null}
+            initialQuery={palette?.query}
+            assistants={assistants.data?.assistants ?? NO_ASSISTANTS}
+            activeId={assistants.data?.activeId}
+            onRun={run}
+            onClose={() => setPalette(null)}
+          />
+        )}
+        {opened.help && <ShortcutsDialog open={help} onClose={() => setHelp(false)} />}
+      </Suspense>
     </>
   );
 }

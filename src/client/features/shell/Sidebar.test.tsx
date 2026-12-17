@@ -57,9 +57,9 @@ describe("conversation sidebar (S11)", () => {
     stubApi({ conversations: CONVS });
     renderSidebar();
     fireEvent.click(await screen.findByRole("button", { name: "Actions for “Pancake recipes”" }));
-    fireEvent.click(screen.getByRole("button", { name: "Rename “Pancake recipes”" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Rename “Pancake recipes”" }));
     expect(screen.queryByRole("link", { name: "Export “Pancake recipes” as JSON" })).toBeNull();
-    const dialog = screen.getByRole("dialog", { name: "Rename conversation", hidden: true });
+    const dialog = await screen.findByRole("dialog", { name: "Rename conversation", hidden: true });
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Crêpes" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save", hidden: true }));
     expect(await screen.findByRole("link", { name: "Crêpes" })).toBeTruthy();
@@ -69,9 +69,9 @@ describe("conversation sidebar (S11)", () => {
     stubApi({ conversations: CONVS });
     renderSidebar();
     fireEvent.click(await screen.findByRole("button", { name: "Actions for “Planning a trip”" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete “Planning a trip”" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete “Planning a trip”" }));
     expect(screen.queryByRole("link", { name: "Export “Planning a trip” as JSON" })).toBeNull();
-    const dialog = screen.getByRole("dialog", { name: "Delete conversation?", hidden: true });
+    const dialog = await screen.findByRole("dialog", { name: "Delete conversation?", hidden: true });
     expect(dialog.textContent).toContain("cannot be undone");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("link", { name: "Planning a trip" })).toBeNull());
@@ -87,9 +87,9 @@ describe("conversation sidebar (S11)", () => {
     fireEvent.click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
     expect(document.getElementById(String(more.getAttribute("aria-controls")))?.hidden).toBe(false);
-    expect(screen.getByRole("link", { name: "Export “Planning a trip” as Markdown" }).getAttribute("href")).toBe(
-      "/api/conversations/a/export?format=md",
-    );
+    expect(
+      (await screen.findByRole("link", { name: "Export “Planning a trip” as Markdown" })).getAttribute("href"),
+    ).toBe("/api/conversations/a/export?format=md");
     expect(screen.getByRole("link", { name: "Export “Planning a trip” as JSON" }).getAttribute("href")).toBe(
       "/api/conversations/a/export?format=json",
     );
@@ -103,7 +103,7 @@ describe("conversation sidebar (S11)", () => {
     const fetchMock = stubApi({ conversations: CONVS });
     renderSidebar();
     fireEvent.click(await screen.findByRole("button", { name: "Actions for “Pancake recipes”" }));
-    fireEvent.click(screen.getByRole("button", { name: "Pin “Pancake recipes”" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pin “Pancake recipes”" }));
     const pinned = await screen.findByRole("list", { name: "Pinned conversations" });
     expect(within(pinned).getByRole("link").textContent).toBe("Pancake recipes");
     const history = screen.getByRole("list", { name: "Conversation history" });
@@ -120,7 +120,7 @@ describe("conversation sidebar (S11)", () => {
     expect(screen.queryByRole("button", { name: "Unpin “Pancake recipes”" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Actions for “Pancake recipes”" }));
-    fireEvent.click(screen.getByRole("button", { name: "Unpin “Pancake recipes”" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Unpin “Pancake recipes”" }));
     await waitFor(() => expect(screen.queryByRole("list", { name: "Pinned conversations" })).toBeNull());
     expect(screen.queryByRole("heading", { name: "Recent" })).toBeNull();
   });

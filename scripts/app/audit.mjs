@@ -692,6 +692,80 @@ try {
       await rowAction(page, "Summarise the launch plan", "Delete");
       await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      // S46: regenerate keeps versions (from another model too) that can be switched and survive a reload; an
+      // edit replaces later turns after a confirmation; the shortcuts work; usage records each version's model.
+      // Exactly "Conversation": the sidebar's "Conversation history" list also shows titles.
+      const thread = page.getByRole("list", { name: "Conversation", exact: true });
+      await page.getByLabel("Message Jarvis").fill("Compare versions please");
+      await page.keyboard.press("Enter");
+      await convo.getByText("Answer from fake-model-large.").waitFor();
+      await convo.getByRole("button", { name: "Regenerate" }).last().click();
+      const versionsGroup = convo.getByRole("group", { name: "Versions of this reply" });
+      await versionsGroup.getByText("2 of 2").waitFor();
+      check(true, "Regenerate keeps the earlier reply as a version (2 of 2)");
+      await convo.getByRole("button", { name: "Another model…" }).last().click();
+      const regenDialog = page.getByRole("dialog", { name: "Regenerate with…" });
+      await regenDialog.getByLabel("Connection").selectOption({ label: "Fake local" });
+      await regenDialog.getByLabel("Model").fill("fake-model");
+      await axe(page, "regenerate with another model");
+      await regenDialog.getByRole("button", { name: "Regenerate" }).click();
+      await convo.getByText("Answer from fake-model.").waitFor();
+      await versionsGroup.getByText("3 of 3").waitFor();
+      check(true, "regenerating with another model adds a third version from that model");
+      await versionsGroup.getByRole("button", { name: "Previous version" }).click();
+      await convo.getByText("Answer from fake-model-large.").waitFor();
+      await page.reload({ waitUntil: "networkidle" });
+      await convo.getByText("Answer from fake-model-large.").waitFor();
+      check(
+        (await versionsGroup.textContent())?.includes("2 of 3") &&
+          (await convo.getByText("Answer from fake-model.").count()) === 0,
+        "switching versions shows the chosen one, and it is still shown after a reload",
+      );
+      await page.getByLabel("Message Jarvis").fill("A second question about versions");
+      await page.keyboard.press("Enter");
+      await convo.getByRole("heading", { name: "Jarvis replied" }).nth(1).waitFor();
+      await convo.getByText("Answer from fake-model-large.").nth(1).waitFor();
+      await convo.getByRole("button", { name: "Edit “Compare versions please”" }).click();
+      const editBox = convo.getByRole("textbox", { name: "Edit your message" });
+      await editBox.fill("Compare edited versions");
+      await axe(page, "editing a message");
+      await page.keyboard.press("Enter");
+      const replaceDialog = page.getByRole("dialog", { name: "Replace the later messages?" });
+      await replaceDialog.getByText("removes the 2 messages after it").waitFor();
+      await replaceDialog.getByRole("button", { name: "Replace them" }).click();
+      await thread.getByText("Compare edited versions").waitFor();
+      await convo.getByText("Answer from fake-model-large.").waitFor();
+      await page.reload({ waitUntil: "networkidle" });
+      await thread.getByText("Compare edited versions").waitFor();
+      check(
+        (await thread.getByText("A second question about versions").count()) === 0 &&
+          (await convo.getByRole("heading", { name: "Jarvis replied" }).count()) === 1 &&
+          (await convo.getByRole("group", { name: "Versions of this reply" }).count()) === 0,
+        "an edit asks first, then replaces the message and every turn after it, versions included",
+      );
+      await page.keyboard.press("Alt+r");
+      await versionsGroup.getByText("2 of 2").waitFor();
+      await page.keyboard.press("Alt+BracketLeft");
+      await versionsGroup.getByText("1 of 2").waitFor();
+      await page.keyboard.press("Alt+e");
+      await editBox.waitFor();
+      await page.keyboard.press("Escape");
+      check(true, "Alt+R regenerates, Alt+[ goes to the previous version and Alt+E edits the last message");
+      await axe(page, "reply with versions");
+      await shot(page, `versions-${scheme}-${width}`);
+      const usageCsv = await (
+        await page.context().request.get(new URL("/api/usage/export?days=7", page.url()).href)
+      ).text();
+      const usageRows = usageCsv.trimEnd().split("\r\n");
+      check(
+        usageRows.some((r) => r.includes(",fake-model,") && r.endsWith(",regenerate")) &&
+          usageRows.filter((r) => r.endsWith(",regenerate")).length >= 3 &&
+          usageRows.some((r) => r.endsWith(",edit")),
+        "usage records each regenerated version's model and the edit",
+      );
+      await rowAction(page, "Compare edited versions", "Delete");
+      await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
       // S36: rich Markdown streams in and is drawn properly: code blocks with a language and Copy, tables that
       // scroll inside their own region, task lists, footnotes, and nothing wider than the screen.
       await page.getByLabel("Message Jarvis").fill("Show me the showcase");

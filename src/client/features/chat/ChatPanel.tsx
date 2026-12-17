@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { codeForSpeech, lastCodeBlock } from "../../../shared/speech/code-speech";
 import { type VoiceCommand, voiceCommand } from "../../../shared/speech/voice-commands";
 import { Link, useSearchParam } from "../../lib/router";
 import { reportFirstAudio } from "../../lib/usage-client";
@@ -14,10 +13,19 @@ import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
 import { spokenError } from "./spoken-error";
 import type { TrimReplyFn } from "./trim-reply";
-import { type LoadFn, type SendAttachment, type StreamFn, useChat } from "./useChat";
+import { type LoadFn, type RegenerateOptions, type SendAttachment, type StreamFn, useChat } from "./useChat";
 import { useTurnModel, useTurnStream } from "./useTurnStream";
 
 // Loaded only for conversations with attachments (S44).
+const actionsUI = () => import("./actions/MessageActionsUI");
+const EditMessage = lazy(() => actionsUI().then((m) => ({ default: m.EditMessage })));
+const ConfirmReplace = lazy(() => actionsUI().then((m) => ({ default: m.ConfirmReplace })));
+const RegenerateDialog = lazy(() => actionsUI().then((m) => ({ default: m.RegenerateDialog })));
+
+/** What the message actions' shortcuts and palette entries ask the open conversation to do (S46). */
+export const MESSAGE_ACTION_EVENT = "jarvis:message-action";
+export type MessageAction = "edit" | "regenerate" | "regenerate-with" | "previous-version" | "next-version";
+
 const SentAttachments = lazy(() =>
   import("./attachments/AttachmentViews").then((m) => ({ default: m.SentAttachments })),
 );
@@ -209,8 +217,11 @@ function Conversation({
       reading.update(reply.content);
       reading.end();
     } else {
-      const block = lastCodeBlock(reply.content);
-      speaker.say(reply.id, block ? codeForSpeech(block.code, block.lang) : ["There's no code in my last reply."]);
+      // "Read the code" loads its symbol table when first asked (S46 moved it out of the shell).
+      void import("../../../shared/speech/code-speech").then(({ codeForSpeech, lastCodeBlock }) => {
+        const block = lastCodeBlock(reply.content);
+        speaker.say(reply.id, block ? codeForSpeech(block.code, block.lang) : ["There's no code in my last reply."]);
+      });
     }
   };
 
@@ -228,6 +239,67 @@ function Conversation({
     if (asked) session.turnStarted(asked.content);
     chat.retry({ spoken: wantsSpeech.current });
   };
+
+  // S46: edit a message, regenerate a reply (optionally with another model or assistant), switch versions.
+  const [editing, setEditing] = useState<string | null>(null);
+  const [regenWith, setRegenWith] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ count: number; go: () => void } | null>(null);
+  const afterward = (index: number) => {
+    const reply = chat.messages[index]?.role === "user" ? index + 1 : index;
+    return Math.max(0, chat.messages.length - reply - 1);
+  };
+  // Dropping later turns is confirmed first.
+  const guarded = (index: number, go: () => void) => {
+    const count = afterward(index);
+    if (count > 0) setConfirm({ count, go });
+    else go();
+  };
+  const sendEdit = (id: string, text: string) => {
+    const index = chat.messages.findIndex((m) => m.id === id);
+    guarded(index, () => {
+      setEditing(null);
+      startTurn("typed");
+      session.turnStarted(text);
+      void chat.edit(id, text, { spoken: wantsSpeech.current });
+    });
+  };
+  const regenerate = (id: string, opts: RegenerateOptions = {}) => {
+    const index = chat.messages.findIndex((m) => m.id === id);
+    guarded(index, () => {
+      startTurn("typed");
+      const asked = chat.messages
+        .slice(0, index)
+        .reverse()
+        .find((m) => m.role === "user");
+      if (asked) session.turnStarted(asked.content);
+      void chat.regenerate(id, { ...opts, spoken: wantsSpeech.current });
+    });
+  };
+  const lastOf = (role: "user" | "assistant") => [...chat.messages].reverse().find((m) => m.role === role);
+  const onAction = (action: MessageAction) => {
+    if (chat.streaming) return;
+    if (action === "edit") {
+      const mine = lastOf("user");
+      if (mine) setEditing(mine.id);
+      return;
+    }
+    const reply = lastOf("assistant");
+    if (reply?.role !== "assistant") return;
+    if (action === "regenerate") regenerate(reply.id);
+    else if (action === "regenerate-with") setRegenWith(reply.id);
+    else if (reply.versions && reply.versions.length > 1) {
+      const at = reply.versions.findIndex((v) => v.id === reply.serverId);
+      const to = reply.versions[at + (action === "next-version" ? 1 : -1)];
+      if (at >= 0 && to) void chat.switchVersion(reply.id, to.id);
+    }
+  };
+  const actionRef = useRef(onAction);
+  actionRef.current = onAction;
+  useEffect(() => {
+    const listen = (e: Event) => actionRef.current((e as CustomEvent<MessageAction>).detail);
+    window.addEventListener(MESSAGE_ACTION_EVENT, listen);
+    return () => window.removeEventListener(MESSAGE_ACTION_EVENT, listen);
+  }, []);
 
   // Stopping the reply silences it at once, without waiting for the stream to wind down.
   const stopReply = () => {
@@ -303,12 +375,43 @@ function Conversation({
                           <SentAttachments items={m.attachments} />
                         </Suspense>
                       ) : null}
-                      <p className="m-0 max-w-prose rounded-lg bg-accent-soft px-4 py-2 whitespace-pre-wrap break-words">
-                        {m.content}
-                      </p>
+                      {editing === m.id ? (
+                        <Suspense fallback={null}>
+                          <EditMessage
+                            initial={m.content}
+                            onSend={(text) => sendEdit(m.id, text)}
+                            onCancel={() => setEditing(null)}
+                          />
+                        </Suspense>
+                      ) : (
+                        <>
+                          <p className="m-0 max-w-prose rounded-lg bg-accent-soft px-4 py-2 whitespace-pre-wrap break-words">
+                            {m.content}
+                          </p>
+                          {chat.conversationId && (
+                            <button
+                              type="button"
+                              className="btn-ghost px-2 py-1 text-sm"
+                              aria-label={`Edit “${m.content.slice(0, 40)}”`}
+                              disabled={chat.streaming}
+                              onClick={() => setEditing(m.id)}
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   ) : (
-                    <AssistantMessage message={m} isLast={i === chat.messages.length - 1} onRetry={retry} />
+                    <AssistantMessage
+                      message={m}
+                      isLast={i === chat.messages.length - 1}
+                      onRetry={retry}
+                      busy={chat.streaming}
+                      onRegenerate={chat.conversationId ? () => regenerate(m.id) : undefined}
+                      onRegenerateWith={chat.conversationId ? () => setRegenWith(m.id) : undefined}
+                      onShowVersion={(versionId) => void chat.switchVersion(m.id, versionId)}
+                    />
                   )}
                 </li>
               ))}
@@ -317,6 +420,12 @@ function Conversation({
         )}
         <div ref={endRef} />
       </div>
+      <Suspense fallback={null}>
+        {confirm && <ConfirmReplace count={confirm.count} onConfirm={confirm.go} onClose={() => setConfirm(null)} />}
+        {regenWith && (
+          <RegenerateDialog onClose={() => setRegenWith(null)} onRegenerate={(opts) => regenerate(regenWith, opts)} />
+        )}
+      </Suspense>
       {/* Announce when a reply finishes, rather than every token. */}
       <p className="sr-only" role="status">
         {lastStatus === "done" ? "Jarvis replied." : lastStatus === "error" ? "The reply failed." : ""}

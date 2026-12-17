@@ -244,6 +244,151 @@ describe("POST /api/chat (S09, S11)", () => {
     expect(detail.messages.map((m: { content: string }) => m.content)).toEqual(["Hi", "Again"]);
   });
 
+  describe("message actions (S46)", () => {
+    const say = (fetchMock: ReturnType<typeof stubProvider>, text: string) =>
+      fetchMock.mockImplementation(
+        async () => new Response(openAIWire.reply([text]), { headers: { "content-type": "text/event-stream" } }),
+      );
+    const detail = async (cookie: string, id: string) =>
+      (await call(env, `/api/conversations/${id}`, { cookie })).json();
+    const usage = async (cookie: string): Promise<string[]> =>
+      (await (await call(env, "/api/usage/export?days=7", { cookie })).text()).trimEnd().split("\r\n");
+
+    it("keeps the replaced reply as a version, with the model each version came from", async () => {
+      const { cookie } = await setup();
+      const fetchMock = stubProvider();
+      const { conversationId } = (await events(await chat(cookie, HI)))[0].data as { conversationId: string };
+      say(fetchMock, "Second");
+      const evs = await events(await chat(cookie, { conversationId, regenerate: true, model: "llama-y" }));
+      expect((evs[0].data as { model: string }).model).toBe("llama-y");
+      expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body)).model).toBe("llama-y");
+      say(fetchMock, "Third");
+      await events(await chat(cookie, { conversationId, regenerate: true }));
+      const d = await detail(cookie, conversationId);
+      expect(d.messages.map((m: { content: string }) => m.content)).toEqual(["Hi", "Third"]);
+      expect(d.messages[0].versions).toBeUndefined();
+      expect(d.messages[1].versions.map((v: { content: string; modelId: string }) => [v.content, v.modelId])).toEqual([
+        ["Hello", "llama-x"],
+        ["Second", "llama-y"],
+        ["Third", "llama-x"],
+      ]);
+      const rows = await usage(cookie);
+      expect(rows.slice(1).map((r) => r.split(",").at(-1))).toEqual(["regenerate", "regenerate", "send"]);
+      expect(rows.some((r) => r.includes(",llama-y,") && r.endsWith(",regenerate"))).toBe(true);
+    });
+
+    it("regenerates an earlier reply, dropping the turns after it", async () => {
+      const { cookie } = await setup();
+      const fetchMock = stubProvider();
+      const { conversationId } = (await events(await chat(cookie, HI)))[0].data as { conversationId: string };
+      say(fetchMock, "Later reply");
+      await events(await chat(cookie, { conversationId, content: "And then?" }));
+      const first = (await detail(cookie, conversationId)).messages[1];
+      say(fetchMock, "Better");
+      await events(await chat(cookie, { conversationId, regenerate: true, replyId: first.id }));
+      const sent = JSON.parse(String(fetchMock.mock.calls[2][1]?.body));
+      expect(sent.messages.slice(1)).toEqual([{ role: "user", content: "Hi" }]);
+      const d = await detail(cookie, conversationId);
+      expect(d.messages.map((m: { content: string }) => m.content)).toEqual(["Hi", "Better"]);
+      expect(d.messages[1].versions.map((v: { content: string }) => v.content)).toEqual(["Hello", "Better"]);
+    });
+
+    it("refuses a reply that isn't in the conversation, and a reply id without regenerate", async () => {
+      const { cookie } = await setup();
+      stubProvider();
+      const { conversationId } = (await events(await chat(cookie, HI)))[0].data as { conversationId: string };
+      const user = (await detail(cookie, conversationId)).messages[0];
+      for (const replyId of ["nope", user.id]) {
+        const res = await chat(cookie, { conversationId, regenerate: true, replyId });
+        expect(res.status).toBe(404);
+      }
+      expect((await chat(cookie, { conversationId, content: "x", replyId: user.id })).status).toBe(400);
+      expect((await detail(cookie, conversationId)).messages).toHaveLength(2);
+    });
+
+    it("edits a message, replacing it and everything after it", async () => {
+      const { cookie } = await setup();
+      const fetchMock = stubProvider();
+      const { conversationId } = (await events(await chat(cookie, HI)))[0].data as { conversationId: string };
+      say(fetchMock, "Later reply");
+      await events(await chat(cookie, { conversationId, content: "And then?" }));
+      say(fetchMock, "Regenerated");
+      await events(await chat(cookie, { conversationId, regenerate: true }));
+      const first = (await detail(cookie, conversationId)).messages[0];
+      say(fetchMock, "Edited answer");
+      await events(await chat(cookie, { conversationId, editOf: first.id, content: "Hello instead" }));
+      expect(JSON.parse(String(fetchMock.mock.calls[3][1]?.body)).messages.slice(1)).toEqual([
+        { role: "user", content: "Hello instead" },
+      ]);
+      const d = await detail(cookie, conversationId);
+      expect(d.messages.map((m: { content: string }) => m.content)).toEqual(["Hello instead", "Edited answer"]);
+      expect(d.messages[1].versions).toBeUndefined();
+      // Nothing of the old turns is left, versions included.
+      const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?")
+        .bind(conversationId)
+        .first();
+      expect(left).toMatchObject({ n: 2 });
+      expect((await usage(cookie))[1].endsWith(",edit")).toBe(true);
+    });
+
+    it("refuses to edit a reply, an unknown message, or without the new text", async () => {
+      const { cookie } = await setup();
+      stubProvider();
+      const { conversationId } = (await events(await chat(cookie, HI)))[0].data as { conversationId: string };
+      const reply = (await detail(cookie, conversationId)).messages[1];
+      expect((await chat(cookie, { conversationId, editOf: reply.id, content: "x" })).status).toBe(404);
+      expect((await chat(cookie, { conversationId, editOf: "nope", content: "x" })).status).toBe(404);
+      expect((await chat(cookie, { conversationId, editOf: reply.id, regenerate: true })).status).toBe(400);
+      expect((await chat(cookie, { editOf: reply.id, content: "x" })).status).toBe(400);
+      expect((await detail(cookie, conversationId)).messages).toHaveLength(2);
+    });
+
+    it("never edits or regenerates in another user's conversation (IDOR)", async () => {
+      const { cookie } = await setup();
+      stubProvider();
+      const { conversationId } = (await events(await chat(cookie, HI)))[0].data as { conversationId: string };
+      const [user, reply] = (await detail(cookie, conversationId)).messages;
+      const bob = (await signUp(env, "bob@example.com")).cookie;
+      expect((await chat(bob, { conversationId, editOf: user.id, content: "x" })).status).toBeGreaterThanOrEqual(400);
+      expect((await chat(bob, { conversationId, regenerate: true, replyId: reply.id })).status).toBeGreaterThanOrEqual(
+        400,
+      );
+      expect((await detail(cookie, conversationId)).messages.map((m: { content: string }) => m.content)).toEqual([
+        "Hi",
+        "Hello",
+      ]);
+    });
+
+    it("regenerates with another of the user's assistants, keeping the conversation's own", async () => {
+      const { cookie } = await setup();
+      const fetchMock = stubProvider();
+      const { conversationId } = (await events(await chat(cookie, HI)))[0].data as { conversationId: string };
+      const created = await call(env, "/api/assistants", {
+        method: "POST",
+        cookie,
+        json: { name: "Pirate", systemPrompt: "Talk like a pirate, arr." },
+      });
+      const pirate = (await created.json()).id as string;
+      say(fetchMock, "Ahoy");
+      await events(await chat(cookie, { conversationId, regenerate: true, assistantId: pirate }));
+      const system = JSON.parse(String(fetchMock.mock.calls[1][1]?.body)).messages[0].content as string;
+      expect(system).toContain("Talk like a pirate, arr.");
+      const d = await detail(cookie, conversationId);
+      expect(d.assistantId).not.toBe(pirate);
+      // A plain message still uses the conversation's assistant, and another user's assistant is refused.
+      await events(await chat(cookie, { conversationId, content: "Again", assistantId: pirate }));
+      expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body)).messages[0].content).not.toContain("pirate");
+      const bob = (await signUp(env, "bob@example.com")).cookie;
+      const theirs = await call(env, "/api/assistants", {
+        method: "POST",
+        cookie: bob,
+        json: { name: "Bob's", systemPrompt: "x" },
+      });
+      const res = await chat(cookie, { conversationId, regenerate: true, assistantId: (await theirs.json()).id });
+      expect(res.status).toBe(404);
+    });
+  });
+
   it("keeps a stopped reply, marked partial (S11)", async () => {
     const { cookie } = await setup();
     const enc = new TextEncoder();

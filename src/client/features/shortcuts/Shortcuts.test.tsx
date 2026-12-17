@@ -120,6 +120,25 @@ describe("command palette and shortcuts (S28)", () => {
     expect(within(dialog).getByRole("status").textContent).toBe("No matching commands");
   });
 
+  it("sends the message actions to the open conversation, from keys and the palette (S46)", async () => {
+    stubApi({ assistants: ASSISTANTS });
+    renderShortcuts();
+    const seen: string[] = [];
+    const listen = (e: Event) => seen.push((e as CustomEvent<string>).detail);
+    window.addEventListener("jarvis:message-action", listen);
+    await press({ key: "r", code: "KeyR", altKey: true });
+    await press({ key: "R", code: "KeyR", altKey: true, shiftKey: true });
+    await press({ key: "e", code: "KeyE", altKey: true });
+    await press({ key: "[", code: "BracketLeft", altKey: true });
+    await press({ key: "]", code: "BracketRight", altKey: true });
+    await press({ key: "k", code: "KeyK", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Commands" });
+    fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: "edit my last" } });
+    fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Enter" });
+    window.removeEventListener("jarvis:message-action", listen);
+    expect(seen).toEqual(["regenerate", "regenerate-with", "edit", "previous-version", "next-version", "edit"]);
+  });
+
   it("leaves keys typed inside an open dialog to that dialog", async () => {
     stubApi({ assistants: ASSISTANTS });
     renderShortcuts();

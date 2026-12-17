@@ -8,6 +8,7 @@ export type CommandAction =
   | { type: "theme"; theme: Theme }
   | { type: "focus-message" }
   | { type: "search-conversations" }
+  | { type: "message"; action: "edit" | "regenerate" | "regenerate-with" | "previous-version" | "next-version" }
   | { type: "help" };
 
 export type Command = { id: string; label: string; group: string; keywords?: string; action: CommandAction };
@@ -44,6 +45,21 @@ export function buildCommands(opts: { assistants: { id: string; name: string }[]
       keywords: "find history library",
       action: { type: "search-conversations" },
     },
+    ...(
+      [
+        ["edit", "Edit my last message", "change fix resend"],
+        ["regenerate", "Regenerate the last reply", "retry again redo"],
+        ["regenerate-with", "Regenerate with another model or assistant", "compare try different"],
+        ["previous-version", "Previous version of the last reply", "compare switch back"],
+        ["next-version", "Next version of the last reply", "compare switch"],
+      ] as const
+    ).map(([action, label, keywords]) => ({
+      id: `message:${action}`,
+      label,
+      group: "Conversation",
+      keywords,
+      action: { type: "message", action } as const,
+    })),
     ...opts.assistants
       .filter((a) => a.id !== opts.activeId)
       .map((a) => ({

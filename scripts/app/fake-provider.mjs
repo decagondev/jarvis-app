@@ -185,7 +185,10 @@ export function startFakeProvider(port) {
                 "and",
                 /<untrusted_file_content name="[^"]+">/.test(last) ? "a fenced file." : "no file.",
               ]
-            : ["Hello", "from", "the", "**fake**", "provider.", "You", "said:", JSON.stringify(last)];
+            : // S46: "versions" names the model, so regenerated versions from different models tell apart.
+              /\bversions\b/i.test(last)
+              ? ["Answer", "from", `${body.model}.`]
+              : ["Hello", "from", "the", "**fake**", "provider.", "You", "said:", JSON.stringify(last)];
       // S36: "showcase" streams a reply using rich Markdown in small raw chunks, the way real models do.
       const pieces = /\bshowcase\b/i.test(last)
         ? (RICH_REPLY.match(/[\s\S]{1,9}/g) ?? [])

@@ -310,6 +310,99 @@ describe("/api/conversations (S11)", () => {
       expect(await title(c)).toBe("hi");
     });
 
+    it("keeps versions on browser-direct turns and switches between them (S46)", async () => {
+      const { ada, bob } = await seed();
+      const id = (await (await turn(ada.cookie, { content: "Where next?" })).json()).conversation.id;
+      await save(ada.cookie, id, REPLY);
+      const again = await (await turn(ada.cookie, { conversationId: id, regenerate: true })).json();
+      expect(again.history).toEqual([{ role: "user", content: "Where next?" }]);
+      await save(ada.cookie, id, { ...REPLY, content: "Faro", modelId: "qwen3", action: "regenerate" });
+      const detail = async () => (await call(env, `/api/conversations/${id}`, { cookie: ada.cookie })).json();
+      const d = await detail();
+      expect(d.messages.map((m: { content: string }) => m.content)).toEqual(["Where next?", "Faro"]);
+      const [porto, faro] = d.messages[1].versions;
+      expect([porto.content, porto.modelId, faro.content, faro.modelId]).toEqual(["Porto", "llama3", "Faro", "qwen3"]);
+
+      const put = (cookie: string, messageId: string) =>
+        call(env, `/api/conversations/${id}/messages/${messageId}/active`, { method: "PUT", cookie });
+      const shown = await put(ada.cookie, porto.id);
+      expect(shown.status).toBe(200);
+      expect((await shown.json()).content).toBe("Porto");
+      const after = await detail();
+      expect(after.messages.map((m: { content: string }) => m.content)).toEqual(["Where next?", "Porto"]);
+      expect(after.messages[1].versions.map((v: { id: string }) => v.id)).toEqual([porto.id, faro.id]);
+      // The next turn follows the version on screen.
+      const next = await (await turn(ada.cookie, { conversationId: id, content: "And after?" })).json();
+      expect(next.history.map((m: { content: string }) => m.content)).toEqual(["Where next?", "Porto", "And after?"]);
+
+      // Owner only, replies only, and only in that conversation.
+      expect((await put(bob.cookie, faro.id)).status).toBe(404);
+      expect((await put(ada.cookie, after.messages[0].id)).status).toBe(404);
+      expect((await put(ada.cookie, "nope")).status).toBe(404);
+      const other = (await (await turn(ada.cookie, { content: "Elsewhere" })).json()).conversation.id;
+      expect(
+        (
+          await call(env, `/api/conversations/${other}/messages/${faro.id}/active`, {
+            method: "PUT",
+            cookie: ada.cookie,
+          })
+        ).status,
+      ).toBe(404);
+      expect((await detail()).messages[1].content).toBe("Porto");
+      // And back again: only one version is ever on screen.
+      expect((await put(ada.cookie, faro.id)).status).toBe(200);
+      expect((await detail()).messages.map((m: { content: string }) => m.content)).toEqual([
+        "Where next?",
+        "Faro",
+        "And after?",
+      ]);
+      await put(ada.cookie, porto.id);
+
+      // A later reply gets versions of its own, and usage says each was a regeneration.
+      await save(ada.cookie, id, REPLY);
+      await turn(ada.cookie, { conversationId: id, regenerate: true });
+      await save(ada.cookie, id, { ...REPLY, content: "Braga", action: "regenerate" });
+      const last = (await detail()).messages.at(-1);
+      expect(last.versions.map((v: { content: string }) => v.content)).toEqual(["Porto", "Braga"]);
+      const csv = (await (await call(env, "/api/usage/export?days=7", { cookie: ada.cookie })).text()).trimEnd();
+      expect(csv.split("\r\n").filter((r) => r.endsWith(",regenerate"))).toHaveLength(2);
+      expect((await save(ada.cookie, id, { ...REPLY, action: "rewrite" })).status).toBe(400);
+    });
+
+    it("searches only the versions on screen (S46)", async () => {
+      const { ada } = await seed();
+      const id = (await (await turn(ada.cookie, { content: "Pick a city" })).json()).conversation.id;
+      await save(ada.cookie, id, { ...REPLY, content: "Zanzibar" });
+      await turn(ada.cookie, { conversationId: id, regenerate: true });
+      await save(ada.cookie, id, { ...REPLY, content: "Quito" });
+      const found = async (q: string) =>
+        (await (await call(env, `/api/conversations?q=${q}`, { cookie: ada.cookie })).json()).length;
+      expect(await found("quito")).toBe(1);
+      expect(await found("zanzibar")).toBe(0);
+      // The snippet comes from the version on screen, not an older one that also matches.
+      await turn(ada.cookie, { conversationId: id, content: "Another?" });
+      await save(ada.cookie, id, { ...REPLY, content: "Old Lima" });
+      await turn(ada.cookie, { conversationId: id, regenerate: true });
+      await save(ada.cookie, id, { ...REPLY, content: "New Lima" });
+      const hit = (await (await call(env, "/api/conversations?q=lima", { cookie: ada.cookie })).json())[0];
+      expect(hit.match.snippet).toBe("New Lima");
+    });
+
+    it("never turns a second saved reply into a version, nor retitles on a regenerated first reply (S46)", async () => {
+      const { ada } = await seed();
+      const id = (await (await turn(ada.cookie, { content: "hi" })).json()).conversation.id;
+      await save(ada.cookie, id, { ...REPLY, content: "## Saying hello" });
+      await save(ada.cookie, id, { ...REPLY, content: "Saved twice" });
+      const d = await (await call(env, `/api/conversations/${id}`, { cookie: ada.cookie })).json();
+      expect(d.messages.some((m: { versions?: unknown }) => m.versions)).toBe(false);
+      const other = (await (await turn(ada.cookie, { content: "hey" })).json()).conversation.id;
+      await save(ada.cookie, other, { ...REPLY, content: "## Saying hello" });
+      await turn(ada.cookie, { conversationId: other, regenerate: true });
+      await save(ada.cookie, other, { ...REPLY, content: "## Another heading", action: "regenerate" });
+      const after = await (await call(env, `/api/conversations/${other}`, { cookie: ada.cookie })).json();
+      expect(after.title).toBe("Saying hello");
+    });
+
     it("regenerate drops the last reply", async () => {
       const { ada, a1 } = await seed();
       const body = await (await turn(ada.cookie, { conversationId: a1.id, regenerate: true })).json();

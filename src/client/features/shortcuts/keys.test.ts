@@ -26,6 +26,22 @@ describe("shortcuts (S28)", () => {
     expect(key({ key: "?", shiftKey: true })).toBe("help");
   });
 
+  it("maps the message actions (S46), even while typing", () => {
+    const box = document.createElement("textarea");
+    expect(key({ code: "KeyE", altKey: true, target: box })).toBe("edit");
+    expect(key({ code: "KeyR", altKey: true })).toBe("regenerate");
+    expect(key({ code: "KeyR", altKey: true, shiftKey: true })).toBe("regenerate-with");
+    expect(key({ code: "BracketLeft", altKey: true })).toBe("previous-version");
+    expect(key({ code: "BracketRight", altKey: true })).toBe("next-version");
+    expect(key({ code: "KeyE", altKey: true, shiftKey: true })).toBeNull();
+    expect(key({ code: "KeyR", altKey: true, ctrlKey: true })).toBeNull();
+    expect(key({ code: "BracketLeft", altKey: true, shiftKey: true })).toBeNull();
+    expect(key({ code: "BracketRight", altKey: true, metaKey: true })).toBeNull();
+    expect(key({ code: "KeyR" })).toBeNull();
+    const listed = shortcutList(false).map((s) => s.keys.join("+"));
+    expect(listed).toEqual(expect.arrayContaining(["Alt+E", "Alt+R", "Alt+Shift+R", "Alt+[", "Alt+]"]));
+  });
+
   it("leaves typing, repeats and other combinations alone", () => {
     const box = document.createElement("textarea");
     expect(key({ key: "/", target: box })).toBeNull();
@@ -60,6 +76,21 @@ describe("commands (S28)", () => {
     expect(labels.filter((l) => l.startsWith("Settings: "))).toHaveLength(6);
     expect(labels).toContain("Theme: Dark");
     expect(labels).toContain("Keyboard shortcuts");
+  });
+
+  it("offers each message action (S46)", () => {
+    expect(commands.filter((c) => c.action.type === "message").map((c) => c.id)).toEqual([
+      "message:edit",
+      "message:regenerate",
+      "message:regenerate-with",
+      "message:previous-version",
+      "message:next-version",
+    ]);
+    expect(filterCommands(commands, "compare").map((c) => c.id)).toEqual([
+      "message:regenerate-with",
+      "message:previous-version",
+      "message:next-version",
+    ]);
   });
 
   it("filters by every word, in labels, groups and keywords", () => {

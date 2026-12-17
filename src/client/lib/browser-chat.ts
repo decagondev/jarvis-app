@@ -35,6 +35,10 @@ async function prepare(body: ChatRequestBody, model: string, fetchImpl: FetchLik
       conversationId: body.conversationId,
       content: body.content,
       regenerate: body.regenerate,
+      // Message actions (S46): the edited message, the reply regenerated, and another assistant for it.
+      editOf: body.editOf,
+      replyId: body.replyId,
+      assistantId: body.assistantId,
       // A spoken turn's persona carries the voice guidance (S40).
       spoken: body.spoken || undefined,
       // Attachments are stored with the message (S44); the model lets the server leave images out for a blind one.
@@ -163,6 +167,7 @@ export async function* streamBrowserChat(
         latencyMs: Math.round(performance.now() - started),
         inputTokens: usage?.inputTokens ?? null,
         outputTokens: usage?.outputTokens ?? null,
+        action: body.regenerate ? "regenerate" : body.editOf ? "edit" : "send",
       };
       // Not tied to `signal`: a stopped reply is still saved (as on the server path, BUG-016).
       const payload = JSON.stringify(reply);

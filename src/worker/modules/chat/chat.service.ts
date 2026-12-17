@@ -13,6 +13,7 @@ import type { Settings } from "../../../shared/validators/settings";
 import type { ConnectionRow } from "../connections/connections.repo";
 import { type ConnectionsDeps, connectionsService } from "../connections/connections.service";
 import type { conversationsRepo } from "../conversations/conversations.repo";
+import { versionGroup } from "../conversations/conversations.service";
 
 export { prepareTurn } from "../conversations/conversations.service";
 
@@ -146,6 +147,8 @@ export async function saveReply(
     await repo.addMessage({
       conversationId,
       role: "assistant",
+      // Another version of a regenerated reply (S46).
+      versionOf: versionGroup(await repo.allMessages(conversationId)),
       content: outcome.text,
       partial: outcome.finishReason !== "stop" && outcome.finishReason !== "length",
       providerKind: plan.row.kind,

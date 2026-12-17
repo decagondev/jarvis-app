@@ -4,6 +4,7 @@ import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatRequestBody, ChatStreamEvent } from "../../../shared/validators/chat";
 import { ChatStartFailure } from "../../lib/chat-client";
+import { stubApi } from "../../test-utils/fetch";
 import { renderWithProviders } from "../../test-utils/render";
 import { ChatPanel } from "./ChatPanel";
 import type { LoadFn, StreamFn } from "./useChat";
@@ -355,6 +356,285 @@ describe("chat (S09)", () => {
     renderPanel(scripted([]), { conversationId: "gone", load: async () => null });
     expect(await screen.findByRole("heading", { name: "That conversation no longer exists" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Start a new conversation" }).getAttribute("href")).toBe("/");
+  });
+});
+
+describe("message actions (S46)", () => {
+  const stored = (id: string, role: "user" | "assistant", content: string, extra: object = {}) => ({
+    id,
+    role,
+    content,
+    partial: false,
+    modelId: role === "assistant" ? "llama-x" : null,
+    providerKind: null,
+    ttftMs: null,
+    createdAt: 1,
+    ...extra,
+  });
+  const versions = [
+    { id: "a2old", content: "Faro", partial: true, modelId: "qwen3", providerKind: "ollama", createdAt: 1 },
+    { id: "a2", content: "Porto", partial: false, modelId: "llama-x", providerKind: "groq", createdAt: 2 },
+  ];
+  const saved = (extra: object = {}) => ({
+    id: "c9",
+    title: "Trip",
+    createdAt: 1,
+    updatedAt: 2,
+    assistantId: null,
+    pinned: false,
+    messages: [
+      stored("u1", "user", "Where to?"),
+      stored("a1", "assistant", "Lisbon"),
+      stored("u2", "user", "And then?"),
+      stored("a2", "assistant", "Porto", { versions }),
+    ],
+    ...extra,
+  });
+  const open = async (calls: ChatRequestBody[], load: LoadFn = async () => saved(), events = reply("Fresh reply")) => {
+    renderPanel(scripted(events, { calls }), { conversationId: "c9", load });
+    await screen.findByText("Porto");
+  };
+  const fire = (action: string) =>
+    act(() => {
+      window.dispatchEvent(new CustomEvent("jarvis:message-action", { detail: action }));
+    });
+
+  it("regenerates an earlier reply after confirming that the later turns go", async () => {
+    stubApi();
+    const calls: ChatRequestBody[] = [];
+    await open(calls);
+    fireEvent.click(screen.getAllByRole("button", { name: "Regenerate" })[0]);
+    const dialog = await screen.findByRole("dialog", { name: "Replace the later messages?", hidden: true });
+    expect(dialog.textContent).toContain("removes the 2 messages after it");
+    expect(calls).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace them", hidden: true }));
+    expect(await screen.findByText("Fresh reply")).toBeTruthy();
+    expect(calls[0]).toEqual({ conversationId: "c9", regenerate: true, replyId: "a1" });
+    expect(screen.queryByText("And then?")).toBeNull();
+  });
+
+  it("regenerates the last reply at once, then shows its versions", async () => {
+    stubApi();
+    const calls: ChatRequestBody[] = [];
+    let loads = 0;
+    const load: LoadFn = async () => {
+      loads++;
+      if (loads === 1) return saved();
+      const s = saved();
+      const fresh = stored("a3", "assistant", "Fresh reply", {
+        versions: [...versions, { ...versions[1], id: "a3", content: "Fresh reply" }],
+      });
+      return { ...s, messages: [...s.messages.slice(0, 3), fresh] };
+    };
+    await open(calls, load);
+    fireEvent.click(screen.getAllByRole("button", { name: "Regenerate" })[1]);
+    expect(await screen.findByText("Fresh reply")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Replace the later messages?", hidden: true })).toBeNull();
+    expect(calls[0]).toEqual({ conversationId: "c9", regenerate: true });
+    // A reply that finished offers Regenerate, not Retry.
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    const group = await screen.findByRole("group", { name: "Versions of this reply" });
+    await waitFor(() => expect(group.textContent).toContain("3 of 3"));
+  });
+
+  it("switches between versions of a reply, telling the server which one is shown", async () => {
+    const fetchMock = stubApi();
+    await open([]);
+    const group = await screen.findByRole("group", { name: "Versions of this reply" });
+    expect(group.textContent).toContain("2 of 2");
+    expect(within(group).getByRole("button", { name: "Next version" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(within(group).getByRole("button", { name: "Previous version" }));
+    expect(await screen.findByText("Faro")).toBeTruthy();
+    expect(screen.queryByText("Porto")).toBeNull();
+    expect(group.textContent).toContain("1 of 2");
+    expect(screen.getByText("qwen3")).toBeTruthy();
+    // An older version that was stopped says so.
+    expect(screen.getByText("Stopped.")).toBeTruthy();
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(String(put?.[0])).toContain("/api/conversations/c9/messages/a2old/active");
+    expect(within(group).getByRole("button", { name: "Previous version" }).hasAttribute("disabled")).toBe(true);
+    // The shortcut goes the other way.
+    fire("next-version");
+    expect(await screen.findByText("Porto")).toBeTruthy();
+  });
+
+  it("keeps the version on screen when the server refuses the switch", async () => {
+    stubApi();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: "not_found" }, { status: 404 })),
+    );
+    await open([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Previous version" }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText("Porto")).toBeTruthy();
+    expect(screen.queryByText("Faro")).toBeNull();
+  });
+
+  it("edits the last message in place and sends it again", async () => {
+    stubApi();
+    const calls: ChatRequestBody[] = [];
+    await open(calls);
+    fireEvent.click(screen.getByRole("button", { name: "Edit “And then?”" }));
+    const box = (await screen.findByRole("textbox", { name: "Edit your message" })) as HTMLTextAreaElement;
+    expect(box.value).toBe("And then?");
+    expect(document.activeElement).toBe(box);
+    // Shift + Enter is a new line, and an empty edit isn't sent.
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    fireEvent.change(box, { target: { value: "  " } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByRole("textbox", { name: "Edit your message" })).toBeTruthy();
+    expect(calls).toEqual([]);
+    fireEvent.change(box, { target: { value: "And after that?" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByText("Fresh reply")).toBeTruthy();
+    expect(calls[0]).toEqual({ conversationId: "c9", content: "And after that?", editOf: "u2" });
+    const convo = screen.getByRole("list", { name: "Conversation" });
+    expect(within(convo).getByText("And after that?")).toBeTruthy();
+    expect(within(convo).queryByText("And then?")).toBeNull();
+    expect(screen.queryByText("Porto")).toBeNull();
+  });
+
+  it("asks before an edit drops later turns, and Escape or Cancel leaves the message as it was", async () => {
+    stubApi();
+    const calls: ChatRequestBody[] = [];
+    await open(calls);
+    fireEvent.click(screen.getByRole("button", { name: "Edit “Where to?”" }));
+    let box = await screen.findByRole("textbox", { name: "Edit your message" });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Edit your message" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit “Where to?”" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Where to?")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit “Where to?”" }));
+    box = await screen.findByRole("textbox", { name: "Edit your message" });
+    fireEvent.change(box, { target: { value: "Somewhere warm?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Replace the later messages?", hidden: true });
+    expect(dialog.textContent).toContain("removes the 2 messages");
+    expect(calls).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace them", hidden: true }));
+    expect(await screen.findByText("Fresh reply")).toBeTruthy();
+    expect(calls[0]).toEqual({ conversationId: "c9", content: "Somewhere warm?", editOf: "u1" });
+  });
+
+  it("edits a message sent this session, finding its stored id first", async () => {
+    stubApi();
+    const calls: ChatRequestBody[] = [];
+    const load: LoadFn = async () => ({
+      ...saved(),
+      id: "conv1",
+      messages: [stored("srv-u", "user", "Hi"), stored("srv-a", "assistant", "Hello there")],
+    });
+    renderPanel(scripted(reply("Hello there"), { calls }), { load });
+    send("Hi");
+    await screen.findByText("Hello there");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit “Hi”" }));
+    const box = await screen.findByRole("textbox", { name: "Edit your message" });
+    fireEvent.change(box, { target: { value: "Hey" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toEqual({ conversationId: "conv1", content: "Hey", editOf: "srv-u" });
+  });
+
+  it("regenerates with another assistant, connection and model", async () => {
+    stubApi({
+      assistants: [
+        { id: "jarvis", name: "Jarvis", systemPrompt: "x" },
+        { id: "coder", name: "Coder", systemPrompt: "y" },
+      ],
+      connections: [{ id: "k2", kind: "openai", label: "OpenAI", transport: "server", baseUrl: null }],
+    });
+    const calls: ChatRequestBody[] = [];
+    await open(calls);
+    fireEvent.click(screen.getAllByRole("button", { name: "Another model…" })[1]);
+    const dialog = await screen.findByRole("dialog", { name: "Regenerate with…", hidden: true });
+    const pick = within(dialog).getByRole("combobox", { name: "Assistant", hidden: true });
+    await waitFor(() => expect(within(pick).getAllByRole("option", { hidden: true })).toHaveLength(3));
+    fireEvent.change(pick, { target: { value: "coder" } });
+    const connection = within(dialog).getByRole("combobox", { name: "Connection", hidden: true });
+    await waitFor(() => expect(within(connection).getAllByRole("option", { hidden: true })).toHaveLength(2));
+    fireEvent.change(connection, { target: { value: "k2" } });
+    const submit = within(dialog).getByRole("button", { name: "Regenerate", hidden: true });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Model", hidden: true }), {
+      target: { value: " gpt-x " },
+    });
+    fireEvent.click(submit);
+    expect(await screen.findByText("Fresh reply")).toBeTruthy();
+    expect(calls[0]).toEqual({
+      conversationId: "c9",
+      regenerate: true,
+      assistantId: "coder",
+      connectionId: "k2",
+      model: "gpt-x",
+    });
+  });
+
+  it("runs the actions from their shortcuts and palette entries", async () => {
+    stubApi();
+    const calls: ChatRequestBody[] = [];
+    await open(calls);
+    fire("edit");
+    expect(((await screen.findByRole("textbox", { name: "Edit your message" })) as HTMLTextAreaElement).value).toBe(
+      "And then?",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fire("regenerate-with");
+    expect(await screen.findByRole("dialog", { name: "Regenerate with…", hidden: true })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Regenerate with…", hidden: true }), { key: "Escape" });
+    fire("previous-version");
+    expect(await screen.findByText("Faro")).toBeTruthy();
+    fire("regenerate");
+    expect(await screen.findByText("Fresh reply")).toBeTruthy();
+    expect(calls[0]).toEqual({ conversationId: "c9", regenerate: true });
+  });
+
+  it("asks before dropping even one later message, and shows no switcher for a single version", async () => {
+    stubApi();
+    const calls: ChatRequestBody[] = [];
+    const s = saved();
+    const load: LoadFn = async () => ({
+      ...s,
+      messages: [s.messages[0], { ...s.messages[1], versions: [versions[1]] }, s.messages[2]],
+    });
+    renderPanel(scripted(reply("Fresh reply"), { calls }), { conversationId: "c9", load });
+    await screen.findByText("Lisbon");
+    expect(screen.queryByRole("group", { name: "Versions of this reply" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    const dialog = await screen.findByRole("dialog", { name: "Replace the later messages?", hidden: true });
+    expect(dialog.textContent).toContain("removes the message after it");
+    expect(calls).toEqual([]);
+  });
+
+  it("ignores the action keys while a reply is coming", async () => {
+    stubApi();
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    renderPanel(scripted(reply("Fresh reply"), { gate }), { conversationId: "c9", load: async () => saved() });
+    await screen.findByText("Porto");
+    fireEvent.click(screen.getAllByRole("button", { name: "Regenerate" })[1]);
+    await screen.findByText("Fresh");
+    fire("edit");
+    fire("regenerate-with");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("textbox", { name: "Edit your message" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Regenerate with…", hidden: true })).toBeNull();
+    release();
+    expect(await screen.findByText("Fresh reply")).toBeTruthy();
+  });
+
+  it("has no axe violations with versions and a message being edited", async () => {
+    stubApi();
+    await open([]);
+    await screen.findByRole("group", { name: "Versions of this reply" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit “And then?”" }));
+    await screen.findByRole("textbox", { name: "Edit your message" });
+    const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
+    expect(results.violations.map((v) => v.id)).toEqual([]);
   });
 });
 

@@ -1,7 +1,18 @@
 // Keyboard shortcuts (S28). One table drives both the handlers and the help dialog, so the documented keys
 // are the keys that work.
 
-export type ShortcutId = "palette" | "new-conversation" | "switch-assistant" | "focus-message" | "help";
+export type ShortcutId =
+  | "palette"
+  | "new-conversation"
+  | "switch-assistant"
+  | "focus-message"
+  | "help"
+  // Message actions (S46).
+  | "edit"
+  | "regenerate"
+  | "regenerate-with"
+  | "previous-version"
+  | "next-version";
 
 type KeyLike = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "repeat"> & {
   target: EventTarget | null;
@@ -22,6 +33,10 @@ export function shortcutFor(e: KeyLike): ShortcutId | null {
   if (mod && !e.altKey && !e.shiftKey && e.code === "KeyK") return "palette";
   if (e.altKey && !mod && !e.shiftKey && e.code === "KeyN") return "new-conversation";
   if (e.altKey && !mod && !e.shiftKey && e.code === "KeyA") return "switch-assistant";
+  if (e.altKey && !mod && !e.shiftKey && e.code === "KeyE") return "edit";
+  if (e.altKey && !mod && e.code === "KeyR") return e.shiftKey ? "regenerate-with" : "regenerate";
+  if (e.altKey && !mod && !e.shiftKey && e.code === "BracketLeft") return "previous-version";
+  if (e.altKey && !mod && !e.shiftKey && e.code === "BracketRight") return "next-version";
   if (mod || e.altKey || isTypingTarget(e.target)) return null;
   if (e.key === "/") return "focus-message";
   if (e.key === "?") return "help";
@@ -38,6 +53,11 @@ export function shortcutList(mac = isMacPlatform()) {
     { keys: ["Escape"], label: "Stop listening, the reply, or the speech" },
     { keys: [alt, "N"], label: "New conversation" },
     { keys: [alt, "A"], label: "Switch assistant" },
+    { keys: [alt, "E"], label: "Edit your last message" },
+    { keys: [alt, "R"], label: "Regenerate the last reply" },
+    { keys: [alt, "Shift", "R"], label: "Regenerate the last reply with another model or assistant" },
+    { keys: [alt, "["], label: "Previous version of the last reply" },
+    { keys: [alt, "]"], label: "Next version of the last reply" },
     { keys: ["/"], label: "Go to the message box" },
     { keys: ["Enter"], label: "Send the message (Shift + Enter for a new line)" },
     { keys: ["?"], label: "Show these shortcuts" },
