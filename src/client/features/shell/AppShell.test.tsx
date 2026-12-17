@@ -74,6 +74,24 @@ describe("AppShell (S05)", () => {
     expect(document.activeElement).toBe(toggle);
   });
 
+  it("opens the drawer for Search conversations on phones only (S45)", () => {
+    stubApi();
+    let wide = false;
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: wide && q === "(min-width: 768px)" }));
+    renderShell();
+    const toggle = screen.getByRole("button", { name: "Conversations" });
+    wide = true;
+    act(() => {
+      window.dispatchEvent(new Event("jarvis:search-conversations"));
+    });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    wide = false;
+    act(() => {
+      window.dispatchEvent(new Event("jarvis:search-conversations"));
+    });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("sends /settings to the first tab and moves between tabs with the keyboard", async () => {
     stubApi();
     renderShell();

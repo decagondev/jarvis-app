@@ -12,13 +12,19 @@ const subscribe = (fn: () => void) => {
 };
 
 export function navigate(to: string, { replace = false } = {}) {
-  if (to === window.location.pathname) return;
+  if (to === window.location.pathname + window.location.search) return;
   window.history[replace ? "replaceState" : "pushState"](null, "", to);
   for (const fn of listeners) fn();
 }
 
 export function usePathname(): string {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
+}
+
+/** The query string's parameters, e.g. `?m=<message id>` when a search result opens a conversation (S45). */
+export function useSearchParam(name: string): string | null {
+  const search = useSyncExternalStore(subscribe, () => window.location.search);
+  return new URLSearchParams(search).get(name);
 }
 
 /** Matches "/settings/:tab"-style patterns; returns params or null. */

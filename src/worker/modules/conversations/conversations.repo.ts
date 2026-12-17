@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, exists, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
+import { snippetFor } from "../../../shared/chat/library";
 import type { ConversationSummary, StoredMessage } from "../../../shared/validators/conversations";
 import { parseToolRuns } from "../../../shared/validators/tools";
 import { conversations, messages } from "../../db/schema";
@@ -10,12 +11,15 @@ export type NewMessage = Omit<typeof messages.$inferInsert, "id" | "createdAt"> 
 
 const escapeLike = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-const summary = (r: typeof conversations.$inferSelect): ConversationSummary => ({
+type ConversationRow = typeof conversations.$inferSelect;
+
+const summary = (r: ConversationRow): ConversationSummary => ({
   id: r.id,
   title: r.title,
   assistantId: r.assistantId,
   createdAt: r.createdAt.getTime(),
   updatedAt: r.updatedAt.getTime(),
+  pinned: r.pinnedAt != null,
 });
 
 export const toStoredMessage = (m: MessageRow): StoredMessage => ({
@@ -60,10 +64,36 @@ export function conversationsRepo(db: Db) {
               )
             : eq(conversations.userId, userId),
         )
-        .orderBy(desc(conversations.updatedAt))
+        // Pinned first, most recently pinned on top (S45), then the most recently used.
+        .orderBy(sql`${conversations.pinnedAt} IS NULL`, desc(conversations.pinnedAt), desc(conversations.updatedAt))
         .limit(200)
         .all();
-      return rows.map(summary);
+      if (!pattern || !q || !rows.length) return rows.map(summary);
+      // The first matching message in each of the caller's conversations; SQLite takes the bare columns
+      // from the row min() picks.
+      const found = await db
+        .select({
+          conversationId: messages.conversationId,
+          id: messages.id,
+          content: messages.content,
+          first: sql`min(${messages.createdAt})`,
+        })
+        .from(messages)
+        .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+        .where(
+          and(
+            eq(conversations.userId, userId),
+            inArray(messages.role, ["user", "assistant"]),
+            sql`${messages.content} LIKE ${pattern} ESCAPE '\\'`,
+          ),
+        )
+        .groupBy(messages.conversationId)
+        .all();
+      const matches = new Map(found.map((m) => [m.conversationId, snippetFor(m.id, m.content, q)]));
+      return rows.map((row) => {
+        const match = matches.get(row.id);
+        return match ? { ...summary(row), match } : summary(row);
+      });
     },
     get: async (userId: string, id: string) => {
       const row = await db.select().from(conversations).where(owned(userId, id)).get();
@@ -73,17 +103,29 @@ export function conversationsRepo(db: Db) {
       const now = new Date();
       const row = { id: newId(), userId, title, assistantId, createdAt: now, updatedAt: now };
       await db.insert(conversations).values(row).run();
-      return summary(row);
+      return summary({ ...row, titleCustom: false, pinnedAt: null });
     },
-    rename: async (userId: string, id: string, title: string) => {
+    /** Renames (which stops automatic titles) and pins or unpins. Pinning doesn't count as using it. */
+    update: async (userId: string, id: string, change: { title?: string; pinned?: boolean }) => {
+      const now = new Date();
       const row = await db
         .update(conversations)
-        .set({ title, updatedAt: new Date() })
+        .set({
+          ...(change.title !== undefined ? { title: change.title, titleCustom: true, updatedAt: now } : {}),
+          ...(change.pinned !== undefined ? { pinnedAt: change.pinned ? now : null } : {}),
+        })
         .where(owned(userId, id))
         .returning()
         .get();
       return row ? summary(row) : null;
     },
+    /** An automatic title (S45), unless the user has named the conversation. Callers checked ownership. */
+    autoTitle: (conversationId: string, title: string) =>
+      db
+        .update(conversations)
+        .set({ title })
+        .where(and(eq(conversations.id, conversationId), eq(conversations.titleCustom, false)))
+        .run(),
     remove: async (userId: string, id: string) =>
       (await db.delete(conversations).where(owned(userId, id)).returning({ id: conversations.id }).all()).length > 0,
     /** Messages in order. Callers must have checked ownership of the conversation. */

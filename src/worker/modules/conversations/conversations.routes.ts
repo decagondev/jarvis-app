@@ -1,17 +1,21 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { visionSupport } from "../../../shared/attachments/vision";
+import { autoTitle, exportFileName, toJson, toMarkdown } from "../../../shared/chat/library";
 import { withoutUnavailable } from "../../../shared/tools/registry";
 import { unavailableWebTools } from "../../../shared/tools/web";
 import { chatRequestSchema } from "../../../shared/validators/chat";
 import {
+  type ConversationDetail,
+  exportConversationQuery,
   listConversationsQuery,
   renameConversationSchema,
   saveReplySchema,
   trimReplySchema,
 } from "../../../shared/validators/conversations";
 import { limitItems, rateLimit } from "../../middleware/rate-limit";
-import type { AuthedEnv } from "../../types";
+import type { AuthedEnv, Db } from "../../types";
+import { assistantsRepo } from "../assistants/assistants.repo";
 import { turnAssistant } from "../assistants/turn-assistant";
 import { attachmentsRepo } from "../attachments/attachments.repo";
 import { cantSee } from "../attachments/vision";
@@ -21,6 +25,23 @@ import { conversationsRepo, toStoredMessage } from "./conversations.repo";
 import { prepareTurn, trimLastReply } from "./conversations.service";
 
 const notFound = { error: "not_found" as const };
+
+/** The caller's conversation with its visible messages and their attachments; null when it isn't theirs. */
+async function conversationDetail(db: Db, userId: string, id: string): Promise<ConversationDetail | null> {
+  const repo = conversationsRepo(db);
+  const conv = await repo.get(userId, id);
+  if (!conv) return null;
+  const rows = await repo.messages(conv.id);
+  const visible = rows.filter((m) => m.role === "user" || m.role === "assistant");
+  const attached = await attachmentsRepo(db).metaByMessage(conv.id);
+  return {
+    ...conv,
+    messages: visible.map((m) => {
+      const files = attached.get(m.id);
+      return files ? { ...toStoredMessage(m), attachments: files } : toStoredMessage(m);
+    }),
+  };
+}
 
 /** Conversation history. Ownership is checked on every route (IDOR, RISK-14). */
 export const conversationsRoutes = new Hono<AuthedEnv>()
@@ -66,8 +87,13 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     if (!conv) return c.json(notFound, 404);
     const reply = c.req.valid("json");
     // The attachments the turn sent, on the message it answers (S44).
-    const asked = (await repo.messages(conv.id)).filter((m) => m.role === "user").at(-1);
+    const rows = await repo.messages(conv.id);
+    const asked = rows.filter((m) => m.role === "user").at(-1);
     const attached = asked ? await attachmentsRepo(c.get("db")).count(asked.id) : 0;
+    // The first reply titles the conversation from the exchange (S45), unless the user named it.
+    if (asked && reply.content.trim() && !rows.some((m) => m.role === "assistant")) {
+      await repo.autoTitle(conv.id, autoTitle(asked.content, reply.content));
+    }
     const row = await repo.addMessage({
       conversationId: conv.id,
       role: "assistant",
@@ -106,29 +132,27 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     return c.json(toStoredMessage(result.message), 200);
   })
   .get("/:id", async (c) => {
-    const repo = conversationsRepo(c.get("db"));
-    const conv = await repo.get(c.get("user").id, c.req.param("id"));
-    if (!conv) return c.json(notFound, 404);
-    const rows = await repo.messages(conv.id);
-    const visible = rows.filter((m) => m.role === "user" || m.role === "assistant");
-    const attached = await attachmentsRepo(c.get("db")).metaByMessage(conv.id);
-    return c.json(
-      {
-        ...conv,
-        messages: visible.map((m) => {
-          const files = attached.get(m.id);
-          return files ? { ...toStoredMessage(m), attachments: files } : toStoredMessage(m);
-        }),
-      },
-      200,
-    );
+    const detail = await conversationDetail(c.get("db"), c.get("user").id, c.req.param("id"));
+    return detail ? c.json(detail, 200) : c.json(notFound, 404);
+  })
+  // Export (S45): Markdown keeps code, diagrams and maths as their source; JSON has no attachment bytes.
+  .get("/:id/export", zValidator("query", exportConversationQuery), async (c) => {
+    const detail = await conversationDetail(c.get("db"), c.get("user").id, c.req.param("id"));
+    if (!detail) return c.json(notFound, 404);
+    const { format } = c.req.valid("query");
+    const assistant = detail.assistantId
+      ? await assistantsRepo(c.get("db")).get(c.get("user").id, detail.assistantId)
+      : null;
+    const body = format === "json" ? toJson(detail) : toMarkdown(detail, assistant?.name);
+    return c.body(body, 200, {
+      "content-type": format === "json" ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8",
+      "content-disposition": `attachment; filename="${exportFileName(detail.title, format)}"`,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    });
   })
   .patch("/:id", zValidator("json", renameConversationSchema), async (c) => {
-    const conv = await conversationsRepo(c.get("db")).rename(
-      c.get("user").id,
-      c.req.param("id"),
-      c.req.valid("json").title,
-    );
+    const conv = await conversationsRepo(c.get("db")).update(c.get("user").id, c.req.param("id"), c.req.valid("json"));
     return conv ? c.json(conv, 200) : c.json(notFound, 404);
   })
   .delete("/:id", async (c) =>

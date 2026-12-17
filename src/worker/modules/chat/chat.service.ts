@@ -1,5 +1,6 @@
 import { DEFAULT_MAX_TOKENS, DEFAULT_SYSTEM_PROMPT } from "../../../shared/assistant/defaults";
 import { DEFAULT_CONTEXT_WINDOW, recentMessagesStrategy, replyReserve } from "../../../shared/chat/context";
+import { autoTitle } from "../../../shared/chat/library";
 import { runToolLoop, type ToolLoopEvent } from "../../../shared/chat/tool-loop";
 import type { ChatMessage, ChatModel, FinishReason } from "../../../shared/ports/chat";
 import type { ContextStrategy } from "../../../shared/ports/context";
@@ -127,14 +128,20 @@ export async function* runChat(
 
 /**
  * Saves the reply: complete replies as is; stopped, cut-off or failed replies that produced text are
- * kept with `partial` set; a failure with no text saves nothing (the user can retry).
+ * kept with `partial` set; a failure with no text saves nothing (the user can retry). The first reply
+ * gives the conversation a short title from the exchange (S45), unless the user has named it.
  */
 export async function saveReply(
   repo: Repo,
   conversationId: string,
   plan: Extract<ChatPlan, { ok: true }>,
   outcome: TurnOutcome,
+  /** The user's message, when this is the conversation's first reply. */
+  firstAsked?: string,
 ) {
+  if (firstAsked !== undefined && outcome.text.trim()) {
+    await repo.autoTitle(conversationId, autoTitle(firstAsked, outcome.text));
+  }
   if (outcome.text.trim() || outcome.tools.length) {
     await repo.addMessage({
       conversationId,

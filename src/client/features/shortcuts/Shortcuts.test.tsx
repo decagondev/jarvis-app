@@ -53,6 +53,52 @@ describe("command palette and shortcuts (S28)", () => {
     expect(dialog.hasAttribute("open")).toBe(false);
   });
 
+  it("Search conversations focuses the conversation search and asks the shell to show it (S45)", async () => {
+    stubApi({ assistants: ASSISTANTS });
+    renderWithProviders(
+      <main>
+        <Shortcuts />
+        <input type="search" aria-label="Search conversations" data-conversation-search defaultValue="old" />
+      </main>,
+    );
+    const asked = vi.fn();
+    window.addEventListener("jarvis:search-conversations", asked);
+    await press({ key: "k", code: "KeyK", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Commands" });
+    const box = within(dialog).getByRole("combobox", { name: "Search commands" });
+    fireEvent.change(box, { target: { value: "search conv" } });
+    expect(
+      within(dialog)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Search conversationsConversation"]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    const search = screen.getByRole("searchbox", { name: "Search conversations" }) as HTMLInputElement;
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect([search.selectionStart, search.selectionEnd]).toEqual([0, 3]);
+    window.removeEventListener("jarvis:search-conversations", asked);
+  });
+
+  it("keeps trying to focus the search box while it can't take focus yet (the drawer opening)", async () => {
+    stubApi({ assistants: ASSISTANTS });
+    renderWithProviders(
+      <main>
+        <Shortcuts />
+        <input type="search" aria-label="Search conversations" data-conversation-search disabled />
+      </main>,
+    );
+    const search = screen.getByRole("searchbox", { name: "Search conversations" }) as HTMLInputElement;
+    window.addEventListener("jarvis:search-conversations", () => setTimeout(() => (search.disabled = false), 30), {
+      once: true,
+    });
+    await press({ key: "k", code: "KeyK", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Commands" });
+    fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: "search conv" } });
+    fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+  });
+
   it("moves through results with the arrow keys and says when nothing matches", async () => {
     stubApi({ assistants: ASSISTANTS });
     renderShortcuts();

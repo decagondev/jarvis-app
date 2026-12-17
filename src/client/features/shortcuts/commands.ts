@@ -7,6 +7,7 @@ export type CommandAction =
   | { type: "assistant"; id: string }
   | { type: "theme"; theme: Theme }
   | { type: "focus-message" }
+  | { type: "search-conversations" }
   | { type: "help" };
 
 export type Command = { id: string; label: string; group: string; keywords?: string; action: CommandAction };
@@ -35,6 +36,13 @@ export function buildCommands(opts: { assistants: { id: string; name: string }[]
       group: "Conversation",
       keywords: "type write",
       action: { type: "focus-message" },
+    },
+    {
+      id: "search",
+      label: "Search conversations",
+      group: "Conversation",
+      keywords: "find history library",
+      action: { type: "search-conversations" },
     },
     ...opts.assistants
       .filter((a) => a.id !== opts.activeId)

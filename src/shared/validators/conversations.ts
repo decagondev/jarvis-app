@@ -1,12 +1,24 @@
 import { z } from "zod";
 import type { AttachmentMeta } from "../attachments/attachments";
+import type { SearchMatch } from "../chat/library";
 import type { ToolRun } from "../ports/tools";
 import { MAX_MESSAGE_CHARS } from "./chat";
 import { toolRunSchema } from "./tools";
 
-export const renameConversationSchema = z.object({
-  title: z.string().trim().min(1, "Give the conversation a title").max(120, "Keep the title under 120 characters"),
-});
+/** Rename and pin (S45): either or both. */
+export const renameConversationSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, "Give the conversation a title")
+      .max(120, "Keep the title under 120 characters")
+      .optional(),
+    pinned: z.boolean().optional(),
+  })
+  .refine((b) => b.title !== undefined || b.pinned !== undefined, "Nothing to change");
+
+export const exportConversationQuery = z.object({ format: z.enum(["md", "json"]).default("md") });
 
 export const listConversationsQuery = z.object({ q: z.string().trim().max(100).optional() });
 
@@ -17,6 +29,10 @@ export type ConversationSummary = {
   assistantId: string | null;
   createdAt: number;
   updatedAt: number;
+  /** Pinned to the top of the list (S45). */
+  pinned: boolean;
+  /** With a search: the first message that matched, if any (S45). */
+  match?: SearchMatch;
 };
 
 export type StoredMessage = {

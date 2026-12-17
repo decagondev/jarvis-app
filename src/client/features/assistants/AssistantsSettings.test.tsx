@@ -272,7 +272,7 @@ describe("assistant quick switch (S22)", () => {
   it("switches from the main screen and names a conversation's own assistant", async () => {
     const fetchMock = stubApi({
       assistants: [{ id: "jarvis", name: "Jarvis", systemPrompt: "x" }, CODER],
-      conversations: [{ id: "c1", title: "Old", createdAt: 1, updatedAt: 1, assistantId: "coder" }],
+      conversations: [{ id: "c1", title: "Old", createdAt: 1, updatedAt: 1, assistantId: "coder", pinned: false }],
     });
     renderWithProviders(
       <ToastProvider>

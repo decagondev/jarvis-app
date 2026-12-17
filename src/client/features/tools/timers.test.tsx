@@ -103,6 +103,7 @@ describe("tool calls in the transcript (S23)", () => {
       createdAt: 1,
       updatedAt: 1,
       assistantId: null,
+      pinned: false,
       messages: [
         {
           id: "u1",
