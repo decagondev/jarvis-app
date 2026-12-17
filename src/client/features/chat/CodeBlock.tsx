@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useState } from "react";
-import { languageLabel } from "../../lib/code-languages";
+import { languageLabel } from "../../../shared/markdown/code-languages";
 import type { CodeToken } from "../../lib/highlight";
 
 /** Blocks longer than this get line numbers and a wrap toggle. */

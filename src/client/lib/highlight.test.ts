@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LANGUAGE_IDS } from "./code-languages";
+import { LANGUAGE_IDS } from "../../shared/markdown/code-languages";
 import { HIGHLIGHTED, highlightCode } from "./highlight";
 
 const SAMPLES: Record<string, string> = {

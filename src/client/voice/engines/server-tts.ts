@@ -1,7 +1,7 @@
 // Text-to-speech on the server: posts each sentence to /api/tts, which speaks it with the engine, voice and
 // key chosen in Voice settings, and plays the audio that comes back through Web Audio. Sentences are fetched
 // and decoded ahead, and each is scheduled to start exactly where the previous one ends (S16, S17).
-import { splitForSpeech } from "../../../shared/speech/speakable";
+import { splitForSpeech } from "../../../shared/speech/split";
 import { type SpeakOptions, type SpeechClip, type TextToSpeechEngine, VoiceError, type VoiceOption } from "../ports";
 import { SpeechQueue } from "../speech-queue";
 

@@ -41,7 +41,8 @@ export function measure(reply) {
     leftoverSymbols: (spoken.match(LEFTOVER) ?? []).length,
     markdownSymbols: (reply.match(LEFTOVER) ?? []).length,
     firstSentenceWords: words(firstSentence),
-    codeNotes: spoken.split("The code is on screen.").length - 1,
+    // Sentences pointing at the screen: the spoken notes (S41) and the model's own mentions.
+    screenNotes: (spoken.match(/\bon (?:the )?screen\b/gi) ?? []).length,
   };
 }
 

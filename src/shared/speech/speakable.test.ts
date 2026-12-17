@@ -3,7 +3,9 @@ import { splitForSpeech, toSpeakable } from "./speakable";
 
 describe("toSpeakable (S15)", () => {
   it("leaves plain prose alone, collapsing whitespace", () => {
-    expect(toSpeakable("Hello there.   How are\nyou?")).toBe("Hello there. How are you?");
+    expect(toSpeakable("Hello there.   How are you?")).toBe("Hello there. How are you?");
+    // A line break ends a phrase (S41), as it always did when streamed.
+    expect(toSpeakable("Hello there.\nHow are you?")).toBe("Hello there. How are you?");
   });
 
   it("drops emphasis, heading and quote markers but keeps the words", () => {
@@ -12,9 +14,9 @@ describe("toSpeakable (S15)", () => {
     );
   });
 
-  it("replaces code blocks with a short spoken note and keeps inline code words", () => {
+  it("replaces code blocks with a short spoken note and reads short inline code", () => {
     const md = "Run this:\n\n```ts\nconst x = 1;\nconsole.log(x);\n```\n\nThen call `render()` again.";
-    expect(toSpeakable(md)).toBe("Run this: The code is on screen. Then call render() again.");
+    expect(toSpeakable(md)).toBe("Run this: I've put the TypeScript on screen. Then call render again.");
   });
 
   it("speaks link text, image descriptions and says 'a link' for bare URLs", () => {
@@ -27,7 +29,15 @@ describe("toSpeakable (S15)", () => {
     expect(toSpeakable("Steps:\n- Open settings\n- Pick a voice\n1. First\n2. Second")).toBe(
       "Steps: Open settings. Pick a voice. First. Second.",
     );
-    expect(toSpeakable("| Name | Size |\n|---|---|\n| Groq | fast |")).toBe("Name, Size. Groq, fast.");
+    expect(toSpeakable("| Name | Size |\n|---|---|\n| Groq | fast |")).toBe(
+      "There's a table on screen with one row comparing size.",
+    );
+    // A line of pipes that isn't a table is still read.
+    expect(toSpeakable("| a | b |\nplain")).toBe("a, b. plain.");
+  });
+
+  it("leaves out footnote markers and definitions (S41)", () => {
+    expect(toSpeakable("Here is a plan[^plan]:\n\n1. Go\n\n[^plan]: From the docs.")).toBe("Here is a plan: Go.");
   });
 
   it("strips HTML tags and horizontal rules", () => {
@@ -35,7 +45,7 @@ describe("toSpeakable (S15)", () => {
   });
 
   it("returns an empty string for nothing speakable", () => {
-    expect(toSpeakable("```\ncode only\n```".replace(/code only/, ""))).toBe("The code is on screen.");
+    expect(toSpeakable("```\n\n```")).toBe("I've put the code on screen.");
     expect(toSpeakable("   \n  ")).toBe("");
   });
 });
@@ -58,10 +68,12 @@ describe("splitForSpeech (S15)", () => {
     expect(splitForSpeech("   ")).toEqual([]);
   });
 
-  it("leaves maths out of speech and keeps prices (S39)", () => {
-    expect(toSpeakable("The area is $\\pi r^2$ for a circle.")).toBe("The area is for a circle.");
-    expect(toSpeakable("Einstein wrote:\n\n$$\nE = mc^2.\n$$\n\nThat's it.")).toBe("Einstein wrote: That's it.");
-    expect(toSpeakable("Inline \\(a+b\\) and \\[x\\] go.")).toBe("Inline and go.");
+  it("reads short maths, notes display maths and keeps prices (S39, S41)", () => {
+    expect(toSpeakable("The area is $\\pi r^2$ for a circle.")).toBe("The area is pi r squared for a circle.");
+    expect(toSpeakable("Einstein wrote:\n\n$$\nE = mc^2.\n$$\n\nThat's it.")).toBe(
+      "Einstein wrote: There's a formula on screen. That's it.",
+    );
+    expect(toSpeakable("Inline \\(a+b\\) and \\[x\\] go.")).toBe("Inline a plus b and go.");
     expect(toSpeakable("It costs $5 and $10.")).toBe("It costs $5 and $10.");
   });
 

@@ -19,8 +19,11 @@ export interface Speaker {
   available: boolean;
   /** The id of the message being read aloud, if any. */
   speakingId: string | null;
-  /** The sentence being spoken right now, so the reply can highlight it. */
-  spoken: { id: string; text: string } | null;
+  /**
+   * The sentence being spoken right now: `text` as it is said (for captions) and `shown` as it appears in the
+   * reply (S41), so the reply can highlight it even when normalisation changed its words. Notes have no `shown`.
+   */
+  spoken: { id: string; text: string; shown?: string } | null;
   /** Time from sending a message to the first sound of its reply, per reply id (S17). */
   firstAudioMs: Readonly<Record<string, number>>;
   /** Reads a whole Markdown reply aloud, replacing anything already being read. */
@@ -90,15 +93,16 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
       current.current?.cancel();
       upTo.current = null;
       const { voice, rate, pitch, language } = opts.current;
-      // Where each queued sentence ends in the reply's Markdown, by queue index.
+      // Where each queued sentence ends in the reply's Markdown, and its on-screen words, by queue index.
       const ends: number[] = [];
+      const shown: (string | undefined)[] = [];
       const queue: SpeechQueue = new SpeechQueue(
         engine,
         { voice, rate, pitch, lang: language },
         {
           onStart: (index, text) => {
             if (current.current === queue) upTo.current = { id, end: ends[index] ?? 0 };
-            setSpoken({ id, text });
+            setSpoken({ id, text, shown: shown[index] });
             if (index === 0 && sentAt !== undefined) {
               const ms = Math.round(performance.now() - sentAt);
               setFirstAudioMs((m) => ({ ...m, [id]: ms }));
@@ -124,6 +128,7 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
         for (const span of spans) {
           if (queue.cancelled) return;
           ends.push(span.end);
+          shown.push(span.shown);
           queue.push(span.text);
         }
       };

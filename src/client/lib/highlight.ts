@@ -2,7 +2,7 @@
 // WebAssembly) and one grammar per language, each loaded the first time a reply uses it. Nothing here is in
 // the first page load: the module itself is imported on demand by the code block.
 import type { HighlighterCore, LanguageRegistration } from "shiki/core";
-import { languageOf } from "./code-languages";
+import { languageOf } from "../../shared/markdown/code-languages";
 
 type Grammar = { default: LanguageRegistration[] };
 

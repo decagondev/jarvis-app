@@ -1,8 +1,10 @@
 // Turns a reply's Markdown, arriving a few characters at a time, into speakable sentences as soon as each
-// one is complete, so speech can start long before the reply has finished. Pure and runtime-neutral.
-import { toSpeakable } from "./speakable";
+// one is complete, so speech can start long before the reply has finished. Pure and runtime-neutral. It is the
+// only way a reply becomes speech (S41): `toSpeakable` runs it over a whole reply, so streamed and replayed
+// speech always say the same thing.
+import { codeBlock, diagramBlock, type NoteBlock, Notes, tableBlock } from "./notes";
+import { sentence, speakProse } from "./prose";
 
-const CODE_NOTE = "The code is on screen.";
 /** Words that end with a full stop without ending the sentence. */
 const ABBREVIATIONS = new Set(
   "mr mrs ms dr prof sr jr st vs etc e.g i.e eg ie inc ltd co approx no fig cf al est dept mt ft".split(" "),
@@ -11,19 +13,31 @@ const ABBREVIATIONS = new Set(
 const MAX_PENDING = 320;
 
 const FENCE_OPEN = /(^|\n)[ \t]{0,3}(```|~~~)/;
+const TABLE_SEPARATOR = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?\s*$/;
+/** A prose sentence that already says something is on screen: the next note would repeat it. */
+const MENTIONS_SCREEN = /\bon (?:the )?screen\b/i;
 
 /** A sentence to speak and where it ends in the reply's Markdown (S20: what was said before an interruption). */
 export interface SpokenSpan {
   text: string;
   /** Characters of the reply (line endings counted as one) up to the end of this sentence. */
   end: number;
+  /** The sentence as it appears on screen, when it does (S41); notes for code, tables and diagrams have none. */
+  shown?: string;
 }
 
 export class SentenceChunker {
   private buf = "";
-  private fence: string | null = null;
+  private fence: { marker: string; info: string } | null = null;
   /** Characters of the reply already taken out of `buf`. */
   private consumed = 0;
+  private notes = new Notes();
+  /** Blocks waiting for their note, so neighbouring blocks share one. */
+  private pending: NoteBlock[] = [];
+  private pendingEnd = 0;
+  private lastProse = "";
+  /** The last character taken, to know when the buffer starts a new line. */
+  private lastChar = "";
 
   /** Adds the next piece of the reply; returns the sentences it completed, ready to speak. */
   push(delta: string): string[] {
@@ -44,12 +58,14 @@ export class SentenceChunker {
   /** Like flush, with where each sentence ends in the reply. */
   flushSpans(): SpokenSpan[] {
     const out = this.drain(true);
-    const end = this.consumed + this.buf.length;
-    if (this.fence) out.push({ text: CODE_NOTE, end });
-    else for (const text of speakable(this.buf)) out.push({ text, end });
-    this.consumed = end;
-    this.buf = "";
-    this.fence = null;
+    if (this.fence) {
+      const block = this.fenceBlock(this.fence.info, this.buf);
+      this.take(this.buf.length);
+      this.block(block);
+      this.fence = null;
+    } else if (this.buf.trim()) this.emit(out, this.take(this.buf.length), true);
+    else this.take(this.buf.length);
+    this.sayPending(out);
     return out;
   }
 
@@ -58,28 +74,117 @@ export class SentenceChunker {
     const head = this.buf.slice(0, n);
     this.buf = this.buf.slice(n);
     this.consumed += n;
+    if (head) this.lastChar = head.at(-1) ?? "";
     return head;
   }
 
-  private emit(out: SpokenSpan[], markdown: string) {
-    for (const text of speakable(markdown)) out.push({ text, end: this.consumed });
+  private fenceBlock(info: string, body: string): NoteBlock {
+    return info.trim().toLowerCase().startsWith("mermaid") ? diagramBlock(body) : codeBlock(info);
+  }
+
+  private block(b: NoteBlock) {
+    this.pending.push(b);
+    this.pendingEnd = this.consumed;
+  }
+
+  /** Says the notes for the blocks seen since the last sentence, unless that sentence already pointed at them. */
+  private sayPending(out: SpokenSpan[]) {
+    if (!this.pending.length) return;
+    const blocks = this.pending;
+    this.pending = [];
+    if (MENTIONS_SCREEN.test(this.lastProse)) {
+      this.lastProse = "";
+      return;
+    }
+    for (const text of this.notes.say(blocks)) out.push({ text, end: this.pendingEnd });
+    this.lastProse = "";
+  }
+
+  private emit(out: SpokenSpan[], markdown: string, final = false) {
+    const prose = speakProse(markdown);
+    if (!prose.text) return;
+    this.sayPending(out);
+    // A line break ends a phrase: it gets a full stop, so the voice pauses there as it would at a paragraph.
+    const ended = final || markdown.endsWith("\n");
+    const text = ended ? sentence(prose.text) : prose.text;
+    const shown = ended ? sentence(prose.shown) : prose.shown;
+    // The model's own words, not ours: "the code on screen" said for inline code isn't the reply pointing at a block.
+    this.lastProse = prose.shown;
+    out.push({ text, shown, end: this.consumed });
+  }
+
+  /** At a line start: takes a whole code fence opening, table or display-maths block. False if none (or not yet). */
+  private startBlock(final: boolean): "taken" | "wait" | "none" {
+    const fence = /^[ \t]{0,3}(```|~~~)([^\n]*)\n/.exec(this.buf);
+    if (fence) {
+      this.take(fence[0].length);
+      this.fence = { marker: fence[1], info: fence[2] };
+      return "taken";
+    }
+    if (/^[ \t]{0,3}(```|~~~)[^\n]*$/.test(this.buf)) return final ? "none" : "wait";
+    // The start of a fence or display maths may still be arriving.
+    if (/^[ \t]*(`{1,2}|~{1,2}|\$|\\)$/.test(this.buf)) return final ? "none" : "wait";
+    const maths = /^[ \t]*(\$\$|\\\[)/.exec(this.buf);
+    if (maths) {
+      const close = maths[1] === "$$" ? "$$" : "\\]";
+      const at = this.buf.indexOf(close, maths[0].length);
+      if (at < 0) {
+        if (!final) return "wait";
+        this.take(this.buf.length);
+      } else {
+        const lineEnd = this.buf.indexOf("\n", at + close.length);
+        if (lineEnd < 0 && !final) return "wait";
+        this.take(lineEnd < 0 ? this.buf.length : lineEnd + 1);
+      }
+      this.block({ kind: "maths" });
+      return "taken";
+    }
+    if (/^[ \t]*\|/.test(this.buf)) {
+      const lines = this.buf.split("\n");
+      // Need the header and the line after it, complete, to know whether this is a table.
+      if (lines.length < 3 && !final) return "wait";
+      if (!TABLE_SEPARATOR.test(lines[1] ?? "")) return "none";
+      // The table ends at the first line that isn't a row; until the reply ends, the last line may still be arriving.
+      const complete = final ? lines.length : lines.length - 1;
+      let n = 2;
+      while (n < complete && /^[ \t]*\|/.test(lines[n])) n++;
+      if (n === complete && !final) return "wait";
+      const rows = lines.slice(0, n).join("\n");
+      this.take(Math.min(this.buf.length, rows.length + 1));
+      this.block(tableBlock(rows));
+      return "taken";
+    }
+    return "none";
   }
 
   private drain(final: boolean): SpokenSpan[] {
     const out: SpokenSpan[] = [];
     for (;;) {
       if (this.fence) {
-        // Inside a code block: wait for its closing fence, then say one short note for the whole block.
-        const firstLine = this.buf.indexOf("\n");
-        if (firstLine < 0) break;
-        const close = new RegExp(`\\n[ \\t]{0,3}${this.fence === "```" ? "```" : "~~~"}[^\\n]*(\\n|$)`).exec(
-          this.buf.slice(firstLine),
+        // Inside a code block: wait for its closing fence, then note the whole block.
+        const close = new RegExp(`(^|\\n)[ \\t]{0,3}${this.fence.marker === "```" ? "```" : "~~~"}[^\\n]*(\\n|$)`).exec(
+          this.buf,
         );
-        if (!close || (!close[1] && !final)) break;
-        this.take(firstLine + close.index + close[0].length);
-        out.push({ text: CODE_NOTE, end: this.consumed });
+        if (!close || (!close[2] && !final)) break;
+        const body = this.buf.slice(0, close.index);
+        this.take(close.index + close[0].length);
+        this.block(this.fenceBlock(this.fence.info, body));
         this.fence = null;
         continue;
+      }
+      const atLineStart = this.consumed === 0 || this.lastChar === "\n";
+      if (atLineStart) {
+        // Blank lines between blocks keep neighbouring blocks together.
+        const blank = /^[ \t]*\n/.exec(this.buf);
+        if (blank) {
+          this.take(blank[0].length);
+          continue;
+        }
+        const started = this.startBlock(final);
+        if (started === "taken") continue;
+        if (started === "wait") break;
+        // Prose follows: the blocks before it are a complete run, so their note can be said now.
+        if (this.buf.trim()) this.sayPending(out);
       }
       const fence = FENCE_OPEN.exec(this.buf);
       const fenceAt = fence ? fence.index + fence[1].length : -1;
@@ -88,9 +193,8 @@ export class SentenceChunker {
         this.emit(out, this.take(end));
         continue;
       }
-      if (fence) {
+      if (fenceAt > 0) {
         this.emit(out, this.take(fenceAt));
-        this.fence = fence[2];
         continue;
       }
       if (!final && this.buf.length > MAX_PENDING) {
@@ -105,11 +209,6 @@ export class SentenceChunker {
     return out;
   }
 }
-
-const speakable = (markdown: string) => {
-  const text = toSpeakable(markdown);
-  return text ? [text] : [];
-};
 
 /**
  * Where the first complete sentence in `text` ends (just after the whitespace that follows it), or 0 when

@@ -1,18 +1,6 @@
 // A text alternative for a Mermaid diagram (S38): its kind and title, or its first few labels.
 
-const KINDS: [RegExp, string][] = [
-  [/^(graph|flowchart)\b/, "Flowchart"],
-  [/^sequenceDiagram\b/, "Sequence diagram"],
-  [/^classDiagram\b/, "Class diagram"],
-  [/^stateDiagram(-v2)?\b/, "State diagram"],
-  [/^erDiagram\b/, "Entity relationship diagram"],
-  [/^gantt\b/, "Gantt chart"],
-  [/^pie\b/, "Pie chart"],
-  [/^journey\b/, "User journey"],
-  [/^mindmap\b/, "Mind map"],
-  [/^timeline\b/, "Timeline"],
-  [/^gitGraph\b/, "Git graph"],
-];
+import { diagramKind } from "./diagram-kind";
 
 const clean = (s: string) =>
   s
@@ -35,7 +23,7 @@ export function diagramLabel(source: string): string {
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("%%"));
   const head = lines[0] ?? "";
-  const kind = KINDS.find(([re]) => re.test(head))?.[1] ?? "Diagram";
+  const kind = diagramKind(head);
   title ??= /^pie\s+(?:showData\s+)?title\s+(.+)$/.exec(head)?.[1];
   title ??= lines.map((l) => /^(?:title|accTitle:?)\s+(.+)$/.exec(l)?.[1]).find(Boolean);
   if (title && clean(title)) return `${kind}: ${clean(title)}`;
