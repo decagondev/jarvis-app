@@ -1,16 +1,16 @@
 {
   "snapshot": "2026-12-17",
-  "commit": "55fad5c",
-  "total": 1057,
-  "passed": 1057,
-  "files": 102,
+  "commit": "5b8fba8",
+  "total": 1203,
+  "passed": 1203,
+  "files": 112,
   "layers": [
     {
       "id": "shared",
       "name": "Shared logic",
       "how": "Plain unit tests of code both runtimes use: parsers, validators, the SSRF guard, context and errors.",
       "files": 17,
-      "tests": 207
+      "tests": 210
     },
     {
       "id": "contracts",
@@ -30,8 +30,8 @@
       "id": "ui",
       "name": "UI components",
       "how": "React components in jsdom with Testing Library and axe: behaviour, keyboard use and accessibility.",
-      "files": 43,
-      "tests": 333
+      "files": 51,
+      "tests": 469
     },
     {
       "id": "architecture",
@@ -51,8 +51,8 @@
       "id": "tooling",
       "name": "Tooling",
       "how": "Deploy, smoke and gate scripts.",
-      "files": 7,
-      "tests": 31
+      "files": 9,
+      "tests": 38
     }
   ],
   "contracts": [
@@ -165,6 +165,7 @@
     "Typecheck (app, worker, tests)",
     "Tests (Vitest)",
     "Production build",
+    "Bundle budget",
     "Site build"
   ]
 }

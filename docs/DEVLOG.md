@@ -2202,3 +2202,48 @@ The service worker controlled the page after one load. Cache Storage held the sh
 
 ### Next Up
 - **Wave 6 close-out:** deploy, live audit, the Stage 7 gate and the retrospective, then **S40**.
+
+---
+
+## Entry #050 — Wave 6 Close-Out: Rich Replies Live, Verified and Retrospective
+**Date:** 2026-12-17 | **Slice(s):** Wave 6 close-out (S36–S39) | **Wave:** Wave 6 | **Status:** Completed
+
+### What Was Built
+- **Production is up to date with Wave 6.** `pnpm deploy` found no migrations to apply (the wave is all in the browser), deployed `main`, and the smoke test passed.
+- **The live audit runs with public sign-up closed.** The first run stopped at "create an account", because production's sign-up has been closed since the owner made their account. Reopening it for an audit wasn't an option.
+  - `scripts/app/seed-account.mjs` creates a throwaway account straight in D1. It refuses anything but `@example.invalid` addresses and hashes the password with Better Auth's own function (tested with Better Auth's `verifyPassword`).
+  - `pnpm app:audit -- --seeded` signs in to that account.
+  - The live audit then passed (49 checks, axe on every screen).
+- **Wave 6 on production:**
+  - every on-demand chunk is served from the live Worker: Shiki's core and JavaScript engine, the TypeScript, Python and diff grammars, KaTeX and its fonts, and Mermaid's parser and diagrams;
+  - the entry and shell stay within the bundle budget (134.5 kB and 72.4 kB gzipped);
+  - public sign-up still answers 403.
+- Every throwaway account was deleted. Production has one user, the owner.
+
+### Stage 7 exit gate (Rich Replies)
+- [x] **Polished Markdown:** headings, lists with markers, task lists, footnotes, and tables in named scrolling regions; streaming-safe and incremental (S36).
+- [x] **Syntax highlighting in at least 25 languages:** 29, with AA token colours in both themes, loaded per language (S37).
+- [x] **Mermaid diagrams:** seven kinds drawn in real Chrome, at Mermaid's strict level and sanitised again, with a source fallback (S38).
+- [x] **Maths and callouts:** KaTeX on demand, prices left alone, labelled alerts (S39).
+- [x] **Safe for untrusted output:** one sanitiser for all HTML; highlighter output is tokens, never HTML; diagrams sanitised twice; KaTeX without trust. Every guard is mutation-checked (8, 7 of 8, 10 and 11).
+- [x] **Checked in real Chrome in both themes and at phone width:** the audit's showcase and diagrams replies at 1280 px light and 360 px dark, with axe and the screenshots looked at.
+
+### Retrospective
+- **What went well:**
+  - Splitting replies into blocks in S36 made every later slice a small, separate component: code, diagrams and maths each plug into one place.
+  - The bundle budget turned "don't make the page heavier" into a number the gate checks. Three heavy libraries (Shiki, Mermaid and KaTeX) added under 2.5 kB to what a visit loads.
+  - Looking at the screenshots found real bugs that every check had passed: missing list markers (BUG-034), words broken mid-word in tables, a squashed Gantt chart, and pale pie slices.
+- **What hurt:**
+  - Running many audits used up the account's free Workers AI allowance (RISK-22), which also took production's Workers AI voices down until the daily reset. `--no-workers-ai` keeps slices moving, but it's a reminder that the audit spends real quota.
+  - Closing sign-up broke the live audit's assumption that it can sign up. `--seeded` fixes that without reopening anything.
+  - A few tests passed for the wrong reason (a check reading SVG `<style>` text, a 50 ms wait shorter than a load, price examples that only exercised one rule). Mutation checks found all of them.
+- **Change for Wave 7:**
+  - Use `--no-workers-ai` for slice audits and save the allowance for the close-out's full run.
+  - Wave 7 is about speech. Each slice gets before and after transcripts, as planned, and the speech tests extend the S17 highlight checks so the on-screen highlight still lines up.
+
+### Decisions waiting on the owner
+- **Workers AI's free allowance** (10,000 neurons a day) is shared by the audits and production. Moving to Workers Paid would lift the cap (RISK-22).
+- Unchanged from before: the board's visibility, a backup of the vault key, and an optional `BRAVE_SEARCH_KEY`.
+
+### Next Up
+- **Wave 7 — Natural Voice**, starting with **S40: Replies Written for the Ear (#103)**.

@@ -34,10 +34,15 @@ Retries network errors for ~10 s (a fresh deploy can take a moment), then fails 
 
 ```powershell
 corepack pnpm app:audit                                               # local: migrations, dev server (workerd + local D1), Chrome
-corepack pnpm app:audit -- --url https://jarvis.tomtarpeydev.workers.dev --shots .\shots   # a deployment
+corepack pnpm app:audit -- --url https://jarvis.tomtarpeydev.workers.dev --seeded   # production (sign-up closed)
+corepack pnpm app:audit -- --no-workers-ai                            # local, without spending the Workers AI allowance
 ```
 
-Signs up a throwaway `@example.invalid` account and walks the app at 1280 px (light) and 360 px (dark) with axe. Against a deployment, delete the account it prints from the remote D1 afterwards. Run it before merging any UI slice.
+Signs up a throwaway `@example.invalid` account and walks the app at 1280 px (light) and 360 px (dark) with axe. Run it before merging any UI slice.
+
+- **Production has public sign-up closed** (`SIGNUP_OPEN=false`), so audit it with `--seeded`. That creates the throwaway account straight in D1 (`scripts/app/seed-account.mjs`, which only accepts `@example.invalid` addresses and hashes the password with Better Auth's own function) and signs in to it.
+- Afterwards delete every throwaway account: `npx wrangler d1 execute jarvis-db --remote --command "DELETE FROM user WHERE email LIKE '%@example.invalid'"`.
+- `--no-workers-ai` skips the voice round trips that call Workers AI and reports them as skipped (RISK-22). Wave close-outs run the full local audit.
 
 ## Secrets
 

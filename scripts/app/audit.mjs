@@ -38,6 +38,9 @@ const failures = [];
 // free allocation is used up. They are reported as skipped, never as passed; a release audit runs them all.
 const workersAi = !process.argv.includes("--no-workers-ai");
 const skipped = [];
+// `--seeded` signs in to a throwaway account created straight in D1 instead of signing up, for a deployment
+// whose public sign-up is closed (SIGNUP_OPEN=false). The account is an @example.invalid one like any other.
+const seeded = process.argv.includes("--seeded");
 const check = (ok, what) => {
   console.log(`  ${ok ? "✓" : "✗"} ${what}`);
   if (!ok) failures.push(what);
@@ -286,6 +289,17 @@ if (!remote) {
 if (shotsDir) mkdirSync(shotsDir, { recursive: true });
 let browser;
 let current;
+if (seeded) {
+  const seed = spawnSync(
+    "node",
+    ["scripts/app/seed-account.mjs", remote ? "--remote" : "--local", email, password, "App Audit"],
+    { stdio: "inherit" },
+  );
+  if (seed.status !== 0) {
+    console.error("Could not seed the audit account.");
+    process.exit(1);
+  }
+}
 try {
   if (!(await waitForHealth(base, 60_000))) throw new Error(`${base}/api/health did not answer`);
   browser = await launch();
@@ -316,7 +330,7 @@ try {
     await page.goto(base, { waitUntil: "networkidle" });
     await page.getByRole("heading", { name: "Sign in" }).waitFor();
     await axe(page, "sign-in");
-    if (scheme === "light") {
+    if (scheme === "light" && !seeded) {
       await page.getByRole("button", { name: /create an account/i }).click();
       await page.getByLabel(/name/i).fill("App Audit");
       await page.getByLabel(/email/i).fill(email);
