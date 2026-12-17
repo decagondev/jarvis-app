@@ -274,6 +274,10 @@ export const messages = sqliteTable(
     outputTokens: integer("output_tokens"),
     ttftMs: integer("ttft_ms"),
     latencyMs: integer("latency_ms"),
+    /** False for an earlier version of a regenerated reply, kept so the user can switch back (S46). */
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    /** The first version's id, on every later version of a regenerated reply (S46). */
+    versionOf: text("version_of"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [index("messages_conversation_idx").on(t.conversationId, t.createdAt)],
@@ -334,6 +338,8 @@ export const usageEvents = sqliteTable(
     firstAudioMs: integer("first_audio_ms"),
     /** Images and files sent with a chat turn (S44). */
     attachments: integer("attachments"),
+    /** What made the turn (S46): a new message, an edited one, or a regenerated reply. */
+    action: text("action", { enum: ["send", "edit", "regenerate"] }),
     /** Estimated cost in USD at the time of use; null when no price is known. */
     costUsd: real("cost_usd"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

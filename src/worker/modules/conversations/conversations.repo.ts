@@ -7,7 +7,7 @@ import { newId } from "../../lib/id";
 import type { Db } from "../../types";
 
 export type MessageRow = typeof messages.$inferSelect;
-export type NewMessage = Omit<typeof messages.$inferInsert, "id" | "createdAt"> & { createdAt?: Date };
+export type NewMessage = Omit<typeof messages.$inferInsert, "id" | "createdAt" | "active"> & { createdAt?: Date };
 
 const escapeLike = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
 
@@ -56,6 +56,7 @@ export function conversationsRepo(db: Db) {
                       .where(
                         and(
                           eq(messages.conversationId, conversations.id),
+                          eq(messages.active, true),
                           sql`${messages.content} LIKE ${pattern} ESCAPE '\\'`,
                         ),
                       ),
@@ -84,6 +85,7 @@ export function conversationsRepo(db: Db) {
           and(
             eq(conversations.userId, userId),
             inArray(messages.role, ["user", "assistant"]),
+            eq(messages.active, true),
             sql`${messages.content} LIKE ${pattern} ESCAPE '\\'`,
           ),
         )
@@ -128,8 +130,16 @@ export function conversationsRepo(db: Db) {
         .run(),
     remove: async (userId: string, id: string) =>
       (await db.delete(conversations).where(owned(userId, id)).returning({ id: conversations.id }).all()).length > 0,
-    /** Messages in order. Callers must have checked ownership of the conversation. */
+    /** The conversation's messages in order, without earlier versions of replies. Callers checked ownership. */
     messages: (conversationId: string) =>
+      db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.conversationId, conversationId), eq(messages.active, true)))
+        .orderBy(asc(messages.createdAt), asc(sql`rowid`))
+        .all(),
+    /** Every message in order, earlier versions of replies included (S46). Callers checked ownership. */
+    allMessages: (conversationId: string) =>
       db
         .select()
         .from(messages)
@@ -137,10 +147,54 @@ export function conversationsRepo(db: Db) {
         .orderBy(asc(messages.createdAt), asc(sql`rowid`))
         .all(),
     async addMessage(m: NewMessage): Promise<MessageRow> {
-      const row = { ...m, id: newId(), createdAt: m.createdAt ?? new Date() };
+      const row = { versionOf: null, ...m, id: newId(), active: true, createdAt: m.createdAt ?? new Date() };
       await db.insert(messages).values(row).run();
       return row as MessageRow;
     },
+    /** Keeps a reply as an earlier version while it's regenerated (S46). Callers checked ownership. */
+    deactivate: (conversationId: string, id: string) =>
+      db
+        .update(messages)
+        .set({ active: false })
+        .where(and(eq(messages.id, id), eq(messages.conversationId, conversationId)))
+        .run(),
+    /**
+     * Shows another version of a reply (S46): it becomes the active one and the rest of its versions are kept.
+     * False when there's no such reply in the conversation. Callers checked ownership.
+     */
+    async activate(conversationId: string, id: string): Promise<MessageRow | null> {
+      const row = await db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.id, id), eq(messages.conversationId, conversationId), eq(messages.role, "assistant")))
+        .get();
+      if (!row) return null;
+      const group = row.versionOf ?? row.id;
+      await db.batch([
+        db
+          .update(messages)
+          .set({ active: false })
+          .where(
+            and(eq(messages.conversationId, conversationId), or(eq(messages.id, group), eq(messages.versionOf, group))),
+          ),
+        db.update(messages).set({ active: true }).where(eq(messages.id, row.id)),
+      ]);
+      return { ...row, active: true };
+    },
+    /**
+     * Deletes a message and everything stored after it, earlier versions included (S46: an edit, or
+     * regenerating a reply that has later turns). Callers checked ownership.
+     */
+    truncateFrom: (conversationId: string, id: string) =>
+      db
+        .delete(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            sql`rowid >= (SELECT rowid FROM ${messages} WHERE ${messages.id} = ${id} AND ${messages.conversationId} = ${conversationId})`,
+          ),
+        )
+        .run(),
     /** Callers must have checked ownership of the conversation. */
     updateMessage: (conversationId: string, id: string, set: { content: string; partial: boolean }) =>
       db
@@ -149,11 +203,6 @@ export function conversationsRepo(db: Db) {
         .where(and(eq(messages.id, id), eq(messages.conversationId, conversationId)))
         .returning()
         .get(),
-    deleteMessage: (conversationId: string, id: string) =>
-      db
-        .delete(messages)
-        .where(and(eq(messages.id, id), eq(messages.conversationId, conversationId)))
-        .run(),
     touch: (conversationId: string, at = new Date()) =>
       db.update(conversations).set({ updatedAt: at }).where(eq(conversations.id, conversationId)).run(),
   };

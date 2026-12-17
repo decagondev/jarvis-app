@@ -248,7 +248,13 @@ export function UsageSettings() {
             {tile(
               "Turns",
               count(data.totals.turns),
-              data.totals.attachments ? `${count(data.totals.attachments)} attachments sent` : undefined,
+              [
+                data.totals.attachments ? `${count(data.totals.attachments)} attachments sent` : "",
+                data.totals.regenerations ? `${count(data.totals.regenerations)} regenerated` : "",
+                data.totals.edits ? `${count(data.totals.edits)} edited` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || undefined,
             )}
             {tile("Tokens in / out", `${count(data.totals.inputTokens)} / ${count(data.totals.outputTokens)}`)}
             {tile(

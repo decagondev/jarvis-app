@@ -1,19 +1,16 @@
-import { useDeferredValue, useState } from "react";
+import { lazy, Suspense, useDeferredValue, useState } from "react";
 import type { SearchMatch } from "../../../shared/chat/library";
 import type { ConversationSummary } from "../../../shared/validators/conversations";
-import { Dialog } from "../../components/Dialog";
 import { EmptyState } from "../../components/EmptyState";
-import { TextField } from "../../components/TextField";
-import { Link, navigate } from "../../lib/router";
-import {
-  exportUrl,
-  useConversations,
-  useDeleteConversation,
-  usePinConversation,
-  useRenameConversation,
-} from "../conversations/useConversations";
+import { Link } from "../../lib/router";
+import { useConversations } from "../conversations/useConversations";
+import type { Target } from "./ConversationActions";
 
-type Target = { id: string; title: string };
+// A row's actions and the rename and delete dialogs load on first use (S46 moved them out of the shell).
+const actions = () => import("./ConversationActions");
+const RowActions = lazy(() => actions().then((m) => ({ default: m.RowActions })));
+const RenameDialog = lazy(() => actions().then((m) => ({ default: m.RenameDialog })));
+const DeleteDialog = lazy(() => actions().then((m) => ({ default: m.DeleteDialog })));
 
 /** The matched words of a search result's snippet, marked (S45). */
 function Snippet({ match }: { match: SearchMatch }) {
@@ -32,12 +29,13 @@ export function Sidebar({ currentId = null }: { currentId?: string | null }) {
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query.trim());
   const list = useConversations(q);
-  const rename = useRenameConversation();
-  const pin = usePinConversation();
-  const remove = useDeleteConversation();
   const [open, setOpen] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<Target | null>(null);
   const [deleting, setDeleting] = useState<Target | null>(null);
+  // The dialogs load the first time they're wanted, and stay mounted after.
+  const [used, setUsed] = useState({ rename: false, remove: false });
+  if (renaming && !used.rename) setUsed((u) => ({ ...u, rename: true }));
+  if (deleting && !used.remove) setUsed((u) => ({ ...u, remove: true }));
 
   const items = list.data ?? [];
   // Pinned conversations get their own group, except in search results (S45).
@@ -70,56 +68,23 @@ export function Sidebar({ currentId = null }: { currentId?: string | null }) {
             ⋯
           </button>
         </div>
-        <div id={actionsId} hidden={!shown} className="flex flex-wrap gap-1 px-1 pt-1 pb-2">
-          <button
-            type="button"
-            className="btn-ghost px-2 py-1 text-xs"
-            aria-label={`${c.pinned ? "Unpin" : "Pin"} “${c.title}”`}
-            disabled={pin.isPending}
-            onClick={() => pin.mutate({ id: c.id, pinned: !c.pinned }, { onSuccess: () => setOpen(null) })}
-          >
-            {c.pinned ? "Unpin" : "Pin"}
-          </button>
-          <button
-            type="button"
-            className="btn-ghost px-2 py-1 text-xs"
-            aria-label={`Rename “${c.title}”`}
-            onClick={() => {
-              rename.reset();
-              setOpen(null);
-              setRenaming(c);
-            }}
-          >
-            Rename
-          </button>
-          <a
-            className="btn-ghost px-2 py-1 text-xs no-underline"
-            href={exportUrl(c.id, "md")}
-            download
-            aria-label={`Export “${c.title}” as Markdown`}
-          >
-            Markdown
-          </a>
-          <a
-            className="btn-ghost px-2 py-1 text-xs no-underline"
-            href={exportUrl(c.id, "json")}
-            download
-            aria-label={`Export “${c.title}” as JSON`}
-          >
-            JSON
-          </a>
-          <button
-            type="button"
-            className="btn-ghost px-2 py-1 text-xs text-danger"
-            aria-label={`Delete “${c.title}”`}
-            onClick={() => {
-              remove.reset();
-              setOpen(null);
-              setDeleting(c);
-            }}
-          >
-            Delete
-          </button>
+        <div id={actionsId} hidden={!shown} className="px-1 pt-1 pb-2">
+          {shown && (
+            <Suspense fallback={null}>
+              <RowActions
+                c={c}
+                onDone={() => setOpen(null)}
+                onRename={() => {
+                  setOpen(null);
+                  setRenaming(c);
+                }}
+                onDelete={() => {
+                  setOpen(null);
+                  setDeleting(c);
+                }}
+              />
+            </Suspense>
+          )}
         </div>
       </li>
     );
@@ -140,11 +105,6 @@ export function Sidebar({ currentId = null }: { currentId?: string | null }) {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {pin.isError && (
-        <p role="alert" className="m-0 text-sm text-danger">
-          {pin.error.message}
-        </p>
-      )}
       {list.isError ? (
         <p role="alert" className="m-0 text-sm text-danger">
           Conversations could not be loaded.
@@ -176,68 +136,10 @@ export function Sidebar({ currentId = null }: { currentId?: string | null }) {
         </>
       )}
 
-      <Dialog
-        open={renaming !== null}
-        title="Rename conversation"
-        onClose={() => setRenaming(null)}
-        footer={
-          <button type="submit" form="rename-conversation" className="btn" disabled={rename.isPending}>
-            Save
-          </button>
-        }
-      >
-        <form
-          id="rename-conversation"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!renaming) return;
-            const title = String(new FormData(e.currentTarget).get("title") ?? "");
-            rename.mutate({ id: renaming.id, title }, { onSuccess: () => setRenaming(null) });
-          }}
-        >
-          {renaming && (
-            <TextField
-              key={renaming.id}
-              name="title"
-              label="Title"
-              defaultValue={renaming.title}
-              error={rename.error?.message}
-            />
-          )}
-        </form>
-      </Dialog>
-
-      <Dialog
-        open={deleting !== null}
-        title="Delete conversation?"
-        onClose={() => setDeleting(null)}
-        footer={
-          <button
-            type="button"
-            className="btn border-danger text-danger"
-            disabled={remove.isPending}
-            onClick={() => {
-              if (!deleting) return;
-              const id = deleting.id;
-              remove.mutate(id, {
-                onSuccess: () => {
-                  setDeleting(null);
-                  if (id === currentId) navigate("/", { replace: true });
-                },
-              });
-            }}
-          >
-            Delete
-          </button>
-        }
-      >
-        <p className="m-0">“{deleting?.title}” and all its messages will be deleted. This cannot be undone.</p>
-        {remove.error && (
-          <p role="alert" className="m-0 mt-2 text-sm text-danger">
-            {remove.error.message}
-          </p>
-        )}
-      </Dialog>
+      <Suspense fallback={null}>
+        {used.rename && <RenameDialog target={renaming} onClose={() => setRenaming(null)} />}
+        {used.remove && <DeleteDialog target={deleting} currentId={currentId} onClose={() => setDeleting(null)} />}
+      </Suspense>
     </div>
   );
 }

@@ -131,6 +131,9 @@ export function stubApi(
       conversations.sort((a, b) => Number(b.pinned) - Number(a.pinned));
       return Response.json(conversations.find((c) => c.id === one[1]));
     }
+    // Showing another version of a reply (S46).
+    const version = url.pathname.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/active$/);
+    if (version && method === "PUT") return Response.json({ id: version[2] });
     if (one && method === "DELETE") {
       conversations = conversations.filter((c) => c.id !== one[1]);
       return new Response(null, { status: 204 });

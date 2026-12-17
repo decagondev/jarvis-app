@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { ToolRun } from "../../../shared/ports/tools";
 import { TOOL_LABELS } from "../../../shared/tools/ids";
 import { isToolId } from "../../../shared/tools/registry";
@@ -30,15 +30,26 @@ function ToolsUsed({ tools }: { tools: ToolRun[] }) {
 
 type Assistant = Extract<ChatMessageView, { role: "assistant" }>;
 
-/** One assistant reply: streamed Markdown (sanitised), status, copy and retry. */
+const VersionSwitcher = lazy(() => import("./actions/MessageActionsUI").then((m) => ({ default: m.VersionSwitcher })));
+
+/** One assistant reply: streamed Markdown (sanitised), status, copy, retry, regenerate and its versions (S46). */
 export function AssistantMessage({
   message,
   isLast,
   onRetry,
+  onRegenerate,
+  onRegenerateWith,
+  onShowVersion,
+  busy = false,
 }: {
   message: Assistant;
   isLast: boolean;
   onRetry: () => void;
+  onRegenerate?: () => void;
+  onRegenerateWith?: () => void;
+  onShowVersion?: (versionId: string) => void;
+  /** Another reply is streaming: actions that start a turn wait. */
+  busy?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const speaker = useSpeaker();
@@ -112,10 +123,30 @@ export function AssistantMessage({
               {reading ? "Stop reading" : "Read aloud"}
             </button>
           )}
-          {isLast && (
+          {isLast && message.status === "error" && (
             <button type="button" className="btn-ghost px-2 py-1" onClick={onRetry}>
               Retry
             </button>
+          )}
+          {message.status !== "error" && onRegenerate && (
+            <button type="button" className="btn-ghost px-2 py-1" disabled={busy} onClick={onRegenerate}>
+              Regenerate
+            </button>
+          )}
+          {message.status !== "error" && onRegenerateWith && (
+            <button type="button" className="btn-ghost px-2 py-1" disabled={busy} onClick={onRegenerateWith}>
+              Another model…
+            </button>
+          )}
+          {message.versions && message.versions.length > 1 && onShowVersion && (
+            <Suspense fallback={null}>
+              <VersionSwitcher
+                versions={message.versions}
+                currentId={message.serverId}
+                disabled={busy}
+                onShow={onShowVersion}
+              />
+            </Suspense>
           )}
           {message.meta && (
             <span className="text-muted">

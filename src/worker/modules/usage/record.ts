@@ -37,6 +37,8 @@ export type ChatUsage = {
   totalMs: number | null;
   /** Images and files sent with the turn (S44). */
   attachments?: number;
+  /** What made the turn (S46): a new message, an edit, or a regenerated reply. */
+  action?: "send" | "edit" | "regenerate";
 };
 
 /** One chat turn (S26), with its estimated cost at today's price. */

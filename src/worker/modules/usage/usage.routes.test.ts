@@ -156,7 +156,7 @@ describe("the usage dashboard API (S26)", () => {
     );
     const lines = (await res.text()).trimEnd().split("\r\n");
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toMatch(/,chat,server,openai,gpt-4o,7,2,,,\d+,\d+,,0\.000038,0$/);
+    expect(lines[1]).toMatch(/,chat,server,openai,gpt-4o,7,2,,,\d+,\d+,,0\.000038,0,send$/);
     const theirs = (await (await call(env, "/api/usage/export?days=7", { cookie: bob })).text())
       .trimEnd()
       .split("\r\n");

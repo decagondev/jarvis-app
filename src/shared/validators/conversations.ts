@@ -48,6 +48,18 @@ export type StoredMessage = {
   tools?: ToolRun[];
   /** Images and files the user attached (S44). */
   attachments?: AttachmentMeta[];
+  /** Every version of a regenerated reply, oldest first, this one included (S46). */
+  versions?: ReplyVersion[];
+};
+
+/** One version of a regenerated reply (S46): what it said and which model said it. */
+export type ReplyVersion = {
+  id: string;
+  content: string;
+  partial: boolean;
+  modelId: string | null;
+  providerKind: string | null;
+  createdAt: number;
 };
 
 export type ConversationDetail = ConversationSummary & { messages: StoredMessage[] };
@@ -61,6 +73,8 @@ export const saveReplySchema = z
     content: z.string().max(MAX_MESSAGE_CHARS * 2),
     /** Tools the reply used (S23), as the page ran them. */
     tools: z.array(toolRunSchema).max(32).optional(),
+    /** What made the turn (S46), for usage. */
+    action: z.enum(["send", "edit", "regenerate"]).optional(),
     partial: z.boolean(),
     providerKind: z.string().max(40).nullable().optional(),
     modelId: z.string().max(200).nullable().optional(),

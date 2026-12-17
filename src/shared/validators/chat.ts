@@ -9,16 +9,25 @@ export const MAX_MESSAGE_CHARS = 100_000;
 /**
  * One turn. Send `content` to add a user message (a new conversation is created when `conversationId`
  * is left out), or `regenerate: true` to replace the conversation's last reply. History comes from D1.
+ * S46: `editOf` replaces one of the user's messages (and everything after it) with `content`; `replyId`
+ * regenerates an earlier reply, dropping the turns after it. A regenerated reply is kept as a version.
  */
 export const chatRequestSchema = z
   .object({
     conversationId: z.string().min(1).max(100).optional(),
     content: z.string().trim().min(1, "Type a message").max(MAX_MESSAGE_CHARS, "That message is too long").optional(),
     regenerate: z.literal(true).optional(),
+    /** The user message `content` replaces, with every message after it (S46). */
+    editOf: z.string().min(1).max(100).optional(),
+    /** The reply to regenerate when it isn't the last; the turns after it are dropped (S46). */
+    replyId: z.string().min(1).max(100).optional(),
     /** Defaults to the user's default connection and model (S08). */
     connectionId: z.string().min(1).max(100).optional(),
     model: z.string().trim().min(1).max(200).optional(),
-    /** The assistant a new conversation uses (S22); defaults to the active one. Ignored for existing ones. */
+    /**
+     * The assistant a new conversation uses (S22); defaults to the active one. For an existing conversation it
+     * only applies to a regenerated reply (S46), and the conversation keeps its own.
+     */
     assistantId: z.string().min(1).max(100).optional(),
     /** The page's IANA time zone, for the date and time tool (S23); unknown zones fall back to UTC. */
     timeZone: z.string().min(1).max(64).optional(),
@@ -34,7 +43,14 @@ export const chatRequestSchema = z
   })
   .refine((v) => Boolean(v.content) !== Boolean(v.regenerate), { message: "Send a message or ask to regenerate" })
   .refine((v) => !v.regenerate || v.conversationId, { message: "Regenerate needs a conversation" })
-  .refine((v) => !v.attachments?.length || v.content, { message: "Attachments go with a message" });
+  .refine((v) => !v.attachments?.length || v.content, { message: "Attachments go with a message" })
+  .refine((v) => !v.editOf || (v.content && v.conversationId), { message: "An edit needs the new text" })
+  .refine((v) => !v.replyId || v.regenerate, { message: "Choose a reply to regenerate" });
+
+/** What made a turn (S46), recorded with its usage. */
+export const turnAction = (b: Pick<ChatRequestBody, "regenerate" | "editOf">) =>
+  b.regenerate ? ("regenerate" as const) : b.editOf ? ("edit" as const) : ("send" as const);
+export type TurnAction = ReturnType<typeof turnAction>;
 
 export type ChatRequestBody = z.infer<typeof chatRequestSchema>;
 

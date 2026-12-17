@@ -2661,3 +2661,61 @@ On Conversational replies, the duplicate notes S40 found are gone: the model's o
 
 ### Next Up
 - **S46: Message Actions (#109).**
+
+## Entry #058 — S46: Message Actions: Edit, Regenerate & Compare Models (#109)
+**Date:** 2026-12-17 | **Slice(s):** `S46` | **Wave:** Wave 8 | **Status:** Completed
+
+### What Was Built
+- **Edit a sent message.** "Edit" under a message opens it in place. Enter sends it again, Shift + Enter adds a line, and Escape or Cancel leaves it as it was.
+  - The message and everything after it are replaced in D1, earlier versions included. If that would remove turns beyond the message's own reply, a dialog asks first ("This removes the 2 messages after it…").
+  - Editing the first message retitles the conversation, unless the user has named it.
+- **Regenerate any reply, keeping the earlier ones.** "Regenerate" is on every finished reply, not only the last.
+  - The replaced reply stays as an inactive version (migration 0021: `messages.active`, `messages.version_of`).
+  - A reply with versions shows "‹ 2 of 3 ›". Switching versions tells the server (`PUT /api/conversations/:id/messages/:messageId/active`), so the choice survives a reload, and the next turn follows the version on screen.
+  - Regenerating an earlier reply drops the turns after it, with the same confirmation as an edit.
+- **Compare models and assistants.** "Another model…" opens "Regenerate with…", where the user picks one of their assistants, a connection and a model (with the connection's models suggested). The version records the model that wrote it.
+  - The other assistant's persona applies only to that version; the conversation keeps its own assistant.
+- **Shortcuts and palette entries.**
+  - Alt+E: edit the last message.
+  - Alt+R: regenerate the last reply.
+  - Alt+Shift+R: regenerate with another model or assistant.
+  - Alt+[ and Alt+]: previous and next version.
+  - The palette has the same five, under Conversation. All are listed in the shortcuts help.
+- **Worker and browser-direct turns** both go through `prepareTurn`, so edits, versions and other assistants behave the same either way. The browser path forwards `editOf`, `replyId` and `assistantId`, and labels its saved reply.
+- **Usage** records what made each turn (`usage_events.action`: send, edit or regenerate) alongside the model.
+  - Settings → Usage shows "N regenerated · N edited" under Turns.
+  - The CSV export has an `action` column.
+
+### Key Decisions & Trade-offs
+- **Versions stay in the `messages` table** as inactive rows grouped by their first version, rather than a separate table or a full branching tree. History, search and exports read only active rows, so no other part of the app had to learn about versions.
+  - Switching a middle reply's version leaves later turns as they are.
+  - Regenerating or editing in the middle removes later turns, after asking.
+- **Edits don't carry attachments over.** The edited message is new text; attach again to resend a file.
+- **Ids for messages sent this session are fetched only when needed.** The stream doesn't carry stored ids. When an action needs one, the page loads the conversation once and matches messages in order. After a regenerate it does the same to bring in the versions.
+- **The shell stayed within 82 kB without raising the budget.** The command palette, shortcuts help, row actions, rename and delete dialogs, and "read the code" symbol table now load on first use. The new screens (edit box, version switcher, confirmation, "Regenerate with…") load the same way. Shell: 81.8 kB.
+
+### Gotchas / Friction
+- **A race wiped a reply that had just streamed (BUG-038).** The refresh after a regenerate copied the messages as they were at the last render. If the final deltas hadn't rendered yet, it put back the empty "Thinking…" placeholder. The refresh now merges ids and versions into the current state. Found because a test passed alone and failed after another test.
+- **The audit's "Conversation" list also matched "Conversation history"** (Playwright names match by substring). The S46 checks use an exact name.
+- **Biome asked for a `<fieldset>`** instead of `role="group"` for the version switcher. It's the same group for screen readers.
+
+### Verification
+- Gate green, 1471 tests (+27).
+  - **Server path:** versions with each version's model, regenerating an earlier reply, refusing unknown or non-reply ids, edits removing later turns and their versions, refusing to edit a reply, IDOR on edit and regenerate, regenerating with another assistant (and refusing another user's), and usage actions.
+  - **Browser-direct path:** versions, switching (owner only, replies only, same conversation), the next turn following the chosen version, search using only versions on screen, a second save not becoming a version, and no retitle on regenerate.
+  - **Client:** confirmations, edit keys, switching and a refused switch, regenerate with another assistant or model, shortcuts, palette entries, matching ids, and axe.
+- 55 mutation checks.
+  - 17 survivors on the first run. Ten got new tests, and three equivalent checks were simplified away.
+  - Four stayed as defence in depth: conversation scope on the truncate subquery and on the version-group update, `versionOf ?? id`, and an early `break`.
+- `pnpm app:audit -- --no-workers-ai` passed with 176 checks. New checks in real Chrome:
+  - Regenerate gives 2 of 2;
+  - "Another model…" adds a third version from that model;
+  - a switched version survives a reload;
+  - an edit asks, then replaces two later messages (and that also survives a reload);
+  - Alt+R, Alt+[ and Alt+E work;
+  - usage records `fake-model` regenerations and the edit;
+  - axe passes on the dialog, the edit box and versions.
+- **Bundle:** entry 134.9 of 136 kB, shell 81.8 of 82 kB.
+
+### Next Up
+- **S47: Release v0.2.0 (#110).**

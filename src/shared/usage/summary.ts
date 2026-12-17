@@ -17,6 +17,8 @@ export type UsageEvent = {
   firstAudioMs: number | null;
   /** Images and files sent with a chat turn (S44); absent on older events. */
   attachments?: number | null;
+  /** What made a chat turn (S46): a new message, an edit or a regenerated reply; absent on older events. */
+  action?: "send" | "edit" | "regenerate" | null;
   costUsd: number | null;
   createdAt: number;
 };
@@ -69,6 +71,9 @@ export type UsageSummary = {
     audioSeconds: number;
     characters: number;
     attachments: number;
+    /** Chat turns that regenerated a reply, and that resent an edited message (S46). */
+    regenerations: number;
+    edits: number;
     ttft: Percentiles;
     total: Percentiles;
     firstAudio: Percentiles;
@@ -102,6 +107,8 @@ export function summarizeUsage(events: UsageEvent[], timeZone = "UTC"): UsageSum
     audioSeconds: 0,
     characters: 0,
     attachments: 0,
+    regenerations: 0,
+    edits: 0,
     costUsd: 0,
     unpriced: 0,
   };
@@ -119,6 +126,8 @@ export function summarizeUsage(events: UsageEvent[], timeZone = "UTC"): UsageSum
       totals.inputTokens += e.inputTokens ?? 0;
       totals.outputTokens += e.outputTokens ?? 0;
       totals.attachments += e.attachments ?? 0;
+      if (e.action === "regenerate") totals.regenerations++;
+      if (e.action === "edit") totals.edits++;
       d.turns++;
       d.inputTokens += e.inputTokens ?? 0;
       d.outputTokens += e.outputTokens ?? 0;
@@ -213,6 +222,7 @@ const CSV_COLUMNS = [
   "first_audio_ms",
   "estimated_cost_usd",
   "attachments",
+  "action",
 ] as const;
 
 /** One CSV cell: quoted when needed, and a leading = + - @ is defused so spreadsheets don't run it. */
@@ -240,6 +250,7 @@ export function usageCsv(events: UsageEvent[]): string {
       e.firstAudioMs,
       e.costUsd,
       e.attachments ?? null,
+      e.action ?? null,
     ]
       .map(csvCell)
       .join(","),

@@ -9,7 +9,7 @@ import { roundCoordinate } from "../../../shared/ports/web";
 import { isTimeZone } from "../../../shared/tools/datetime";
 import { createToolRegistry, withoutUnavailable } from "../../../shared/tools/registry";
 import { unavailableWebTools } from "../../../shared/tools/web";
-import { chatRequestSchema } from "../../../shared/validators/chat";
+import { chatRequestSchema, turnAction } from "../../../shared/validators/chat";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
 import { models } from "../../db/schema";
 import { limitItems, rateLimit } from "../../middleware/rate-limit";
@@ -205,6 +205,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
               ttftMs: outcome.ttftMs,
               totalMs: outcome.totalMs,
               attachments: body.attachments?.length ?? 0,
+              action: turnAction(body),
             });
           }
         } finally {

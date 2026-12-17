@@ -14,6 +14,38 @@ export type PreparedTurn =
   | { ok: true; conversation: ConversationSummary; history: ChatMessage[] }
   | { ok: false; status: 400 | 404; error: "not_found" | "invalid_input"; message: string };
 
+type Row = Awaited<ReturnType<Repo["allMessages"]>>[number];
+
+/**
+ * The version group a new reply joins (S46): when the reply to the last message was regenerated, its earlier
+ * versions are kept inactive after that message, and the new one is another version of the first.
+ */
+export function versionGroup(all: Row[]): string | null {
+  let lastUser = -1;
+  all.forEach((m, i) => {
+    if (m.role === "user") lastUser = i;
+  });
+  if (lastUser < 0) return null;
+  const earlier = all.slice(lastUser + 1).find((m) => m.role === "assistant" && !m.active);
+  return earlier ? (earlier.versionOf ?? earlier.id) : null;
+}
+
+/** Every version of each regenerated reply, oldest first, keyed by any version's id (S46). */
+export function versionsById(all: Row[]): Map<string, Row[]> {
+  const groups = new Map<string, Row[]>();
+  for (const m of all) {
+    if (m.role !== "assistant") continue;
+    const key = m.versionOf ?? m.id;
+    groups.set(key, [...(groups.get(key) ?? []), m]);
+  }
+  const byId = new Map<string, Row[]>();
+  for (const versions of groups.values()) {
+    if (versions.length < 2) continue;
+    for (const v of versions) byId.set(v.id, versions);
+  }
+  return byId;
+}
+
 /**
  * Finds or creates the conversation, records the user's message (or drops the last reply when
  * regenerating) and returns the stored history to send.
@@ -40,14 +72,31 @@ export async function prepareTurn(
     conversation = await repo.create(userId, titleFrom(body.content ?? ""), assistantId);
   }
   if (body.content) {
+    // An edit (S46) replaces the user's message and everything after it.
+    if (body.editOf) {
+      const target = (await repo.messages(conversation.id)).find((m) => m.id === body.editOf && m.role === "user");
+      if (!target) return { ok: false, status: 404, error: "not_found", message: "That message no longer exists." };
+      await repo.truncateFrom(conversation.id, target.id);
+    }
     const message = await repo.addMessage({ conversationId: conversation.id, role: "user", content: body.content });
     if (body.attachments?.length && attach) {
       await attach.files.add({ userId, conversationId: conversation.id, messageId: message.id }, body.attachments);
     }
   } else {
-    const rows = await repo.messages(conversation.id);
+    let rows = await repo.messages(conversation.id);
+    // Regenerating an earlier reply (S46) drops the turns after it first.
+    if (body.replyId) {
+      const at = rows.findIndex((m) => m.id === body.replyId && m.role === "assistant");
+      if (at < 0) return { ok: false, status: 404, error: "not_found", message: "That reply no longer exists." };
+      const next = rows[at + 1];
+      if (next) {
+        await repo.truncateFrom(conversation.id, next.id);
+        rows = rows.slice(0, at + 1);
+      }
+    }
+    // The reply being replaced is kept as an earlier version (S46), so the user can switch back to it.
     const last = rows.at(-1);
-    if (last?.role === "assistant") await repo.deleteMessage(conversation.id, last.id);
+    if (last?.role === "assistant") await repo.deactivate(conversation.id, last.id);
   }
   const rows = await repo.messages(conversation.id);
   const files = attach
