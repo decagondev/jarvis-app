@@ -292,6 +292,64 @@
     font-size: 0.9em;
     color: var(--jv-text-muted);
   }
+  /* Maths (S39): display maths scrolls sideways if it's wider than the reply. */
+  .md .math-display {
+    margin: 0 0 var(--jv-space-3);
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: var(--jv-space-1) 0;
+  }
+  .md .math-display:focus-visible {
+    outline: 2px solid var(--jv-focus);
+    outline-offset: 2px;
+  }
+  .md .math-display .katex-display {
+    margin: 0;
+  }
+  /* Callouts (S39): a coloured edge and icon, and always a text label. */
+  .md .callout {
+    margin: 0 0 var(--jv-space-3);
+    padding: var(--jv-space-2) var(--jv-space-3);
+    border-left: 4px solid var(--callout-colour);
+    border-radius: var(--jv-radius-sm);
+    background: var(--jv-surface-2);
+  }
+  .md .callout > :last-child {
+    margin-bottom: 0;
+  }
+  .md .callout-title {
+    display: flex;
+    align-items: center;
+    gap: var(--jv-space-2);
+    margin: 0 0 var(--jv-space-1);
+    font-weight: 600;
+  }
+  .md .callout-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 1.25em;
+    height: 1.25em;
+    border-radius: var(--jv-radius-full);
+    background: var(--callout-colour);
+    color: var(--jv-surface);
+    font-size: 0.8em;
+    font-weight: 700;
+  }
+  .md .callout-note {
+    --callout-colour: var(--jv-accent);
+  }
+  .md .callout-tip {
+    --callout-colour: var(--jv-success);
+  }
+  .md .callout-important {
+    --callout-colour: var(--jv-code-function);
+  }
+  .md .callout-warning {
+    --callout-colour: var(--jv-warning);
+  }
+  .md .callout-caution {
+    --callout-colour: var(--jv-danger);
+  }
   .md .code-head {
     display: flex;
     align-items: center;

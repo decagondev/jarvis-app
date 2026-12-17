@@ -57,4 +57,15 @@ describe("splitForSpeech (S15)", () => {
   it("returns nothing for empty text", () => {
     expect(splitForSpeech("   ")).toEqual([]);
   });
+
+  it("leaves maths out of speech and keeps prices (S39)", () => {
+    expect(toSpeakable("The area is $\\pi r^2$ for a circle.")).toBe("The area is for a circle.");
+    expect(toSpeakable("Einstein wrote:\n\n$$\nE = mc^2.\n$$\n\nThat's it.")).toBe("Einstein wrote: That's it.");
+    expect(toSpeakable("Inline \\(a+b\\) and \\[x\\] go.")).toBe("Inline and go.");
+    expect(toSpeakable("It costs $5 and $10.")).toBe("It costs $5 and $10.");
+  });
+
+  it("reads a callout's marker as its label (S39)", () => {
+    expect(toSpeakable("> [!WARNING]\n> Back up first.")).toBe("Warning. Back up first.");
+  });
 });

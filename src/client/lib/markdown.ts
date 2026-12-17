@@ -22,8 +22,59 @@ let footnoteIds: string[] = [];
  * http(s)/mailto and open in a new tab without referrer, and images become links (no remote loads).
  */
 const md = new Marked({ gfm: true, breaks: true, async: false });
+/** A maths placeholder: the TeX shown as text until KaTeX (loaded on demand) draws it. Never spoken. */
+function mathHtml(tex: string, display: boolean): string {
+  const attrs = `class="math${display ? " math-display" : ""}" data-tex="${escapeHtml(tex)}" data-no-speak=""`;
+  // Display maths can be wider than a phone, so it scrolls in a box keyboard users can focus.
+  return display ? `<div ${attrs} tabindex="0">${escapeHtml(tex)}</div>` : `<span ${attrs}>${escapeHtml(tex)}</span>`;
+}
+
+type MathToken = { type: "mathBlock" | "mathInline"; raw: string; tex: string; display: boolean };
+
+// Inline maths (S39): `$...$` (no space just inside, no digit straight after, so "$5 and $10" stays text),
+// `\(...\)`, and display maths written inline, `$$...$$` or `\[...\]`.
+const INLINE_MATH = [
+  { re: /^\$\$([^$]+?)\$\$/, display: true },
+  { re: /^\\\[([\s\S]+?)\\\]/, display: true },
+  { re: /^\\\(([\s\S]+?)\\\)/, display: false },
+  { re: /^\$(?![\s$])((?:\\\$|[^$\n])+?)(?<![\s\\])\$(?!\d)/, display: false },
+];
+
+/** GitHub-style alerts (S39): `> [!NOTE]` and friends, with a text label (never colour alone). */
+const CALLOUTS: Record<string, { label: string; icon: string }> = {
+  note: { label: "Note", icon: "i" },
+  tip: { label: "Tip", icon: "✓" },
+  important: { label: "Important", icon: "!" },
+  warning: { label: "Warning", icon: "!" },
+  caution: { label: "Caution", icon: "×" },
+};
+
 md.use({
   extensions: [
+    {
+      name: "mathBlock",
+      level: "block",
+      start: (src: string) => src.match(/^ {0,3}(\$\$|\\\[)/m)?.index,
+      tokenizer(src: string): MathToken | undefined {
+        const m = /^ {0,3}(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])[ \t]*(?:\n|$)/.exec(src);
+        if (!m) return undefined;
+        return { type: "mathBlock", raw: m[0], tex: (m[1] ?? m[2]).trim(), display: true };
+      },
+      renderer: (token) => `${mathHtml((token as unknown as MathToken).tex, true)}\n`,
+    },
+    {
+      name: "mathInline",
+      level: "inline",
+      start: (src: string) => src.match(/\$|\\[([]/)?.index,
+      tokenizer(src: string): MathToken | undefined {
+        for (const { re, display } of INLINE_MATH) {
+          const m = re.exec(src);
+          if (m) return { type: "mathInline", raw: m[0], tex: m[1].trim(), display };
+        }
+        return undefined;
+      },
+      renderer: (token) => mathHtml((token as unknown as MathToken).tex, (token as unknown as MathToken).display),
+    },
     {
       // A footnote reference, `[^id]`, shown as its number. Plain text (no anchors), so ids never clash
       // between replies on the same page.
@@ -50,6 +101,15 @@ md.use({
       const href = safeHref(token.href);
       if (!href) return text;
       return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer nofollow">${text}</a>`;
+    },
+    blockquote(this: { parser: { parse(t: Token[]): string } }, token: Tokens.Blockquote) {
+      const body = this.parser.parse(token.tokens);
+      const m = /^<p>\[!(note|tip|important|warning|caution)\][ \t]*(?:<br>\n?|\n)?/i.exec(body);
+      if (!m) return `<blockquote>\n${body}</blockquote>\n`;
+      const kind = m[1].toLowerCase();
+      const { label, icon } = CALLOUTS[kind];
+      const rest = `<p>${body.slice(m[0].length)}`.replace(/^<p><\/p>\n?/, "");
+      return `<div class="callout callout-${kind}" role="note" aria-label="${label}"><p class="callout-title"><span class="callout-icon" aria-hidden="true">${icon}</span>${label}</p>${rest}</div>\n`;
     },
     // Task list boxes are read-only and labelled, so screen readers say whether each item is done.
     checkbox({ checked }: Tokens.Checkbox) {

@@ -119,8 +119,22 @@ export function boundary(text: string): number {
   let ticks = 0;
   let brackets = 0;
   let url = false;
+  let math: "$$" | "\\]" | null = null;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
+    // Inside display maths (S39), `$$ ... $$` or `\[ ... \]`: never end a sentence there.
+    if (math) {
+      if (text.startsWith(math, i)) {
+        i += math.length - 1;
+        math = null;
+      }
+      continue;
+    }
+    if (ticks % 2 === 0 && (text.startsWith("$$", i) || text.startsWith("\\[", i))) {
+      math = text[i] === "$" ? "$$" : "\\]";
+      i++;
+      continue;
+    }
     if (ch === "`") ticks++;
     if (ticks % 2 === 1) continue; // inside inline code
     // Inside a link's text or address: the Markdown must stay whole for toSpeakable.

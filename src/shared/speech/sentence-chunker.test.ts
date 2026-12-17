@@ -114,4 +114,10 @@ describe("spoken spans (S20)", () => {
     const last = c.flushSpans();
     expect(last.at(-1)).toEqual({ text: "The code is on screen.", end: long.length + "\n```\ncode".length });
   });
+
+  it("never ends a sentence inside display maths (S39)", () => {
+    expect(boundary("$$\nx = 1. y = 2.\n$$ Done. More")).toBe("$$\nx = 1. y = 2.\n$$ Done. ".length);
+    expect(boundary("\\[ a. b. \\] Next. ")).toBe("\\[ a. b. \\] Next. ".length);
+    expect(boundary("$$ not closed. yet")).toBe(0);
+  });
 });

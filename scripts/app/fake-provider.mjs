@@ -82,6 +82,15 @@ export const RICH_REPLY = [
   "",
   "> ~~Old~~ advice.",
   "",
+  "The area of a circle is $\\pi r^2$, and a coffee costs $3 or $4.",
+  "",
+  "$$",
+  "\\int_0^1 x^2 \\, dx = \\frac{1}{3}",
+  "$$",
+  "",
+  "> [!WARNING]",
+  "> Back up your data first.",
+  "",
   "[^plan]: From the docs.",
 ].join("\n");
 
