@@ -710,9 +710,15 @@ try {
       );
       await axe(page, "listening");
       await shot(page, `voice-listening-${scheme}-${width}`);
+      const typedSystem = fake.state.last.system;
       await page.mouse.up();
       await convo.getByText(/You said: "What is the time\?"/).waitFor();
       check(true, "letting go sends the transcript and Jarvis replies");
+      // S40: a reply that will be read aloud is written for the ear; a typed turn's instructions are unchanged.
+      check(
+        /spoken aloud/.test(fake.state.last.system) && !/spoken aloud/.test(typedSystem),
+        "a spoken turn asks for a reply written for the ear, and a typed one doesn't",
+      );
       await convo.getByRole("button", { name: "Stop reading" }).waitFor();
       const said = await page.evaluate(() => window.__speech.said().join(" "));
       check(
@@ -1203,6 +1209,8 @@ try {
       // S27: a fallback model for when fake-model is busy.
       await asst.getByLabel("Fallback 1 connection").selectOption({ label: "Fake local (Custom (OpenAI-compatible))" });
       await asst.getByLabel("Fallback 1 model").fill("fake-model-large");
+      // S40: how its spoken replies are written.
+      await asst.getByLabel("Voice style").selectOption("brief");
       await axe(page, "assistant dialog");
       await shot(page, `assistant-dialog-${scheme}-${width}`);
       await asst.getByRole("button", { name: "Save" }).click();
@@ -1218,6 +1226,7 @@ try {
         `the export names connections by provider (${file.suggestedFilename()})`,
       );
       check(!/"id"|connectionId|apiKey|keyHint/.test(exported), "the export carries no ids or keys");
+      check(/"voiceStyle":"brief"/.test(exported), "the export keeps the assistant's voice style");
 
       await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
       await page.getByLabel("Assistant", { exact: true }).selectOption({ label: "Audit Coder" });

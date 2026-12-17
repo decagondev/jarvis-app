@@ -91,6 +91,16 @@ describe("browser-direct chat turns (S12)", () => {
     });
   });
 
+  it("tells the server a spoken turn will be read aloud, so the persona it returns carries the voice guidance (S40)", async () => {
+    const reply = () => new Response(sse(["Ok"]), { headers: { "content-type": "text/event-stream" } });
+    const spoken = fakeFetch(reply);
+    await collect(streamBrowserChat({ content: "Hi", spoken: true }, new AbortController().signal, target, spoken.fn));
+    expect(JSON.parse(String(spoken.calls[0].init?.body))).toEqual({ content: "Hi", spoken: true });
+    const typed = fakeFetch(reply);
+    await collect(streamBrowserChat({ content: "Hi" }, new AbortController().signal, target, typed.fn));
+    expect(JSON.parse(String(typed.calls[0].init?.body))).not.toHaveProperty("spoken");
+  });
+
   it("saves a stopped reply as partial", async () => {
     const ac = new AbortController();
     const { fn, calls } = fakeFetch((init) => {

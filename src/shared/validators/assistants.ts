@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VOICE_STYLES, type VoiceStyle } from "../assistant/voice-style";
 import { STT_ENGINE_IDS } from "../speech/stt-engines";
 import { TTS_ENGINE_IDS } from "../speech/tts-engines";
 import { TOOL_IDS, type ToolId } from "../tools/ids";
@@ -34,6 +35,8 @@ export const assistantFields = {
   tools: z.array(z.enum(TOOL_IDS)).max(TOOL_IDS.length).nullable(),
   /** "shared" memories, or only its "own" (S24). */
   memoryScope: z.enum(["shared", "own"]),
+  /** How spoken replies are written (S40). */
+  voiceStyle: z.enum(VOICE_STYLES),
   /** Models to try, in order, when its own fails before the first word (S27). Server connections only. */
   fallbacks: z
     .array(z.object({ connectionId: id, model: z.string().trim().min(1).max(200) }))
@@ -74,6 +77,7 @@ export type AssistantView = {
   wakeWord: boolean | null;
   tools: ToolId[] | null;
   memoryScope: "shared" | "own";
+  voiceStyle: VoiceStyle;
   fallbacks: { connectionId: string; model: string }[] | null;
   createdAt: number;
   updatedAt: number;
@@ -113,6 +117,7 @@ export const assistantFileSchema = z.object({
   wakeWord: assistantFields.wakeWord.optional().default(null),
   tools: assistantFields.tools.optional().default(null),
   memoryScope: assistantFields.memoryScope.optional().default("shared"),
+  voiceStyle: assistantFields.voiceStyle.optional().default("conversational"),
 });
 
 export type AssistantFile = z.infer<typeof assistantFileSchema>;

@@ -25,6 +25,7 @@ export function stubApi(
     wakeWord: null,
     tools: null,
     memoryScope: "shared",
+    voiceStyle: "conversational",
     createdAt: 1,
     updatedAt: 1,
   };

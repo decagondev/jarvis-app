@@ -95,6 +95,21 @@ describe("Settings → Assistants (S22)", () => {
     });
   });
 
+  it("sets how spoken replies are written, conversational by default (S40)", async () => {
+    const fetchMock = stubApi({ assistants: [CODER] });
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Coder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Coder" });
+    const style = within(dialog).getByRole("combobox", { name: "Voice style" }) as HTMLSelectElement;
+    expect(style.value).toBe("conversational");
+    expect([...style.options].map((o) => o.textContent)).toEqual(["Conversational", "Brief", "Off"]);
+    expect(style.getAttribute("aria-describedby")).toBeTruthy();
+    fireEvent.change(style, { target: { value: "brief" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Coder saved.");
+    expect(calls(fetchMock, "PATCH", "/api/assistants/coder")[0]).toMatchObject({ voiceStyle: "brief" });
+  });
+
   it("chooses which tools an assistant may use, saving all of them as null (S23)", async () => {
     const fetchMock = stubApi({ assistants: [CODER] });
     renderSettings();

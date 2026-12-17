@@ -56,7 +56,7 @@ export const chatRoutes = new Hono<AuthedEnv>()
       .where(and(eq(models.connectionId, plan.row.id), eq(models.modelId, plan.model)))
       .get();
 
-    const { persona, memory } = await personaWithMemory(db, userId, chosen.assistant, turn.history);
+    const { persona, memory } = await personaWithMemory(db, userId, chosen.assistant, turn.history, body.spoken);
     // The assistant's fallbacks (S27): each a server chat connection of the caller's. One that no longer exists
     // or can't be opened is skipped, so a stale fallback never breaks the turn.
     const candidates: Plan[] = [plan];

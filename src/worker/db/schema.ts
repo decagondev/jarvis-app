@@ -1,6 +1,7 @@
 // Drizzle schema for D1. Conventions (docs/ARCHITECTURE.md §7): TEXT nanoid ids, integer-millisecond
 // timestamps, snake_case columns, user-owned tables cascade on user delete. Tables arrive with their slices.
 import { type AnySQLiteColumn, index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { VOICE_STYLES } from "../../shared/assistant/voice-style";
 import type { SttEngineId } from "../../shared/speech/stt-engines";
 import type { TtsEngineId } from "../../shared/speech/tts-engines";
 import type { ToolId } from "../../shared/tools/ids";
@@ -203,6 +204,8 @@ export const assistants = sqliteTable(
     memoryScope: text("memory_scope", { enum: ["shared", "own"] })
       .notNull()
       .default("shared"),
+    /** How spoken replies are written (S40): "conversational", "brief", or "off" for no voice guidance. */
+    voiceStyle: text("voice_style", { enum: VOICE_STYLES }).notNull().default("conversational"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },

@@ -153,14 +153,14 @@ function Conversation({
   const send = (text: string, source: "typed" | "voice") => {
     startTurn(source);
     session.turnStarted(text);
-    chat.send(text);
+    chat.send(text, { spoken: wantsSpeech.current });
   };
 
   const retry = () => {
     startTurn(spoken.current ? "voice" : "typed");
     const asked = [...chat.messages].reverse().find((m) => m.role === "user");
     if (asked) session.turnStarted(asked.content);
-    chat.retry();
+    chat.retry({ spoken: wantsSpeech.current });
   };
 
   // Stopping the reply silences it at once, without waiting for the stream to wind down.

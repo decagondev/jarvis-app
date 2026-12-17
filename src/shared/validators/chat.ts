@@ -23,6 +23,8 @@ export const chatRequestSchema = z
     timeZone: z.string().min(1).max(64).optional(),
     /** The device's coordinates for the weather tool, sent only when the user turns location on (S25). */
     location: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).optional(),
+    /** The reply will be read aloud (S40): the assistant's voice style adds guidance to the system prompt. */
+    spoken: z.boolean().optional(),
   })
   .refine((v) => Boolean(v.content) !== Boolean(v.regenerate), { message: "Send a message or ask to regenerate" })
   .refine((v) => !v.regenerate || v.conversationId, { message: "Regenerate needs a conversation" });

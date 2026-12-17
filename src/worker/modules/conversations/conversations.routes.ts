@@ -35,7 +35,7 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     if (!chosen) return c.json({ error: "not_found" as const, message: "That assistant no longer exists." }, 404);
     const turn = await prepareTurn(conversationsRepo(db), userId, body, chosen.assistant.id);
     if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
-    const { persona } = await personaWithMemory(db, userId, chosen.assistant, turn.history);
+    const { persona } = await personaWithMemory(db, userId, chosen.assistant, turn.history, body.spoken);
     return c.json(
       {
         conversation: turn.conversation,
