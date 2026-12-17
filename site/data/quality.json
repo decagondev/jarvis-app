@@ -1,37 +1,37 @@
 {
   "snapshot": "2026-12-17",
-  "commit": "9a58eb3",
-  "total": 1380,
-  "passed": 1380,
-  "files": 121,
+  "commit": "cc98b60",
+  "total": 1474,
+  "passed": 1474,
+  "files": 127,
   "layers": [
     {
       "id": "shared",
       "name": "Shared logic",
       "how": "Plain unit tests of code both runtimes use: parsers, validators, the SSRF guard, context and errors.",
-      "files": 24,
-      "tests": 344
+      "files": 26,
+      "tests": 363
     },
     {
       "id": "contracts",
       "name": "Adapters and contracts",
       "how": "Every provider adapter runs the same contract suite against recorded wire formats, plus adapter-specific tests.",
       "files": 8,
-      "tests": 179
+      "tests": 186
     },
     {
       "id": "api",
       "name": "API routes",
       "how": "Requests through the real Hono app with D1 simulated by node:sqlite: auth, ownership (IDOR), validation and streaming.",
-      "files": 20,
-      "tests": 238
+      "files": 21,
+      "tests": 265
     },
     {
       "id": "ui",
       "name": "UI components",
       "how": "React components in jsdom with Testing Library and axe: behaviour, keyboard use and accessibility.",
-      "files": 51,
-      "tests": 484
+      "files": 54,
+      "tests": 524
     },
     {
       "id": "architecture",
@@ -52,7 +52,7 @@
       "name": "Tooling",
       "how": "Deploy, smoke and gate scripts.",
       "files": 10,
-      "tests": 42
+      "tests": 43
     }
   ],
   "contracts": [
@@ -94,31 +94,31 @@
       "kinds": [
         {
           "kind": "anthropic",
-          "tests": 12
+          "tests": 13
         },
         {
           "kind": "custom",
-          "tests": 12
+          "tests": 13
         },
         {
           "kind": "groq",
-          "tests": 12
+          "tests": 13
         },
         {
           "kind": "ollama",
-          "tests": 12
+          "tests": 13
         },
         {
           "kind": "openai",
-          "tests": 12
+          "tests": 13
         },
         {
           "kind": "openrouter",
-          "tests": 12
+          "tests": 13
         },
         {
           "kind": "xai",
-          "tests": 12
+          "tests": 13
         }
       ]
     },
