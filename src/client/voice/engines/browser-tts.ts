@@ -1,6 +1,6 @@
 // Text-to-speech on the Web Speech API (speechSynthesis). Free, keyless and available in every major
 // browser; the voices are whatever the device and browser provide.
-import { splitForSpeech } from "../../../shared/speech/speakable";
+import { splitForSpeech } from "../../../shared/speech/split";
 import { type SpeakOptions, type TextToSpeechEngine, VoiceError, type VoiceOption } from "../ports";
 
 /** The slices of speechSynthesis and SpeechSynthesisUtterance this engine uses, so tests can fake them. */

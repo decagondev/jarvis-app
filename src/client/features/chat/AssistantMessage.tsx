@@ -44,7 +44,11 @@ export function AssistantMessage({
   const speaker = useSpeaker();
   const reading = speaker.speakingId === message.id;
   const body = useRef<HTMLDivElement>(null);
-  useSpokenHighlight(body, speaker.spoken?.id === message.id ? speaker.spoken.text : null, message.content);
+  useSpokenHighlight(
+    body,
+    speaker.spoken?.id === message.id ? (speaker.spoken.shown ?? speaker.spoken.text) : null,
+    message.content,
+  );
   const firstAudio = speaker.firstAudioMs[message.id];
   const settingsHint =
     message.error &&

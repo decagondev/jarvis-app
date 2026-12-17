@@ -6,7 +6,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const BUDGETS = { entry: 136_000, shell: 76_000 };
+// S41 raised the shell from 76 to 80 kB for natural speech (about 4 kB: text normalisation, spoken notes and the
+// block-aware chunker), deliberately: it runs on every spoken reply, so it isn't worth loading on demand.
+export const BUDGETS = { entry: 136_000, shell: 80_000 };
 
 const gz = (file) => gzipSync(readFileSync(file)).length;
 

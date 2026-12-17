@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { SentenceChunker, type SpokenSpan } from "../../../shared/speech/sentence-chunker";
+import { renderMarkdown } from "../../lib/markdown";
 import { findSpokenRange } from "./highlight";
 
 const reply = (html: string) => {
@@ -37,5 +39,63 @@ describe("findSpokenRange (S17)", () => {
     expect(second?.start).toBeGreaterThan(first?.start ?? 0);
     expect(findSpokenRange(root, "The code is on screen.")).toBeNull();
     expect(findSpokenRange(root, "...")).toBeNull();
+  });
+});
+
+describe("highlight after normalisation (S41)", () => {
+  const MD = [
+    "Install v2.1 first, e.g. with 5 GB free.",
+    "",
+    "- Open `src/app/main.ts` → Settings",
+    "- Set `MAX_TOKENS` to 50%",
+    "",
+    "```py",
+    "print(1)",
+    "```",
+    "",
+    "| Name | Speed (ms) |",
+    "|---|---|",
+    "| Groq | 10 |",
+    "",
+    "The area is $\\pi r^2$ for a circle 🎉.",
+    "",
+    "> [!NOTE]",
+    "> Ranges like 5-10 GHz work too.",
+  ].join("\n");
+
+  function spans(size: number) {
+    const c = new SentenceChunker();
+    const out: SpokenSpan[] = [];
+    for (let i = 0; i < MD.length; i += size) out.push(...c.pushSpans(MD.slice(i, i + size)));
+    return [...out, ...c.flushSpans()];
+  }
+
+  it("finds every spoken sentence on screen by its on-screen words, though its spoken words changed", () => {
+    const root = reply(renderMarkdown(MD));
+    const said = spans(4);
+    const prose = said.filter((s) => s.shown);
+    expect(prose.length).toBeGreaterThanOrEqual(6);
+    // Normalised: the spoken words alone would not be found.
+    expect(prose[0].text).toBe("Install version 2.1 first, for example with 5 gigabytes free.");
+    expect(findSpokenRange(root, prose[0].text)).toBeNull();
+    let from = 0;
+    for (const s of prose) {
+      const found = findSpokenRange(root, s.shown ?? "", from);
+      expect(found, s.shown).not.toBeNull();
+      from = found?.end ?? from;
+    }
+    expect(findSpokenRange(root, prose[0].shown ?? "")?.range.toString()).toBe(
+      "Install v2.1 first, e.g. with 5 GB free",
+    );
+  });
+
+  it("highlights nothing for notes, which aren't on screen", () => {
+    const root = reply(renderMarkdown(MD));
+    const notes = spans(MD.length).filter((s) => !s.shown);
+    expect(notes.map((n) => n.text)).toEqual([
+      "I've put the Python on screen.",
+      "I've put a table on screen with one row comparing speed.",
+    ]);
+    for (const n of notes) expect(findSpokenRange(root, n.text)).toBeNull();
   });
 });

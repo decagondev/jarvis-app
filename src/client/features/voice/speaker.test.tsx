@@ -280,7 +280,7 @@ describe("streaming speech (S17)", () => {
     await f.finishSentence();
     await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual(["First thought.", "Still writing this one."]));
     await f.finishSentence();
-    await waitFor(() => expect(f.spoken.at(-1)?.text).toBe("Last"));
+    await waitFor(() => expect(f.spoken.at(-1)?.text).toBe("Last."));
     await f.finishSentence();
     // Time to first audio is measured from sending and shown with the reply.
     expect(await screen.findByText(/first audio \d+ ms/)).toBeTruthy();
@@ -323,6 +323,36 @@ describe("streaming speech (S17)", () => {
       );
       await f.finishSentence();
       await waitFor(() => expect(highlights.has("jarvis-spoken")).toBe(false));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("highlights a sentence by its on-screen words when it is said differently (S41)", async () => {
+    const highlights = new Map<string, { ranges: Range[] }>();
+    vi.stubGlobal("CSS", { highlights });
+    vi.stubGlobal(
+      "Highlight",
+      class {
+        ranges: Range[];
+        constructor(...ranges: Range[]) {
+          this.ranges = ranges;
+        }
+      },
+    );
+    const normalised: StreamFn = async function* () {
+      yield META;
+      yield { event: "delta", data: { text: "It needs 5 GB, e.g. for v2.1." } };
+      yield { event: "done", data: { finishReason: "stop", ttftMs: 1, totalMs: 2 } };
+    };
+    try {
+      const f = fakeEngines();
+      renderChat(f.engines, { autoSpeak: "always" }, normalised);
+      await typeAndSend("Question");
+      await waitFor(() => expect(f.spoken[0]?.text).toBe("It needs 5 gigabytes, for example for version 2.1."));
+      await waitFor(() =>
+        expect(highlights.get("jarvis-spoken")?.ranges[0].toString()).toBe("It needs 5 GB, e.g. for v2.1"),
+      );
     } finally {
       vi.unstubAllGlobals();
     }

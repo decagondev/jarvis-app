@@ -142,6 +142,8 @@ function voiceInitScript() {
   const said = [];
   let cancels = 0;
   let playing = [];
+  // How long each utterance "plays"; a check that reads a whole long reply turns it down.
+  let duration = 4000;
   const synth = {
     getVoices: () => [
       { voiceURI: "audit-uk", name: "Audit UK", lang: "en-GB", localService: true, default: true },
@@ -153,7 +155,7 @@ function voiceInitScript() {
       u.timer = setTimeout(() => {
         playing = playing.filter((x) => x !== u);
         u.onend?.();
-      }, 4000);
+      }, duration);
     },
     cancel() {
       cancels++;
@@ -172,7 +174,16 @@ function voiceInitScript() {
       Object.assign(this, { text, voice: null, rate: 1, pitch: 1, lang: "", onend: null, onerror: null });
     }
   };
-  window.__speech = { said: () => said.slice(), cancels: () => cancels };
+  window.__speech = {
+    said: () => said.slice(),
+    cancels: () => cancels,
+    setDuration: (ms) => {
+      duration = ms;
+    },
+    clear: () => {
+      said.length = 0;
+    },
+  };
   window.__voice = {
     feed: (audio) => {
       feed = audio;
@@ -633,6 +644,39 @@ try {
         (await flow.locator("svg").count()) === 1 && (await flow.getAttribute("tabindex")) === "0",
         "a Mermaid block is drawn as a diagram with a text alternative",
       );
+      // S41: read aloud, the showcase sounds like a person talking: notes for its table, code, diagram and
+      // formula, short maths read out, and no Markdown, TeX or code.
+      const before = await page.evaluate(() => {
+        window.__speech.setDuration(20);
+        return window.__speech.said().length;
+      });
+      await rich
+        .locator("xpath=ancestor::*[.//button[normalize-space()='Read aloud']][1]")
+        .getByRole("button", { name: "Read aloud" })
+        .click();
+      await page.waitForFunction(
+        (n) => window.__speech.said().slice(n).join(" ").includes("Back up your data first"),
+        before,
+        {
+          timeout: 15_000,
+        },
+      );
+      const read = await page.evaluate((n) => window.__speech.said().slice(n).join(" "), before);
+      check(
+        /a table on screen with two rows comparing typed/i.test(read) &&
+          /three snippets/i.test(read) &&
+          /flowchart on screen/i.test(read) &&
+          /pi r squared/.test(read) &&
+          /formula/.test(read) &&
+          !/```|\$\$|\\int|\||print\(|\[\^/.test(read),
+        `read aloud, the showcase gets notes for its table, code, diagram and formula, and no symbols (${read.slice(0, 400)})`,
+      );
+      await convo.getByRole("button", { name: "Stop reading" }).waitFor({ state: "detached", timeout: 15_000 });
+      // Once it has finished: back to the usual length, and a fresh log for the voice checks that follow.
+      await page.evaluate(() => {
+        window.__speech.setDuration(4000);
+        window.__speech.clear();
+      });
       await history.getByRole("button", { name: "Delete “Show me the showcase”" }).click();
       await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByText("Ask me anything. Using fake-model-large.").waitFor();

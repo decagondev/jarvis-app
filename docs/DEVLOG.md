@@ -2316,3 +2316,88 @@ Ten prompts (a fact, Python, a table, git, a recipe, a formula, a link, an expla
 
 ### Next Up
 - **S41: Natural Spoken Notes & Text Normalisation (#104).**
+
+---
+
+## Entry #052 — S41: Natural Spoken Notes & Text Normalisation (#104)
+**Date:** 2026-12-17 | **Slice(s):** `S41` | **Wave:** Wave 7 | **Status:** Completed
+
+### What Was Built
+- **Notes that name what's on screen.** The fixed line "The code is on screen." is replaced by notes for each kind of block:
+  - **Code** is named by its language: "I've put the Python on screen", "The SQL's on screen". A shell block is "the command", and an unknown language is "the code".
+  - **Neighbouring code blocks** share one note: "I've put three TypeScript snippets on screen", or "Two snippets are on screen" when the languages differ.
+  - **Diagrams** are named by their kind: "There's a flowchart on screen".
+  - **Tables** are described from their header row: "There's a table on screen with three rows comparing size, day length and moons".
+  - **Display maths** gets "There's a formula on screen".
+- **Short maths is read.** For example, `$\pi r^2$` is read as "pi r squared". Anything longer or more complex is "a formula".
+- **Callouts** keep their spoken label ("Warning.").
+- **Variety.** Notes turn through several phrasings, so two in a row never sound the same.
+- **No repeats.** A note is skipped when the sentence just before it already said something is on screen, as S40's spoken replies often do.
+- **Inline code** is read when it's short and word-like ("git status", "useState"). Anything else is "the code on screen".
+- **Text normalisation** (`src/shared/speech/normalise.ts`, 64 table-driven cases):
+  - version numbers ("v2.1", "24.14.0");
+  - units (5 GB, 10 ms, 3.5 GHz, km/h, °C);
+  - percentages;
+  - ranges, leaving dates, phone numbers and names like "GPT-4" alone;
+  - abbreviations (e.g., i.e., etc., vs., w/);
+  - arrows and symbols;
+  - file paths, read as their file name ("speakable dot ts");
+  - long or underscored identifiers ("better auth secret");
+  - emoji, which are dropped.
+
+  Footnote markers are no longer read aloud either (BUG-036).
+- **One implementation:**
+  - The sentence chunker is the only way a reply becomes speech.
+  - `toSpeakable` runs the chunker over a whole reply, so streamed and replayed speech say the same thing by construction.
+  - A test feeds a rich reply 1, 2, 3, 7 and 50 characters at a time and gets identical output every time.
+- **The highlight still lines up.** Each spoken sentence carries its on-screen words (`shown`). The Speaker passes those to the highlight, while captions show what was said, so "It needs 5 gigabytes, for example for version 2.1" highlights "It needs 5 GB, e.g. for v2.1" on screen.
+
+### Before and after: the S40 eval replies
+The same 20 replies from #051, read by the old and new `toSpeakable`:
+
+| Replies | Spoken words | Symbols left | Fixed "The code is on screen." | Notes and mentions of the screen |
+| :--- | ---: | ---: | ---: | ---: |
+| Typed, before | 112.5 | 1.3 | 4 | 4 |
+| Typed, after | 111.8 | 0 | 0 | 9 |
+| Conversational, before | 86.6 | 0 | 4 | 11 |
+| Conversational, after | 85.1 | 0 | 0 | 10 |
+
+Two examples (typed replies). The first is a table:
+- **Before:** "Here is a quick comparison of Mercury, Venus, and Mars for you. Planet, Size (Diameter), Day Length (Rotation), Moons. Mercury, ~4,879 km, ~59 Earth days, 0. Venus, …"
+- **After:** "Here is a quick comparison of Mercury, Venus, and Mars for you. There's a table on screen with three rows comparing size, day length and moons. Interestingly, Mars has a day length very similar to Earth's…"
+
+The second has three SQL blocks:
+- **Before:** "…assuming it has an order_date column: The code is on screen. If you're using SQL Server, swap LIMIT 10 for TOP 10 right after SELECT: The code is on screen. And for Oracle, …: The code is on screen."
+- **After:** "…assuming it has an order date column: I've put the SQL on screen. If you're using SQL Server, swap LIMIT 10 for TOP 10 right after SELECT: The SQL's on screen. And for Oracle, use the code on screen: You'll find the SQL on screen."
+
+On Conversational replies, the duplicate notes S40 found are gone: the model's own "I've put the code on screen" is no longer followed by a second note.
+
+### Key Decisions & Trade-offs
+- **Blocks are found by the chunker, not by regex over the whole reply.** Code fences, tables and display maths are recognised at the start of a line as they stream. Each is held until the next prose line shows no other block follows, then all of them are noted together. That is what lets neighbouring blocks merge without waiting for the reply to end.
+- **A line break ends a phrase, with a full stop.** Streaming already split at line breaks (S17). Joining replayed speech the same way means a heading or the reply's last words now end with a full stop. Soft-wrapped prose, which models rarely send, gets a pause.
+- **The bundle budget for the shell goes from 76 to 80 kB.** The normaliser, notes and block-aware chunker add about 4 kB gzipped, and every spoken reply uses them. `splitForSpeech` moved to its own module, so the voice engines in the entry chunk don't drag the chunker in. The entry is 0.7 kB smaller than before.
+- **Language and diagram labels moved to `src/shared/markdown`.** Speech, which is shared code, can name what the page draws without importing client code. A tiny `diagram-kind` module serves speech.
+
+### Gotchas / Friction
+- At first, a table at the very end of a reply lost its last row ("a table with zero rows"). The last line was treated as still arriving even after the reply had ended.
+- Inline code read as "the code on screen" counted as the reply pointing at the screen, so the next block lost its note. The skip now checks the model's own words (`shown`), not what we say.
+- Each utterance of the audit's fake voice "plays" for 4 seconds, so reading a whole reply took a minute. The fake voice now has a duration switch for that one check.
+- Biome rejects control characters in a regex, so the inline code and maths markers use private-use characters.
+
+### Verification
+- Gate green with 1309 tests (+84). New tests cover:
+  - 64 normalisation cases, 10 inline-code cases and 9 maths cases;
+  - notes for each kind of block, with variety and merging;
+  - streaming invariance at five chunk sizes;
+  - the on-screen form of each sentence;
+  - skipped duplicate notes;
+  - fences and tables split across deltas;
+  - footnotes;
+  - the highlight finding every normalised sentence of a rendered reply by its on-screen words;
+  - a Speaker test where a reply said differently is still highlighted.
+- 17 mutation checks, all caught. Four survived at first. One guard turned out to be dead code and was removed, and tests were added for the other three.
+- `pnpm app:audit -- --no-workers-ai` passed with 147 checks. A new check reads the showcase reply aloud in real Chrome. It hears the table, code, diagram and formula notes and "pi r squared", with no code, TeX or pipes.
+- **Still to do:** listening with real voices. This session has no speakers, and Workers AI's allowance was used up (RISK-22), so the owner should listen with the browser voice and Groq (S43) on the next close-out.
+
+### Next Up
+- **S42: Spoken Summary & Voice Commands (#105).**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { languageLabel, languageOf } from "./code-languages";
+import { languageLabel, languageOf } from "../../shared/markdown/code-languages";
 import { holdBackPartial, renderMarkdown, splitFootnotes, toBlocks } from "./markdown";
 
 describe("rich Markdown (S36)", () => {

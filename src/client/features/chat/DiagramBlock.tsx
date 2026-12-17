@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { diagramLabel } from "../../../shared/markdown/diagram-label";
 import { useColorScheme } from "../../lib/color-scheme";
-import { diagramLabel } from "../../lib/diagram-label";
 import { CodeBlock } from "./CodeBlock";
 
 type Drawn = { svg: string } | { error: string } | null;

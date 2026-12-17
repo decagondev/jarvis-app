@@ -9,9 +9,9 @@ describe("voice style eval (S40)", () => {
     expect(VARIANTS.conversational).toMatch(/spoken aloud/);
   });
 
-  it("measures what a listener hears: spoken words, time, leftover symbols and code notes", () => {
+  it("measures what a listener hears: spoken words, time, leftover symbols and notes pointing at the screen", () => {
     const m = measure("Sure, here you go.\n\n```py\nprint(1)\n```\n\nIt prints **one** :) \\o/");
-    expect(m.codeNotes).toBe(1);
+    expect(m.screenNotes).toBe(1);
     expect(m.firstSentenceWords).toBe(4);
     expect(m.spokenWords).toBeGreaterThan(5);
     expect(m.spokenSeconds).toBe(Math.round((m.spokenWords / 160) * 60));
@@ -24,7 +24,7 @@ describe("voice style eval (S40)", () => {
     expect(measure("Canberra is the capital. It was chosen in 1908.")).toMatchObject({
       leftoverSymbols: 0,
       markdownSymbols: 0,
-      codeNotes: 0,
+      screenNotes: 0,
       firstSentenceWords: 4,
     });
   });
