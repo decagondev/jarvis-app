@@ -599,6 +599,19 @@ try {
       check(richOverflow <= 0, `wide tables and code scroll inside the reply, not the page (${richOverflow}px)`);
       await axe(page, "rich reply");
       await shot(page, `rich-reply-${scheme}-${width}`);
+      // S39: maths drawn by KaTeX (prices left alone) and a labelled callout.
+      await rich.locator(".math-display[data-math=drawn] .katex-display").waitFor();
+      check(
+        (await rich.locator("[data-math=drawn]").count()) === 2 &&
+          (await rich.getByText(/a coffee costs \$3 or \$4\./).count()) === 1,
+        "inline and display maths are drawn, and prices stay as text",
+      );
+      const callout = rich.getByRole("note", { name: "Warning" });
+      check(
+        (await callout.locator(".callout-title").textContent())?.includes("Warning") &&
+          (await callout.textContent())?.includes("Back up your data first."),
+        "a [!WARNING] alert is a callout with a text label",
+      );
       // S38: the reply's Mermaid block is drawn in place as a labelled diagram.
       const flow = rich.getByRole("img", { name: "Flowchart with Ask, Tools?, Run tool" });
       await flow.waitFor();

@@ -2153,3 +2153,52 @@ The service worker controlled the page after one load. Cache Storage held the sh
 
 ### Next Up
 - **S39:** maths and callout blocks.
+
+---
+
+## Entry #049 — S39: Maths & Callout Blocks (#102)
+**Date:** 2026-12-17 | **Slice(s):** `S39` | **Wave:** Wave 6 | **Status:** Completed
+
+### What Was Built
+- **Maths in replies.** Both common styles models use are recognised: `$...$` and `$$...$$`, or `\(...\)` and `\[...\]`. Display maths can be its own block or written inline.
+  - The renderer leaves a placeholder that holds the TeX as text. KaTeX, imported only when a block has maths, then draws it with MathML for screen readers.
+  - Display maths scrolls sideways in a focusable box if it's wider than the reply.
+- **Prices stay prices.** Inline `$` maths follows pandoc's rules: no space just inside the dollars, and no digit straight after the closing one. So "$5 and $10", "$5-$10" and "$ 20 … 5$" stay text.
+- **Untrusted TeX:**
+  - KaTeX runs without `trust`, so `\href`, `\url` and `\includegraphics` render no links or images.
+  - Expansion and size are capped.
+  - TeX it can't parse is left showing as its source.
+  - The placeholder's TeX is escaped like all other text.
+- **Callouts.** GitHub-style alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) render as callouts labelled with role `note` and their name. Each has a coloured edge and icon and always a text label, never colour alone.
+- **Speech:**
+  - maths is left out for now, display maths entirely and inline maths from its sentence ("The area is for a circle.");
+  - the sentence chunker never ends a sentence inside display maths, so no TeX fragments are spoken;
+  - a callout's marker is read as its label ("Warning. Back up first.").
+
+  S41 replaces the gaps with natural notes.
+
+### Key Decisions & Trade-offs
+- **KaTeX over MathJax:** it's smaller and synchronous, and draws in place without layout passes.
+- **Placeholders, not KaTeX output, in the sanitised HTML.** The renderer never runs KaTeX, so the HTML from `lib/markdown` stays plain escaped text, and drawing happens afterwards in the browser. If KaTeX fails to load, the TeX source is still readable.
+- **KaTeX's stylesheet comes in through a local `katex.css`**, so its CSS and fonts are bundled with the maths chunk and never load with the page.
+
+### Gotchas / Friction
+- Marked needs an extension's token `type` to match its name exactly. The first version returned `math` and failed with "Token with "math" type was not found".
+- The tests' TypeScript config had no Vite client types, so the stylesheet import failed the typecheck in the build, though not in the dev server the audit uses. The bundle budget then measured an old build. The gate's order (typecheck before build, budget after) would have caught it.
+- Mutation checks showed the first price examples only exercised one of the three dollar rules. Two cases were added so each rule has a test that fails without it.
+
+### Verification
+- Gate green. New tests cover:
+  - placeholders for all four maths styles, in blocks and inline;
+  - eight price and code examples left alone;
+  - TeX that tries to smuggle HTML;
+  - KaTeX drawing once, invalid TeX kept as source, and trusted commands refused;
+  - all five callouts, the separate-paragraph form, plain quotes untouched, and the sanitiser inside callouts;
+  - speech leaving maths out and reading callouts;
+  - the chunker never ending a sentence inside display maths;
+  - the view drawing maths.
+- 11 mutation checks, all caught (after two cases were added).
+- `pnpm app:audit -- --no-workers-ai` passed (144 checks; the Workers AI allowance was still used up, RISK-22). The showcase reply now has inline and display maths beside prices, and a warning callout. The audit checked both formulas were drawn by KaTeX, the prices stayed as text, and the callout is a labelled note.
+
+### Next Up
+- **Wave 6 close-out:** deploy, live audit, the Stage 7 gate and the retrospective, then **S40**.

@@ -10,6 +10,16 @@ export function toSpeakable(markdown: string): string {
   let text = markdown.replace(/\r\n?/g, "\n");
   // Fenced code blocks become one spoken note (a paragraph of its own).
   text = text.replace(/(^|\n)(```|~~~)[^\n]*\n[\s\S]*?(\n\2[^\n]*(?=\n|$)|$)/g, `$1\n${CODE_NOTE}\n`);
+  // Maths (S39) is left out of speech for now: display maths entirely, inline maths from its sentence.
+  text = text
+    .replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]/g, "")
+    .replace(/\\\([\s\S]*?\\\)/g, "")
+    .replace(/\$(?![\s$])(?:\\\$|[^$\n])+?(?<![\s\\])\$(?!\d)/g, "");
+  // GitHub-style alerts: the marker is read as its label.
+  text = text.replace(
+    /^(>\s*)\[!(note|tip|important|warning|caution)\][ \t]*/gim,
+    (_m, quote: string, kind: string) => `${quote}${kind[0].toUpperCase()}${kind.slice(1).toLowerCase()}. `,
+  );
   text = text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1") // images: their description
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1") // links: their text
@@ -52,7 +62,12 @@ export function toSpeakable(markdown: string): string {
   const paragraphs = phrases
     .join("\n")
     .split(/\n{2,}/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
+    .map((p) =>
+      p
+        .replace(/\s+/g, " ")
+        .replace(/\s+([.,;:!?])/g, "$1")
+        .trim(),
+    )
     .filter(Boolean);
   return paragraphs.length <= 1 ? (paragraphs[0] ?? "") : paragraphs.map(sentence).join(" ");
 }

@@ -1,12 +1,24 @@
-import { forwardRef, memo, useMemo, useRef } from "react";
+import { forwardRef, memo, useEffect, useMemo, useRef } from "react";
 import { type Block, type BlockCache, holdBackPartial, toBlocks } from "../../lib/markdown";
 import { CodeBlock } from "./CodeBlock";
 import { DiagramBlock } from "./DiagramBlock";
 
-/** One block of sanitised HTML. Memoised, so a streaming reply re-renders only the blocks that changed. */
+/**
+ * One block of sanitised HTML. Memoised, so a streaming reply re-renders only the blocks that changed. Maths
+ * placeholders in it are drawn by KaTeX, imported only when a block has maths (S39).
+ */
 const HtmlBlock = memo(function HtmlBlock({ html }: { html: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!html.includes("data-tex=")) return;
+    let live = true;
+    import("../../lib/math").then((m) => live && ref.current && m.renderMath(ref.current)).catch(() => {}); // without KaTeX the TeX source stays readable
+    return () => {
+      live = false;
+    };
+  }, [html]);
   // biome-ignore lint/security/noDangerouslySetInnerHtml: output of the sanitising Markdown renderer
-  return <div className="md-block" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div ref={ref} className="md-block" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 function BlockView({ block }: { block: Block }) {

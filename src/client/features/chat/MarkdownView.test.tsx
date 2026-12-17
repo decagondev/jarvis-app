@@ -90,4 +90,10 @@ describe("MarkdownView (S36)", () => {
     expect(document.querySelector("pre")?.classList.contains("numbered")).toBe(false);
     expect(screen.queryByRole("button", { name: "Wrap" })).toBeNull();
   });
+
+  it("draws maths with KaTeX after the block renders, and keeps prices as text (S39)", async () => {
+    render(<MarkdownView source={"Area $\\pi r^2$, price $5 and $10."} />);
+    await waitFor(() => expect(document.querySelector("[data-math=drawn] .katex")).not.toBeNull());
+    expect(document.querySelector(".md")?.textContent).toContain("price $5 and $10.");
+  });
 });

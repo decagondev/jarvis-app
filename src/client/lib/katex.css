@@ -1,0 +1,2 @@
+/* KaTeX's stylesheet and fonts, bundled with lib/math so they load only when a reply has maths (S39). */
+@import "katex/dist/katex.min.css";
