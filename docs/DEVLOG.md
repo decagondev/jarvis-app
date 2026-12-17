@@ -2454,3 +2454,53 @@ On Conversational replies, the duplicate notes S40 found are gone: the model's o
 
 ### Next Up
 - **S43: Groq TTS & Voice Previews (#106).**
+
+## Entry #054 — S43: Groq TTS & Voice Previews (#106)
+**Date:** 2026-12-17 | **Slice(s):** `S43` | **Wave:** Wave 7 | **Status:** Completed
+
+### What Was Built
+- **Groq voices for spoken replies**, using the same Groq connection already used for listening. The engine is "Groq (Orpheus)": Canopy Labs' Orpheus English model (`canopylabs/orpheus-v1-english`) and its six voices: Autumn, Diana, Hannah, Austin, Daniel and Troy.
+  - The adapter is in `src/worker/adapters/groq/tts.ts` with a registry entry. It passes the shared text-to-speech contract suite (audio streamed back, text, voice and model sent, auth, rate limit, upstream and network failures, key never leaked, abort).
+  - Groq's docs were checked first. PlayAI voices were shut down on 2025-12-31, and Orpheus answers in WAV only, takes at most 200 characters per request and has no speed setting.
+  - Longer text is split at sentence ends into pieces of up to 200 characters. Up to three pieces are requested at a time and joined into one WAV (`joinWav`), so the page plays one clip.
+  - Priced at $22 per million characters in the usage estimates.
+- **Hear a voice before saving it, for every engine.** The assistant form has a **Hear this voice** button that plays a sample of the voice chosen there, unsaved: the browser's voices on the device, and server engines through `/api/tts`.
+  - `/api/tts` now takes an optional `engine` and `connectionId` for these samples. The connection must be the user's own and match the engine's provider, so another user's key can't be borrowed.
+  - Samples count in usage like any other speech.
+- **Time to first audio per server engine.** The server measures from asking the engine to speak until its audio starts (including the S27 retries) and stores it on the usage event.
+  - Settings → Usage shows "First audio p50 / p95" for each text-to-speech engine.
+  - The site's latency page has a "Server voices" chart, built by `pnpm site:latency` from the usage export.
+- **Better browser voices first.** Voices with Natural, Enhanced, Premium or Neural in their name (Edge's online voices, Safari's downloaded ones) are listed first.
+  - When no voice is chosen, the browser speaks with one of those in the reply's language, else its own default.
+- **If a server voice fails part-way through a reply,** the browser's voice finishes it.
+  - It says "My usual voice isn't working, so I'll finish in this one." once, and a toast explains.
+  - It carries on from the sentence that failed, picking its own voice for the language rather than the server's voice id.
+  - The server still retries a busy provider twice before failing (S27). A stop or barge-in never triggers the switch.
+
+### Key Decisions & Trade-offs
+- **Pieces are joined on the server, not played as separate clips.** The client already plays each sentence as one clip. Joining keeps one request and one usage event per sentence, and leaves the client unchanged. The cost is that a long Read aloud piece (600 characters) waits for all its pieces, about three requests in parallel.
+- **The fallback is the browser voice only.** It needs no key, no network and no quota, so it's the one voice that's almost always there. Falling back to another server engine could fail the same way, for example from the same network fault.
+- **First audio for server voices is measured on the server.** That's the provider's latency without the page's decoding, so engines compare fairly. Chat turns still record the full time from sending a message to the first sound.
+
+### Gotchas / Friction
+- Groq's API reference still shows a `playai-tts` example, but the model has been shut down. The model pages and the deprecations page are the current source.
+- Biome reformatted a test line between two scripted edits, so the second edit's exact match failed halfway through. Running the checks again caught it before anything was committed.
+
+### Verification
+- Gate green with 1380 tests (+26). New tests cover:
+  - the Groq contract suite;
+  - long text split into ordered pieces of 200 characters or less, at most three at a time and joined;
+  - one failed piece failing the whole text without leaking the key;
+  - `joinWav` with extra and odd-sized chunks, streamed sizes, a single piece, non-WAV input and missing format chunks;
+  - unsaved samples through `/api/tts`, counted in usage, with another user's connection or a mismatched one refused;
+  - first audio per engine in the summary, route, dashboard and latency page;
+  - voice ranking and the preferred browser voice;
+  - the queue switching voices once, from the failed sentence, not on cancel, and reporting when the fallback fails too;
+  - the Speaker finishing a reply in the browser voice.
+- 21 mutation checks: 19 caught. The other two were equivalent and their code was simplified away: a `Math.min` that `subarray` already does, and a speech-to-text guard on a field that is never set for speech-to-text.
+- `pnpm app:audit -- --no-workers-ai` passed with 148 checks.
+- **Bundle:** entry 134.2 of 136 kB, shell 79.4 of 80 kB.
+- **Still to do:** hearing Groq's voices with a real key and checking real latency numbers. That's for the owner at the Wave 7 close-out.
+
+### Next Up
+- **Wave 7 close-out (Stage 8 gate)**, then Wave 8: S44 Attachments (#107).

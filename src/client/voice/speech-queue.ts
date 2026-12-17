@@ -7,9 +7,14 @@ export interface SpeechQueueEvents {
   onStart?(index: number, text: string): void;
   /** Speaking failed; the queue stops. Not called after `cancel`. */
   onError?(error: unknown): void;
+  /** The engine failed and the fallback voice takes over the rest (S43). Called at most once. */
+  onFallback?(error: unknown): void;
   /** The queue has finished, failed or been cancelled. Called once. */
   onEnd?(): void;
 }
+
+/** A voice to finish in if the engine fails part-way, and what it says first. */
+export type SpeechFallback = { engine: TextToSpeechEngine; notice: string };
 
 export class SpeechQueue {
   private readonly items: { text: string; pauseAfterMs: number; clip?: Promise<SpeechClip> }[] = [];
@@ -21,11 +26,12 @@ export class SpeechQueue {
   readonly done: Promise<void>;
 
   constructor(
-    private readonly engine: TextToSpeechEngine,
-    private readonly opts: SpeakOptions,
+    private engine: TextToSpeechEngine,
+    private opts: SpeakOptions,
     private readonly events: SpeechQueueEvents = {},
     /** How many sentences after the current one are got ready ahead of time. */
     private readonly lookahead = 2,
+    private fallback?: SpeechFallback,
   ) {
     this.done = this.run();
   }
@@ -83,6 +89,21 @@ export class SpeechQueue {
     for (let i = this.next; i <= last; i++) this.clip(i);
   }
 
+  /**
+   * Finishes in the fallback voice, from the sentence that failed: says so once, and drops what the failed
+   * engine had got ready. The server has already retried a busy provider (S27) before failing here.
+   */
+  private async switchVoice(error: unknown, signal: AbortSignal) {
+    const fallback = this.fallback as SpeechFallback;
+    this.fallback = undefined;
+    this.engine = fallback.engine;
+    // The failed engine's voice means nothing to the fallback, which picks its own best voice for the language.
+    this.opts = { ...this.opts, voice: undefined };
+    for (let i = this.next; i < this.items.length; i++) this.items[i].clip = undefined;
+    this.events.onFallback?.(error);
+    await fallback.engine.speak(fallback.notice, this.opts, signal).catch(() => {});
+  }
+
   private async run(): Promise<void> {
     const signal = this.controller.signal;
     try {
@@ -97,10 +118,16 @@ export class SpeechQueue {
           continue;
         }
         this.prefetch();
-        const clip = await this.clip(this.next);
-        if (signal.aborted) return;
-        this.events.onStart?.(this.next, this.items[this.next].text);
-        await clip.play(signal);
+        try {
+          const clip = await this.clip(this.next);
+          if (signal.aborted) return;
+          this.events.onStart?.(this.next, this.items[this.next].text);
+          await clip.play(signal);
+        } catch (error) {
+          if (signal.aborted || !this.fallback) throw error;
+          await this.switchVoice(error, signal);
+          continue;
+        }
         const pause = this.items[this.next].pauseAfterMs;
         this.next++;
         // A pause between paragraphs, unless that was the last sentence.

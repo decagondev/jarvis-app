@@ -12,6 +12,7 @@ type Deps = {
   speech: SpeechEngineRegistry;
   speechDeps: SpeechDeps;
   retry?: RetryOptions;
+  now?: () => number;
 };
 
 export type TtsFailure =
@@ -67,7 +68,7 @@ export async function speakForUser(
   settings: Settings,
   input: { text: string; voice?: string },
   signal: AbortSignal,
-): Promise<{ ok: true; audio: SpeechAudio; engine: TtsEngineId } | TtsFailure> {
+): Promise<{ ok: true; audio: SpeechAudio; engine: TtsEngineId; model: string; firstAudioMs: number } | TtsFailure> {
   const r = await resolveEngine(deps, userId, settings);
   if (!r.ok) return r;
   const wanted = input.voice ?? settings.ttsVoice ?? undefined;
@@ -85,12 +86,14 @@ export async function speakForUser(
   try {
     // Speaking the same text again is safe, so a busy or flaky provider gets two more tries (S27).
     const tts = r.engine.createTextToSpeech(r.conn, deps.speechDeps);
+    const now = deps.now ?? Date.now;
+    const started = now();
     const audio = await withRetry(
       () => tts.synthesize(input.text, { model, voice, speed: settings.ttsRate }, signal),
       retryableSpeech,
       { signal, ...deps.retry },
     );
-    return { ok: true, audio, engine: r.id };
+    return { ok: true, audio, engine: r.id, model, firstAudioMs: Math.max(0, Math.round(now() - started)) };
   } catch (error) {
     if (error instanceof SpeechError) return { ok: false, error: "provider_error", providerError: error.error };
     throw error;

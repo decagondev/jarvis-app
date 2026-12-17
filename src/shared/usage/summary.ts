@@ -53,6 +53,8 @@ export type SpeechRow = Cost & {
   requests: number;
   audioSeconds: number;
   characters: number;
+  /** Server text-to-speech only (S43): from the request to the provider's audio starting. */
+  firstAudio: Percentiles;
 };
 
 export type DayRow = Cost & { day: string; turns: number; inputTokens: number; outputTokens: number; speech: number };
@@ -88,7 +90,7 @@ export function dayKey(ms: number, timeZone: string): string {
 export function summarizeUsage(events: UsageEvent[], timeZone = "UTC"): UsageSummary {
   const chats = events.filter((e) => e.kind === "chat");
   const models = new Map<string, ModelRow & { _e: UsageEvent[] }>();
-  const speech = new Map<string, SpeechRow>();
+  const speech = new Map<string, Omit<SpeechRow, "firstAudio"> & { _e: UsageEvent[] }>();
   const days = new Map<string, DayRow>();
   const totals = {
     turns: 0,
@@ -146,13 +148,23 @@ export function summarizeUsage(events: UsageEvent[], timeZone = "UTC"): UsageSum
       const key = `${e.kind}\u0000${e.provider}`;
       let s = speech.get(key);
       if (!s) {
-        s = { kind: e.kind, engine: e.provider, requests: 0, audioSeconds: 0, characters: 0, costUsd: 0, unpriced: 0 };
+        s = {
+          kind: e.kind,
+          engine: e.provider,
+          requests: 0,
+          audioSeconds: 0,
+          characters: 0,
+          costUsd: 0,
+          unpriced: 0,
+          _e: [],
+        };
         speech.set(key, s);
       }
       s.requests++;
       s.audioSeconds += e.audioSeconds ?? 0;
       s.characters += e.characters ?? 0;
       addCost(s, e);
+      s._e.push(e);
     }
   }
   const byModel = [...models.values()]
@@ -174,7 +186,9 @@ export function summarizeUsage(events: UsageEvent[], timeZone = "UTC"): UsageSum
       firstAudio: spread(chats.map((e) => e.firstAudioMs)),
     }),
     byModel,
-    bySpeech: [...speech.values()].map(roundCost).sort((a, b) => b.costUsd - a.costUsd || b.requests - a.requests),
+    bySpeech: [...speech.values()]
+      .map(({ _e, ...s }) => roundCost({ ...s, firstAudio: spread(_e.map((e) => e.firstAudioMs)) }))
+      .sort((a, b) => b.costUsd - a.costUsd || b.requests - a.requests),
     byDay: [...days.values()].map(roundCost).sort((a, b) => b.day.localeCompare(a.day)),
   };
 }

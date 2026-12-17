@@ -53,6 +53,25 @@ describe("BrowserTextToSpeech (S15)", () => {
     ]);
   });
 
+  it("lists the browser's better voices first (S43)", async () => {
+    const natural = { voiceURI: "libby", name: "Microsoft Libby Online (Natural)", lang: "en-GB", localService: false };
+    const tts = new BrowserTextToSpeech(fakeSynth({ voices: [UK, US, natural] }), FakeUtterance);
+    expect((await tts.voices()).map((v) => v.id)).toEqual(["libby", "uk-female", "us-online"]);
+  });
+
+  it("speaks with a better voice in the reply's language when none is chosen (S43)", async () => {
+    const natural = { voiceURI: "libby", name: "Microsoft Libby Online (Natural)", lang: "en-GB", localService: false };
+    const synth = fakeSynth({ voices: [UK, US, natural], auto: true });
+    await new BrowserTextToSpeech(synth, FakeUtterance).speak("Hello.", { lang: "en-GB" }, signal());
+    expect(synth.spoken[0]).toMatchObject({ voice: natural, lang: "en-GB" });
+    await new BrowserTextToSpeech(synth, FakeUtterance).speak(
+      "Hello.",
+      { voice: "uk-female", lang: "en-GB" },
+      signal(),
+    );
+    expect(synth.spoken[1]).toMatchObject({ voice: UK });
+  });
+
   it("gives up waiting for voices after a moment", async () => {
     expect(await new BrowserTextToSpeech(fakeSynth(), FakeUtterance, 5).voices()).toEqual([]);
   });

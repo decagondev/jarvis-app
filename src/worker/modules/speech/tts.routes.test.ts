@@ -27,7 +27,7 @@ function fakeAi() {
 const tts = (cookie: string, json: unknown) => call(env as TestEnv, "/api/tts", { method: "POST", cookie, json });
 const putSettings = (cookie: string, json: unknown) =>
   call(env as TestEnv, "/api/settings", { method: "PUT", cookie, json });
-async function addConnection(cookie: string, kind: "openai" | "elevenlabs") {
+async function addConnection(cookie: string, kind: "openai" | "elevenlabs" | "groq") {
   const res = await call(env as TestEnv, "/api/connections", {
     method: "POST",
     cookie,
@@ -122,6 +122,48 @@ describe("POST /api/tts (S16)", () => {
     await tts(cookie, { text: "Saved." });
     expect(calls.map((c) => c.speaker)).toEqual(["helios", "asteria"]);
     expect((await (await call(env, "/api/settings", { cookie })).json()).ttsVoice).toBe("nova");
+  });
+
+  it("samples an engine and voice before they're saved, with the user's own connection, counted in usage (S43)", async () => {
+    env = await createTestEnv();
+    const { cookie } = await signUp(env, "ada@example.com");
+    const groq = await addConnection(cookie, "groq");
+    const upstream = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe("https://api.groq.com/openai/v1/audio/speech");
+      expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${KEY}`);
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        input: "Sample.",
+        voice: "troy",
+        model: "canopylabs/orpheus-v1-english",
+        response_format: "wav",
+      });
+      return new Response(new Uint8Array([1, 2]), { headers: { "content-type": "audio/wav" } });
+    });
+    vi.stubGlobal("fetch", upstream);
+    const res = await tts(cookie, { text: "Sample.", engine: "groq", connectionId: groq, voice: "troy" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-tts-engine")).toBe("groq");
+    expect(res.headers.get("content-type")).toBe("audio/wav");
+    expect((await (await call(env, "/api/settings", { cookie })).json()).ttsEngine).toBe("browser");
+    const usage = await (await call(env, "/api/usage?days=30", { cookie })).json();
+    expect(usage.bySpeech).toMatchObject([{ kind: "tts", engine: "groq", requests: 1, characters: 7 }]);
+  });
+
+  it("won't sample with another user's connection or one for another provider (S43)", async () => {
+    env = await createTestEnv();
+    const ada = await signUp(env, "ada@example.com");
+    const bob = await signUp(env, "bob@example.com");
+    const bobs = await addConnection(bob.cookie, "groq");
+    const openai = await addConnection(ada.cookie, "openai");
+    const upstream = vi.fn();
+    vi.stubGlobal("fetch", upstream);
+    for (const connectionId of [bobs, openai]) {
+      const res = await tts(ada.cookie, { text: "Hi.", engine: "groq", connectionId, voice: "troy" });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("no_connection");
+    }
+    expect((await tts(ada.cookie, { text: "Hi.", engine: "nope" })).status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
   });
 
   it("ElevenLabs needs a chosen voice; a rejected key becomes a 502 without the key or body", async () => {

@@ -201,7 +201,7 @@ describe("voice settings (S13, S14)", () => {
 });
 
 describe("spoken reply engines (S16)", () => {
-  it("lists the voice engines; OpenAI and ElevenLabs need a connection", async () => {
+  it("lists the voice engines; OpenAI, ElevenLabs and Groq need a connection", async () => {
     stubApi();
     renderSettings(engines(true));
     const g = await ttsGroup();
@@ -211,7 +211,8 @@ describe("spoken reply engines (S16)", () => {
     expect((g.getByRole("radio", { name: /Workers AI/ }) as HTMLInputElement).disabled).toBe(false);
     await waitFor(() => expect((g.getByRole("radio", { name: /^OpenAI/ }) as HTMLInputElement).disabled).toBe(true));
     expect((g.getByRole("radio", { name: /^ElevenLabs/ }) as HTMLInputElement).disabled).toBe(true);
-    expect(g.getAllByRole("link", { name: "add one" }).length).toBe(2);
+    expect((g.getByRole("radio", { name: /^Groq \(Orpheus\)/ }) as HTMLInputElement).disabled).toBe(true);
+    expect(g.getAllByRole("link", { name: "add one" }).length).toBe(3);
     // The browser's voices can change pitch; the server's can't.
     expect(screen.getByRole("slider", { name: /Pitch/ })).toBeTruthy();
   });

@@ -7,6 +7,7 @@ import {
   barChart,
   buildDemosPage,
   buildGalleryPages,
+  buildLatencyPage,
   latencySnapshot,
   niceTicks,
   parseCsv,
@@ -40,6 +41,28 @@ describe("latency snapshot (S35)", () => {
     expect(snap.rows.map((r) => `${r.provider}/${r.model}`)).toEqual(["openai/gpt-x", "groq/llama"]);
     expect(snap.rows[0].ttft).toEqual({ p50: 400, p95: 500, samples: 3 });
     expect(snap.rows[0].firstAudio).toEqual({ p50: 700, p95: 900, samples: 2 });
+  });
+
+  it("keeps the server voices' time to first audio per engine, apart from chat turns (S43)", () => {
+    const csv = [
+      HEADER,
+      row("openai", "gpt-x", 300, 900),
+      row("groq", "canopylabs/orpheus-v1-english", "", 240, "tts"),
+      row("groq", "canopylabs/orpheus-v1-english", "", 260, "tts"),
+      row("openai", "tts-1", "", 480, "tts"),
+      row("workers-ai", "", "", "", "tts"),
+      row("workers-ai", "", "", "", "stt"),
+    ].join("\n");
+    const snap = latencySnapshot(csv, { source: "test", date: "2026-12-16" });
+    expect(snap.turns).toBe(1);
+    expect(snap.voices).toEqual([
+      { engine: "groq", requests: 2, firstAudio: { p50: 240, p95: 260, samples: 2 } },
+      { engine: "openai", requests: 1, firstAudio: { p50: 480, p95: 480, samples: 1 } },
+      { engine: "workers-ai", requests: 1, firstAudio: { p50: null, p95: null, samples: 0 } },
+    ]);
+    const html = JSON.stringify(buildLatencyPage(snap));
+    expect(html).toContain("Server voices");
+    expect(html).toContain("groq");
   });
 
   it("uses nearest-rank percentiles and clean axis ticks", () => {

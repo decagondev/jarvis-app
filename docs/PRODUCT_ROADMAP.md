@@ -94,7 +94,7 @@ Parallel-safe pairs (WIP limit 2): `S31 ∥ S04` (if S05 tokens land first), `S3
 | OpenAI | ✅ | ✅ | ✅ | ✅ | OpenAI-compatible | server |
 | Anthropic | ✅ | ✅ | — | — | Anthropic Messages | server |
 | OpenRouter | ✅ | ✅ (+pricing) | — | — | OpenAI-compatible | server |
-| Groq | ✅ | ✅ | ✅ (Whisper) | — | OpenAI-compatible | server |
+| Groq | ✅ | ✅ | ✅ (Whisper) | ✅ (Orpheus, S43) | OpenAI-compatible | server |
 | xAI Grok | ✅ | ✅ | — | — | OpenAI-compatible | server |
 | Ollama | ✅ | ✅ (`/api/tags`) | — | — | OpenAI-compatible (`/v1`) | browser or server (tunnel) |
 | Custom API | ✅ | optional | optional | optional | OpenAI-compatible | browser or server |

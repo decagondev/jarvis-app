@@ -14,6 +14,7 @@ import { AssistantForm, type AssistantFormValues, blankAssistant, valuesOf } fro
 import { downloadAssistant, useAssistantMutations, useAssistants, useSwitchAssistant } from "./useAssistants";
 
 const SAMPLE = "Hello. This is how I sound.";
+const FORM_SAMPLE = "\u0000form";
 const MAX_IMPORT_BYTES = 64 * 1024;
 
 type Editing = { mode: "create" } | { mode: "edit"; assistant: AssistantView } | null;
@@ -35,24 +36,26 @@ export function describeAssistant(a: AssistantView, connections: ConnectionView[
   return parts.join(" · ");
 }
 
-/** Speaks a sample with an assistant's saved voice: the browser's voices here, a server engine through /api/tts. */
+/**
+ * Speaks a sample: an assistant's saved voice, or a voice chosen in the form before saving (S43). The browser's
+ * voices play here; a server engine goes through /api/tts, so samples count in usage.
+ */
 function usePreview() {
   const engines = useVoiceEngines();
   const [playing, setPlaying] = useState<string | null>(null);
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
 
-  const toggle = (a: AssistantView, settings: Settings) => {
-    const wasPlaying = playing === a.id;
+  const play = (key: string, s: Settings, body: Record<string, unknown>) => {
+    const wasPlaying = playing === key;
     current.current?.abort();
     if (wasPlaying) return;
     const ac = new AbortController();
     current.current = ac;
-    setPlaying(a.id);
-    const s = applyAssistant(settings, a);
+    setPlaying(key);
     const done = () => {
       if (current.current === ac) current.current = null;
-      setPlaying((p) => (p === a.id && !current.current ? null : p));
+      setPlaying((p) => (p === key && !current.current ? null : p));
     };
     const run = async () => {
       if (s.ttsEngine === "browser") {
@@ -64,7 +67,7 @@ function usePreview() {
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: SAMPLE, assistantId: a.id }),
+        body: JSON.stringify({ text: SAMPLE, ...body }),
         signal: ac.signal,
       });
       if (!res.ok) throw new Error("preview");
@@ -83,7 +86,18 @@ function usePreview() {
     };
     return run().finally(done);
   };
-  return { playing, toggle };
+  const toggle = (a: AssistantView, settings: Settings) =>
+    play(a.id, applyAssistant(settings, a), { assistantId: a.id });
+  /** The form's unsaved voice on top of the user's settings; an engine left on "my settings" samples those. */
+  const sample = (values: AssistantFormValues, settings: Settings) => {
+    const s = applyAssistant(settings, { ...values, wakeWord: null });
+    return play(FORM_SAMPLE, s, {
+      engine: s.ttsEngine,
+      ...(s.ttsConnectionId ? { connectionId: s.ttsConnectionId } : {}),
+      ...(s.ttsVoice ? { voice: s.ttsVoice } : {}),
+    });
+  };
+  return { playing, toggle, sample };
 }
 
 /** Settings → Assistants (S22): named personas with their own model and voice, switched from the stage. */
@@ -297,6 +311,10 @@ export function AssistantsSettings() {
             id="assistant-form"
             initial={editing.mode === "edit" ? valuesOf(editing.assistant) : blankAssistant()}
             connections={conns}
+            sampling={preview.playing === FORM_SAMPLE}
+            onSample={(values) =>
+              void preview.sample(values, base)?.catch(() => toast.show("That voice couldn't play.", "error"))
+            }
             onSubmit={onSubmit}
             serverError={formError}
           />

@@ -97,7 +97,7 @@ export const PROVIDER_PRESETS: Record<ProviderKind, ProviderPresetInfo> = {
     allowHeaders: false,
     keyHelpUrl: "https://console.groq.com/keys",
     keyPlaceholder: "gsk_…",
-    capabilities: ["chat", "models", "stt"],
+    capabilities: ["chat", "models", "stt", "tts"],
     transports: ["server"],
   },
   xai: {

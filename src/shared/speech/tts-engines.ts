@@ -3,7 +3,7 @@
 import type { VoiceInfo } from "../ports/speech";
 import type { ProviderKind } from "../providers/presets";
 
-export const TTS_ENGINE_IDS = ["browser", "workers-ai", "openai", "elevenlabs"] as const;
+export const TTS_ENGINE_IDS = ["browser", "workers-ai", "openai", "elevenlabs", "groq"] as const;
 export type TtsEngineId = (typeof TTS_ENGINE_IDS)[number];
 
 export interface TtsEngineInfo {
@@ -38,6 +38,16 @@ const AURA_VOICES: VoiceInfo[] = [
   ["orpheus", "Orpheus", "American"],
   ["helios", "Helios", "British"],
   ["zeus", "Zeus", "American"],
+].map(([id, name, accent]) => ({ id, name, accent }));
+
+/** Orpheus English voices on Groq (console.groq.com/docs/text-to-speech/orpheus). */
+const ORPHEUS_VOICES: VoiceInfo[] = [
+  ["autumn", "Autumn", "female"],
+  ["diana", "Diana", "female"],
+  ["hannah", "Hannah", "female"],
+  ["austin", "Austin", "male"],
+  ["daniel", "Daniel", "male"],
+  ["troy", "Troy", "male"],
 ].map(([id, name, accent]) => ({ id, name, accent }));
 
 export const TTS_ENGINES: Record<TtsEngineId, TtsEngineInfo> = {
@@ -76,6 +86,16 @@ export const TTS_ENGINES: Record<TtsEngineId, TtsEngineInfo> = {
     provider: "elevenlabs",
     models: ["eleven_flash_v2_5", "eleven_multilingual_v2", "eleven_turbo_v2_5"],
     speed: { min: 0.7, max: 1.2 },
+  },
+  groq: {
+    id: "groq",
+    label: "Groq (Orpheus)",
+    description: "Fast, lively English voices with your Groq connection's key, the same one used for listening.",
+    runs: "server",
+    provider: "groq",
+    models: ["canopylabs/orpheus-v1-english"],
+    voices: ORPHEUS_VOICES,
+    speed: { min: 1, max: 1 },
   },
 };
 

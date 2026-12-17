@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
+
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatStreamEvent } from "../../../shared/validators/chat";
+import { ToastProvider } from "../../components/Toast";
 import { renderWithProviders } from "../../test-utils/render";
 import type { SpeechToTextHandlers, TextToSpeechEngine, VoiceEngines } from "../../voice/ports";
 import { VoiceEnginesProvider } from "../../voice/VoiceEnginesContext";
 import { ChatPanel } from "../chat/ChatPanel";
 import type { StreamFn } from "../chat/useChat";
 import { DEFAULT_VOICE_PREFS, type VoicePrefs } from "./prefs";
+import { FALLBACK_NOTICE } from "./Speaker";
 
 afterEach(() => {
   cleanup();
@@ -72,11 +75,13 @@ function fakeEngines() {
 
 function renderChat(engines: VoiceEngines, voice: Partial<VoicePrefs> = {}, stream: StreamFn = reply) {
   renderWithProviders(
-    <VoiceEnginesProvider engines={engines}>
-      <main>
-        <ChatPanel stream={stream} empty={<p>Say hello</p>} voice={{ ...DEFAULT_VOICE_PREFS, ...voice }} />
-      </main>
-    </VoiceEnginesProvider>,
+    <ToastProvider>
+      <VoiceEnginesProvider engines={engines}>
+        <main>
+          <ChatPanel stream={stream} empty={<p>Say hello</p>} voice={{ ...DEFAULT_VOICE_PREFS, ...voice }} />
+        </main>
+      </VoiceEnginesProvider>
+    </ToastProvider>,
   );
 }
 
@@ -219,6 +224,34 @@ describe("spoken replies (S15)", () => {
     );
     await typeAndSend("Hi");
     await waitFor(() => expect(g.spoken).toHaveLength(1));
+  });
+
+  it("finishes in the browser's voice, saying so once, when the server voice fails part-way (S43)", async () => {
+    let calls = 0;
+    const server: TextToSpeechEngine = {
+      id: "server",
+      label: "server",
+      isSupported: () => true,
+      voices: async () => [],
+      speak: vi.fn(),
+      prepare: vi.fn(async () => {
+        if (++calls > 1) throw new Error("server voice down");
+        return { play: async () => {} };
+      }),
+    };
+    const f = fakeEngines();
+    const browser = { ...f.engines.textToSpeech[0], id: "browser" };
+    renderChat({ ...f.engines, textToSpeech: [browser, server] }, { ttsPrefer: "server", voice: "troy" });
+    await typeAndSend("Hi");
+    fireEvent.click(await screen.findByRole("button", { name: "Read aloud" }));
+    await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual([FALLBACK_NOTICE]));
+    await f.finishSentence();
+    await waitFor(() => expect(f.spoken.map((s) => s.text)).toEqual([FALLBACK_NOTICE, SENTENCES[1]]));
+    // The server's voice id means nothing to the browser, which picks its own.
+    expect(f.spoken[1].opts).not.toMatchObject({ voice: "troy" });
+    await f.finishSentence();
+    expect(await screen.findByText(/finishes in the browser's voice/)).toBeTruthy();
+    expect(screen.getAllByText(/finishes in the browser's voice/)).toHaveLength(1);
   });
 
   it("without a text-to-speech engine there is no Read aloud button", async () => {

@@ -1,7 +1,9 @@
 // Text-to-speech on the Web Speech API (speechSynthesis). Free, keyless and available in every major
 // browser; the voices are whatever the device and browser provide.
+
 import { splitForSpeech } from "../../../shared/speech/split";
 import { type SpeakOptions, type TextToSpeechEngine, VoiceError, type VoiceOption } from "../ports";
+import { preferredVoice, rankVoices } from "../voice-quality";
 
 /** The slices of speechSynthesis and SpeechSynthesisUtterance this engine uses, so tests can fake them. */
 export interface SynthLike {
@@ -59,7 +61,7 @@ export class BrowserTextToSpeech implements TextToSpeechEngine {
         synth.addEventListener("voiceschanged", done);
       });
     }
-    return list.map((v) => ({ id: v.voiceURI, name: v.name, lang: v.lang, local: v.localService }));
+    return rankVoices(list).map((v) => ({ id: v.voiceURI, name: v.name, lang: v.lang, local: v.localService }));
   }
 
   async speak(text: string, opts: SpeakOptions, signal: AbortSignal): Promise<void> {
@@ -69,7 +71,11 @@ export class BrowserTextToSpeech implements TextToSpeechEngine {
     // Anything still being said (another reply, a preview) is replaced.
     synth.cancel();
     if (signal.aborted) return;
-    const voice = opts.voice ? synth.getVoices().find((v) => v.voiceURI === opts.voice) : undefined;
+    // No voice chosen: a better one in the reply's language (S43), else the browser's default for it.
+    const all = synth.getVoices();
+    const voice = opts.voice
+      ? all.find((v) => v.voiceURI === opts.voice)
+      : preferredVoice(all, opts.lang ?? globalThis.navigator?.language);
     const stop = () => synth.cancel();
     signal.addEventListener("abort", stop);
     try {

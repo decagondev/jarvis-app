@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { TTS_MAX_CHARS } from "../../../shared/speech/tts-engines";
+import { TTS_ENGINE_IDS, TTS_MAX_CHARS } from "../../../shared/speech/tts-engines";
 import { VaultConfigError, VaultOpenError } from "../../adapters/vault/aes-gcm-vault";
 import { rateLimit } from "../../middleware/rate-limit";
 import type { AuthedEnv } from "../../types";
@@ -17,6 +17,9 @@ export const ttsRequestSchema = z.object({
   voice: z.string().min(1).max(300).optional(),
   /** Speak with this assistant's voice (S22); defaults to the active assistant. */
   assistantId: z.string().min(1).max(100).optional(),
+  /** Sample an engine before it's saved (S43), with one of the user's own connections when it needs one. */
+  engine: z.enum(TTS_ENGINE_IDS).optional(),
+  connectionId: z.string().min(1).max(100).optional(),
 });
 
 /**
@@ -56,10 +59,17 @@ export const ttsRoutes = new Hono<AuthedEnv>()
   })
   .post("/", rateLimit("tts"), zValidator("json", ttsRequestSchema), async (c) => {
     const input = c.req.valid("json");
-    const { deps, userId, settings } = await context(c, { assistantId: input.assistantId });
+    const { deps, userId, settings: chosen } = await context(c, { assistantId: input.assistantId });
+    // A sample of an unsaved engine speaks with it instead; the connection is checked as the user's own below.
+    const settings =
+      input.engine && input.engine !== chosen.ttsEngine
+        ? { ...chosen, ttsEngine: input.engine, ttsConnectionId: input.connectionId ?? null, ttsModel: null }
+        : input.connectionId
+          ? { ...chosen, ttsConnectionId: input.connectionId }
+          : chosen;
     const result = await speakForUser(deps, userId, settings, input, c.req.raw.signal);
     if (!result.ok) return failure(c, result);
-    await recordTtsUsage(c.get("db"), userId, result.engine, settings.ttsModel, input.text.length);
+    await recordTtsUsage(c.get("db"), userId, result.engine, result.model, input.text.length, result.firstAudioMs);
     return new Response(result.audio.stream, {
       headers: { "content-type": result.audio.contentType, "cache-control": "no-store", "x-tts-engine": result.engine },
     });

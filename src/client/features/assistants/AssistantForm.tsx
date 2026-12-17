@@ -74,6 +74,9 @@ export function AssistantForm(props: {
   connections: ConnectionView[];
   onSubmit: (values: AssistantFormValues) => void;
   serverError?: { field?: string; message: string };
+  /** Plays a sample of the voice chosen here, before it's saved (S43). */
+  onSample?: (values: AssistantFormValues) => void;
+  sampling?: boolean;
 }) {
   const [v, setV] = useState(props.initial);
   const [errors, setErrors] = useState<Partial<Record<keyof AssistantFormValues, string>>>({});
@@ -303,6 +306,16 @@ export function AssistantForm(props: {
               ? "A voice name from this browser, such as one listed in Voice settings."
               : "A voice id from the provider. Leave it empty for the default."}
           </p>
+        )}
+        {props.onSample && (
+          <button
+            type="button"
+            className="btn-ghost self-start"
+            aria-pressed={props.sampling ?? false}
+            onClick={() => props.onSample?.(v)}
+          >
+            {props.sampling ? "Stop sample" : "Hear this voice"}
+          </button>
         )}
       </div>
 

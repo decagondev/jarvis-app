@@ -73,7 +73,23 @@ export function latencySnapshot(csv, { source, date }) {
     };
   });
   rows.sort((a, b) => b.turns - a.turns || a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model));
-  return { date, source, turns: chats.length, rows };
+  // Server voices (S43): how long each engine took to start its audio, measured on the server.
+  const engines = new Map();
+  for (const r of parseCsv(csv).filter((r) => r.kind === "tts" && r.transport === "server")) {
+    if (!engines.has(r.provider)) engines.set(r.provider, []);
+    engines.get(r.provider).push(r);
+  }
+  const voices = [...engines.entries()]
+    .map(([engine, rs]) => {
+      const audio = times(rs, "first_audio_ms");
+      return {
+        engine,
+        requests: rs.length,
+        firstAudio: { p50: percentile(audio, 50), p95: percentile(audio, 95), samples: audio.length },
+      };
+    })
+    .sort((a, b) => b.requests - a.requests || a.engine.localeCompare(b.engine));
+  return { date, source, turns: chats.length, rows, voices };
 }
 
 // ---- Charts ----
@@ -206,9 +222,9 @@ export function buildLatencyPage(latency) {
     path: "/latency/",
     title: "Latency",
     description: "Time to first token and time to first audio per provider and model, from a committed usage snapshot.",
-    body: `<div class="wrap page"><h1>Latency</h1><p class="lead">How long Jarvis takes to start answering, from ${latency.turns} chat turns in a usage snapshot taken ${escapeHtml(latency.date)}.</p><p class="note">${escapeHtml(latency.source)}</p><h2>Time to first token</h2><p>From sending a message to the first words of the reply.</p>${barChart({ id: "ttft", title: "Time to first token", rows: latency.rows, metric: "ttft" })}<h2>Time to first audio</h2><p>From sending a message to the first sound of the spoken reply, for replies read aloud.</p>${barChart({ id: "ttfa", title: "Time to first audio", rows: latency.rows, metric: "firstAudio" })}<h2>Where the numbers come from</h2><p>Every chat turn records its times (S26). In the app, Settings → Usage shows them live and exports them as CSV. This page is built from such an export, committed as <code>site/data/latency.json</code>, so the site stays static and repeatable. Medians and 95th percentiles use the nearest-rank method, as the app does.</p></div>`,
-    text: `Latency time to first token time to first audio ${latency.rows.map((r) => `${r.provider} ${r.model}`).join(" ")}`,
-    headings: ["Time to first token", "Time to first audio", "Where the numbers come from"],
+    body: `<div class="wrap page"><h1>Latency</h1><p class="lead">How long Jarvis takes to start answering, from ${latency.turns} chat turns in a usage snapshot taken ${escapeHtml(latency.date)}.</p><p class="note">${escapeHtml(latency.source)}</p><h2>Time to first token</h2><p>From sending a message to the first words of the reply.</p>${barChart({ id: "ttft", title: "Time to first token", rows: latency.rows, metric: "ttft" })}<h2>Time to first audio</h2><p>From sending a message to the first sound of the spoken reply, for replies read aloud.</p>${barChart({ id: "ttfa", title: "Time to first audio", rows: latency.rows, metric: "firstAudio" })}<h2>Server voices</h2><p>From the server asking a voice engine to speak to its audio starting, per engine. The browser's own voices aren't measured here.</p>${barChart({ id: "voices", title: "Server voice first audio", rows: (latency.voices ?? []).map((v) => ({ provider: v.engine, model: "text to speech", firstAudio: v.firstAudio })), metric: "firstAudio" })}<h2>Where the numbers come from</h2><p>Every chat turn records its times (S26). In the app, Settings → Usage shows them live and exports them as CSV. This page is built from such an export, committed as <code>site/data/latency.json</code>, so the site stays static and repeatable. Medians and 95th percentiles use the nearest-rank method, as the app does.</p></div>`,
+    text: `Latency time to first token time to first audio server voices ${latency.rows.map((r) => `${r.provider} ${r.model}`).join(" ")} ${(latency.voices ?? []).map((v) => v.engine).join(" ")}`,
+    headings: ["Time to first token", "Time to first audio", "Server voices", "Where the numbers come from"],
   });
 }
 
