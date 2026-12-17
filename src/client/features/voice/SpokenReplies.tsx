@@ -5,6 +5,7 @@ import { AUTO_SPEAK, type Settings, type SettingsUpdate } from "../../../shared/
 import { Link } from "../../lib/router";
 import { pickTextToSpeech, type VoiceOption } from "../../voice/ports";
 import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
+import { rankVoices } from "../../voice/voice-quality";
 import { voicePrefs } from "./prefs";
 
 const AUTO_SPEAK_LABELS: Record<(typeof AUTO_SPEAK)[number], string> = {
@@ -99,13 +100,7 @@ export function SpokenReplies({
 
   useEffect(() => () => preview.current?.abort(), []);
 
-  const sorted = useMemo(
-    () =>
-      engine?.id === "browser"
-        ? [...voices].sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name))
-        : voices,
-    [voices, engine],
-  );
+  const sorted = useMemo(() => (engine?.id === "browser" ? rankVoices(voices) : voices), [voices, engine]);
 
   if (!engine) {
     return (

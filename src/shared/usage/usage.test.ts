@@ -64,7 +64,16 @@ describe("the usage summary (S26)", () => {
       ev({ id: "1", ttftMs: 200, totalMs: 900, firstAudioMs: 700 }),
       ev({ id: "2", ttftMs: 400, totalMs: 1100, costUsd: null }),
       ev({ id: "3", provider: "ollama", model: "llama3.2", transport: "browser", costUsd: 0, ttftMs: 100 }),
-      ev({ id: "4", kind: "tts", provider: "openai", model: null, characters: 1000, costUsd: 0.015, ttftMs: null }),
+      ev({
+        id: "4",
+        kind: "tts",
+        provider: "openai",
+        model: null,
+        characters: 1000,
+        costUsd: 0.015,
+        ttftMs: null,
+        firstAudioMs: 350,
+      }),
       ev({ id: "5", kind: "stt", provider: "workers-ai", model: null, audioSeconds: 30, costUsd: 0.00025 }),
     ]);
     expect(s.totals).toMatchObject({ turns: 3, inputTokens: 300, outputTokens: 150, costUsd: 0.01625, unpriced: 1 });
@@ -74,7 +83,16 @@ describe("the usage summary (S26)", () => {
     expect(gpt).toMatchObject({ turns: 2, costUsd: 0.001, unpriced: 1, ttft: { p50: 200, p95: 400, samples: 2 } });
     expect(s.byModel.map((m) => m.provider)).toEqual(["openai", "ollama"]);
     expect(s.bySpeech).toEqual([
-      { kind: "tts", engine: "openai", requests: 1, audioSeconds: 0, characters: 1000, costUsd: 0.015, unpriced: 0 },
+      {
+        kind: "tts",
+        engine: "openai",
+        requests: 1,
+        audioSeconds: 0,
+        characters: 1000,
+        costUsd: 0.015,
+        unpriced: 0,
+        firstAudio: { p50: 350, p95: 350, samples: 1 },
+      },
       {
         kind: "stt",
         engine: "workers-ai",
@@ -83,6 +101,7 @@ describe("the usage summary (S26)", () => {
         characters: 0,
         costUsd: 0.00025,
         unpriced: 0,
+        firstAudio: { p50: null, p95: null, samples: 0 },
       },
     ]);
   });

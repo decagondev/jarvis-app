@@ -126,6 +126,9 @@ function tables(data: UsageView) {
                     Amount
                   </th>
                   <th scope="col" className={thNum}>
+                    First audio p50 / p95
+                  </th>
+                  <th scope="col" className={thNum}>
                     Est. cost
                   </th>
                 </tr>
@@ -141,6 +144,7 @@ function tables(data: UsageView) {
                     <td className={tdNum}>
                       {s.kind === "stt" ? seconds(s.audioSeconds) : `${count(s.characters)} characters`}
                     </td>
+                    <td className={tdNum}>{s.kind === "tts" ? p50p95(s.firstAudio) : "—"}</td>
                     <td className={tdNum}>{costText(s.costUsd, s.unpriced, s.requests)}</td>
                   </tr>
                 ))}

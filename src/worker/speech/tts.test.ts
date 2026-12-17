@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import { PROVIDER_PRESETS } from "../../shared/providers/presets";
 import { TTS_ENGINES } from "../../shared/speech/tts-engines";
 import { createElevenLabsTextToSpeech, createElevenLabsVoices } from "../adapters/elevenlabs/tts";
+import { createGroqTextToSpeech } from "../adapters/groq/tts";
 import { createOpenAITextToSpeech } from "../adapters/openai-compatible/tts";
 import type { AiLike } from "../adapters/workers-ai/stt";
 import { createWorkersAiTextToSpeech } from "../adapters/workers-ai/tts";
 import type { SttFailure } from "../test-utils/contracts/speech-to-text.contract";
 import { type TtsCall, type TtsHarness, textToSpeechContract } from "../test-utils/contracts/text-to-speech.contract";
+import { wav } from "../test-utils/wav";
 import { createSpeechEngineRegistry } from "./registry";
 
 const KEY = "sk-tts-secret-0123456789";
@@ -88,6 +90,82 @@ describe("TextToSpeech contract: ElevenLabs (S16)", () => {
     clampedFast: 1.2,
     failures: ["auth", "rate_limit", "upstream", "network"],
     secret: KEY,
+  });
+});
+
+describe("TextToSpeech contract: Groq Orpheus (S43)", () => {
+  textToSpeechContract({
+    harness: () =>
+      httpHarness({
+        make: (fetch) => createGroqTextToSpeech({ baseUrl: PROVIDER_PRESETS.groq.defaultBaseUrl, apiKey: KEY, fetch }),
+        read: (url, b) => {
+          expect(url.pathname).toBe("/openai/v1/audio/speech");
+          expect(b.response_format).toBe("wav");
+          expect(b).not.toHaveProperty("speed");
+          return { text: String(b.input), voice: String(b.voice), model: String(b.model) };
+        },
+        authed: (h) => h.get("authorization") === `Bearer ${KEY}`,
+      }),
+    voice: "troy",
+    model: "canopylabs/orpheus-v1-english",
+    clampedFast: undefined,
+    failures: ["auth", "rate_limit", "upstream", "network"],
+    secret: KEY,
+  });
+});
+
+describe("Groq voices (S43)", () => {
+  const long = Array.from(
+    { length: 16 },
+    (_, i) => `This is sentence number ${i + 1} of a longer spoken reply here.`,
+  ).join(" ");
+
+  it("speaks text past Groq's 200-character limit in pieces, in order, joined into one WAV", async () => {
+    const sent: string[] = [];
+    let open = 0;
+    let most = 0;
+    const tts = createGroqTextToSpeech({
+      baseUrl: PROVIDER_PRESETS.groq.defaultBaseUrl,
+      apiKey: KEY,
+      fetch: async (_url, init) => {
+        const { input } = JSON.parse(String(init?.body));
+        const n = sent.push(input);
+        open++;
+        most = Math.max(most, open);
+        await new Promise((r) => setTimeout(r, (7 - n) * 2));
+        open--;
+        return new Response(wav([n, n]) as Uint8Array<ArrayBuffer>, { headers: { "content-type": "audio/wav" } });
+      },
+    });
+    const out = await tts.synthesize(
+      long,
+      { model: "canopylabs/orpheus-v1-english", voice: "troy" },
+      new AbortController().signal,
+    );
+    expect(out.contentType).toBe("audio/wav");
+    expect(sent.length).toBeGreaterThan(1);
+    for (const piece of sent) expect(piece.length).toBeLessThanOrEqual(200);
+    expect(sent.join(" ")).toBe(long);
+    expect(most).toBeLessThanOrEqual(3);
+    const bytes = new Uint8Array(await new Response(out.stream).arrayBuffer());
+    expect([...bytes.subarray(44)]).toEqual(sent.flatMap((_, i) => [i + 1, i + 1]));
+  });
+
+  it("fails the whole text when one piece fails, keeping the provider's error kind", async () => {
+    let n = 0;
+    const tts = createGroqTextToSpeech({
+      baseUrl: PROVIDER_PRESETS.groq.defaultBaseUrl,
+      apiKey: KEY,
+      fetch: async () =>
+        ++n === 2
+          ? new Response(`limit ${KEY}`, { status: 429 })
+          : new Response(wav([1]) as Uint8Array<ArrayBuffer>, { headers: { "content-type": "audio/wav" } }),
+    });
+    const error = await tts
+      .synthesize(long, { model: "m", voice: "troy" }, new AbortController().signal)
+      .catch((e) => e);
+    expect(error.error.kind).toBe("rate_limit");
+    expect(JSON.stringify(error.error)).not.toContain(KEY);
   });
 });
 
@@ -187,5 +265,13 @@ describe("server voices (S16)", () => {
     ).toEqual(server.map((e) => e.id).sort());
     for (const e of server) if (e.provider) expect(PROVIDER_PRESETS[e.provider].capabilities).toContain("tts");
     expect(Boolean(registry.tts("elevenlabs")?.createVoiceCatalog)).toBe(true);
+    expect(registry.tts("groq")?.voices?.map((v) => v.id)).toEqual([
+      "autumn",
+      "diana",
+      "hannah",
+      "austin",
+      "daniel",
+      "troy",
+    ]);
   });
 });

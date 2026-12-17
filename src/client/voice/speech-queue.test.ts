@@ -197,3 +197,83 @@ describe("pauses between paragraphs (S42)", () => {
     }
   });
 });
+
+describe("SpeechQueue fallback voice (S43)", () => {
+  /** A server-like engine: sentences in `failing` can't be prepared. */
+  const serverEngine = (failing: string[], log: string[]): TextToSpeechEngine => ({
+    id: "server",
+    label: "server",
+    isSupported: () => true,
+    voices: async () => [],
+    speak: vi.fn(),
+    prepare: async (text) => {
+      log.push(`server prepare ${text}`);
+      if (failing.includes(text)) throw new Error("server voice failed");
+      return { play: async () => void log.push(`server play ${text}`) };
+    },
+  });
+  const browserEngine = (log: string[]): TextToSpeechEngine => ({
+    id: "browser",
+    label: "browser",
+    isSupported: () => true,
+    voices: async () => [],
+    speak: vi.fn(async (text: string) => void log.push(`browser say ${text}`)),
+  });
+
+  it("says so once and finishes the reply in the fallback voice, from the sentence that failed", async () => {
+    const log: string[] = [];
+    const onFallback = vi.fn();
+    const onError = vi.fn();
+    const q = new SpeechQueue(serverEngine(["B", "C"], log), {}, { onFallback, onError }, 0, {
+      engine: browserEngine(log),
+      notice: "Switching voice.",
+    });
+    for (const t of ["A", "B", "C"]) q.push(t);
+    q.end();
+    await q.done;
+    expect(log.filter((l) => !l.includes("prepare"))).toEqual([
+      "server play A",
+      "browser say Switching voice.",
+      "browser say B",
+      "browser say C",
+    ]);
+    expect(log).not.toContain("server prepare C");
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("reports the error when the fallback voice fails too, or when there is none", async () => {
+    const log: string[] = [];
+    const broken = browserEngine(log);
+    broken.speak = vi.fn(async (text: string) => {
+      if (text === "B") throw new Error("browser failed");
+    });
+    const onError = vi.fn();
+    const q = new SpeechQueue(serverEngine(["B"], log), {}, { onError }, 0, { engine: broken, notice: "Switching." });
+    q.push("A");
+    q.push("B");
+    q.end();
+    await q.done;
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    const alone = vi.fn();
+    const q2 = new SpeechQueue(serverEngine(["A"], []), {}, { onError: alone }, 0);
+    q2.push("A");
+    q2.end();
+    await q2.done;
+    expect(alone).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't switch voices when the reading is cancelled", async () => {
+    const m = manualEngine();
+    const log: string[] = [];
+    const onFallback = vi.fn();
+    const q = new SpeechQueue(m.engine, {}, { onFallback }, 0, { engine: browserEngine(log), notice: "x" });
+    q.push("A");
+    await m.tick();
+    q.cancel();
+    await q.done;
+    expect(onFallback).not.toHaveBeenCalled();
+    expect(log).toEqual([]);
+  });
+});

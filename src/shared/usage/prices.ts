@@ -32,7 +32,7 @@ const FREE_PROVIDERS = new Set(["ollama"]);
 
 /** USD per audio minute (speech-to-text) and per million characters (text-to-speech), by engine. */
 const STT_PER_MINUTE: Record<string, number> = { "workers-ai": 0.0005, openai: 0.006, groq: 0.04 / 60, browser: 0 };
-const TTS_PER_MCHAR: Record<string, number> = { openai: 15, elevenlabs: 300, browser: 0 };
+const TTS_PER_MCHAR: Record<string, number> = { openai: 15, elevenlabs: 300, groq: 22, browser: 0 };
 
 const round = (usd: number) => Math.round(usd * 1e6) / 1e6;
 

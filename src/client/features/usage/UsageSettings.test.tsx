@@ -58,7 +58,7 @@ const EVENTS: UsageEvent[] = [
     characters: 1500,
     ttftMs: null,
     totalMs: null,
-    firstAudioMs: null,
+    firstAudioMs: 640,
     costUsd: 0.0225,
     createdAt: at,
   },
@@ -107,6 +107,8 @@ describe("Settings → Usage (S26)", () => {
     expect(within(models).getByRole("row", { name: /Custom my-model/ }).textContent).toContain("No price known");
     const speech = screen.getByRole("table", { name: "Speech on the server" });
     expect(within(speech).getByRole("row", { name: /OpenAI/ }).textContent).toContain("1,500 characters");
+    expect(within(speech).getByRole("row", { name: /OpenAI/ }).textContent).toContain("640 ms / 640 ms");
+    expect(within(speech).getByRole("columnheader", { name: /First audio/ })).toBeTruthy();
     expect(screen.getByText(/Costs are estimates from list prices \(December 2026\)/)).toBeTruthy();
     const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.map((v) => v.id)).toEqual([]);

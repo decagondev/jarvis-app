@@ -4,7 +4,7 @@ import { type AnySQLiteColumn, index, integer, primaryKey, real, sqliteTable, te
 import { VOICE_STYLES } from "../../shared/assistant/voice-style";
 import { SPEAK_LIMITS } from "../../shared/speech/speak-limit";
 import type { SttEngineId } from "../../shared/speech/stt-engines";
-import type { TtsEngineId } from "../../shared/speech/tts-engines";
+import { TTS_ENGINE_IDS, type TtsEngineId } from "../../shared/speech/tts-engines";
 import type { ToolId } from "../../shared/tools/ids";
 
 /** Instance-wide settings owned by the operator (e.g. whether sign-up is open), as key/value pairs. */
@@ -105,9 +105,7 @@ export const userSettings = sqliteTable("user_settings", {
     .default("after-voice"),
   ttsVoice: text("tts_voice"),
   /** Server voices (S16): the engine, and its connection and model when it uses a provider key. */
-  ttsEngine: text("tts_engine", { enum: ["browser", "workers-ai", "openai", "elevenlabs"] })
-    .notNull()
-    .default("browser"),
+  ttsEngine: text("tts_engine", { enum: TTS_ENGINE_IDS }).notNull().default("browser"),
   ttsConnectionId: text("tts_connection_id").references((): AnySQLiteColumn => providerConnections.id, {
     onDelete: "set null",
   }),

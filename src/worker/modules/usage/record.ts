@@ -72,8 +72,15 @@ export function recordSttUsage(db: Db, userId: string, engine: string, model: st
   );
 }
 
-/** One server spoken reply or sentence (S26). */
-export function recordTtsUsage(db: Db, userId: string, engine: string, model: string | null, characters: number) {
+/** One server spoken reply or sentence (S26), with how long the provider took to start its audio (S43). */
+export function recordTtsUsage(
+  db: Db,
+  userId: string,
+  engine: string,
+  model: string | null,
+  characters: number,
+  firstAudioMs: number | null = null,
+) {
   return safely(() =>
     usageRepo(db, userId).record({
       kind: "tts",
@@ -88,6 +95,7 @@ export function recordTtsUsage(db: Db, userId: string, engine: string, model: st
       characters,
       ttftMs: null,
       totalMs: null,
+      firstAudioMs,
       costUsd: ttsCost(engine, characters),
     }),
   );

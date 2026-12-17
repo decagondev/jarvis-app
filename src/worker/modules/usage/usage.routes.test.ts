@@ -112,7 +112,11 @@ describe("usage records (S26)", () => {
       "stt:workers-ai",
       "tts:workers-ai",
     ]);
-    expect(s.bySpeech.find((r: { kind: string }) => r.kind === "tts").characters).toBe(12);
+    const spoken = s.bySpeech.find((r: { kind: string }) => r.kind === "tts");
+    expect(spoken.characters).toBe(12);
+    // The server's time to first audio for its engine (S43).
+    expect(spoken.firstAudio.samples).toBe(1);
+    expect(spoken.firstAudio.p50).toBeGreaterThanOrEqual(0);
   });
 
   it("adds the page's time to first audio to the newest turn, once, for its owner only", async () => {

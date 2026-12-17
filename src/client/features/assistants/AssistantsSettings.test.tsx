@@ -252,6 +252,20 @@ describe("Settings → Assistants (S22)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Preview voice of Coder" }));
     await waitFor(() => expect(calls(fetchMock, "POST", "/api/tts")[0]).toMatchObject({ assistantId: "coder" }));
   });
+
+  it("samples the voice chosen in the form before it's saved, with its engine and connection (S43)", async () => {
+    const fetchMock = stubApi({ assistants: [CODER] });
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Coder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Coder" });
+    fireEvent.change(within(dialog).getByLabelText("Voice"), { target: { value: "nova" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Hear this voice" }));
+    await waitFor(() =>
+      expect(calls(fetchMock, "POST", "/api/tts")[0]).toMatchObject({ engine: "openai", voice: "nova" }),
+    );
+    expect(calls(fetchMock, "POST", "/api/tts")[0]).not.toHaveProperty("assistantId");
+    expect(calls(fetchMock, "PUT", "/api/assistants/coder")).toEqual([]);
+  });
 });
 
 describe("assistant quick switch (S22)", () => {

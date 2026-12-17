@@ -3,6 +3,7 @@ import type { SpeechToText, TextToSpeech, VoiceCatalog } from "../../shared/port
 import { STT_ENGINES, type SttEngineId, type SttEngineInfo } from "../../shared/speech/stt-engines";
 import { TTS_ENGINES, type TtsEngineId, type TtsEngineInfo } from "../../shared/speech/tts-engines";
 import { createElevenLabsTextToSpeech, createElevenLabsVoices } from "../adapters/elevenlabs/tts";
+import { createGroqTextToSpeech } from "../adapters/groq/tts";
 import { createOpenAICompatibleSpeechToText } from "../adapters/openai-compatible/stt";
 import { createOpenAITextToSpeech } from "../adapters/openai-compatible/tts";
 import { type AiLike, createWorkersAiSpeechToText } from "../adapters/workers-ai/stt";
@@ -72,6 +73,13 @@ export function createSpeechEngineRegistry(): SpeechEngineRegistry {
       createVoiceCatalog: (conn, deps) => {
         const c = needs(conn);
         return createElevenLabsVoices({ baseUrl: c.baseUrl, apiKey: c.apiKey, fetch: deps.fetch });
+      },
+    },
+    groq: {
+      ...TTS_ENGINES.groq,
+      createTextToSpeech: (conn, deps) => {
+        const c = needs(conn);
+        return createGroqTextToSpeech({ baseUrl: c.baseUrl, apiKey: c.apiKey, fetch: deps.fetch });
       },
     },
   };

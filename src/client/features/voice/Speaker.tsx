@@ -3,7 +3,7 @@ import { SentenceChunker, type SpokenSpan } from "../../../shared/speech/sentenc
 import { CUT_CUE, SpeakingBudget, type SpeakLimit } from "../../../shared/speech/speak-limit";
 import { useOptionalToast } from "../../components/Toast";
 import { pickTextToSpeech, VoiceError } from "../../voice/ports";
-import { SpeechQueue } from "../../voice/speech-queue";
+import { type SpeechFallback, SpeechQueue } from "../../voice/speech-queue";
 import { useVoiceEngines } from "../../voice/VoiceEnginesContext";
 import type { VoicePrefs } from "./prefs";
 
@@ -56,6 +56,9 @@ export interface Speaker {
 
 export type SpeakOptions = { limit?: SpeakLimit; from?: number };
 
+/** Said once, in the browser's voice, when it takes over from a failed server voice (S43). */
+export const FALLBACK_NOTICE = "My usual voice isn't working, so I'll finish in this one.";
+
 /** A short pause after a paragraph, a list item or a note (S42), as a person would take a breath. */
 export const PARAGRAPH_PAUSE_MS = 250;
 
@@ -87,6 +90,15 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
   const engines = useVoiceEngines();
   const toast = useOptionalToast();
   const engine = useMemo(() => pickTextToSpeech(engines, prefs.ttsPrefer), [engines, prefs.ttsPrefer]);
+  // If a server voice fails part-way through a reply, the browser's own voice finishes it (S43).
+  const fallback = useMemo((): SpeechFallback | undefined => {
+    const browser = engines.textToSpeech.find((e) => e.id === "browser" && e.isSupported());
+    return browser && engine && engine.id !== "browser" ? { engine: browser, notice: FALLBACK_NOTICE } : undefined;
+  }, [engines, engine]);
+  const fellBack = useCallback(
+    () => toast?.show("The server voice stopped working, so this reply finishes in the browser's voice.", "info"),
+    [toast],
+  );
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [spoken, setSpoken] = useState<Speaker["spoken"]>(null);
   const [firstAudioMs, setFirstAudioMs] = useState<Record<string, number>>({});
@@ -145,6 +157,7 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
           },
           onError: (e) =>
             toast?.show(e instanceof VoiceError ? e.message : "The reply couldn't be read aloud.", "error"),
+          onFallback: fellBack,
           onEnd: () => {
             if (current.current !== queue) return;
             current.current = null;
@@ -153,6 +166,8 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
             setSpoken(null);
           },
         },
+        2,
+        fallback,
       );
       current.current = queue;
       setSpeakingId(id);
@@ -191,7 +206,7 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
         cancel: () => queue.cancel(),
       };
     },
-    [engine, toast, markCut],
+    [engine, toast, markCut, fallback, fellBack],
   );
 
   const speak = useCallback(
@@ -232,6 +247,7 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
         {
           onStart: (_index, text) => setSpoken({ id, text }),
           onError: (e) => toast?.show(e instanceof VoiceError ? e.message : "That couldn't be read aloud.", "error"),
+          onFallback: fellBack,
           onEnd: () => {
             if (current.current !== queue) return;
             current.current = null;
@@ -239,13 +255,15 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
             setSpoken(null);
           },
         },
+        2,
+        fallback,
       );
       current.current = queue;
       setSpeakingId(id);
       for (const text of sentences) queue.push(text, { pauseAfterMs: PARAGRAPH_PAUSE_MS });
       queue.end();
     },
-    [engine, toast, unlock],
+    [engine, toast, unlock, fallback, fellBack],
   );
 
   const isSpeaking = useCallback(() => current.current !== null, []);
