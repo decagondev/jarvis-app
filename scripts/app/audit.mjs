@@ -8,10 +8,12 @@
 // Voice (S13) uses Chrome's fake microphone for real capture and a scripted SpeechRecognition, since
 // headless Chrome has no speech service.
 // `--shots <dir>` saves screenshots. Against a deployment, delete the printed account afterwards.
+
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import zlib from "node:zlib";
 import { chromium } from "playwright-core";
 import { startFakeProvider } from "./fake-provider.mjs";
 
@@ -45,6 +47,29 @@ const check = (ok, what) => {
   console.log(`  ${ok ? "✓" : "✗"} ${what}`);
   if (!ok) failures.push(what);
 };
+
+/** A real 2×2 red PNG, built here so its checksums are right. */
+function tinyPng() {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(2, 0);
+  ihdr.writeUInt32BE(2, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.from([0, 255, 0, 0, 255, 0, 0]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", zlib.deflateSync(Buffer.concat([row, row]))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 async function waitForHealth(url, ms) {
   const until = Date.now() + ms;
@@ -552,6 +577,49 @@ try {
         new URL(page.url()).pathname === "/" && (await history.getByRole("link", { name: "Audit chat" }).count()) === 0,
         "deleting the open conversation removes it and returns to a new one",
       );
+      // S44: an image and a text file picked in the composer show as chips, reach the model (the image as a data
+      // URL, the file fenced as untrusted), and show in the transcript, the image served only to its owner.
+      const png = tinyPng();
+      await page.locator('input[type="file"]').setInputFiles([
+        { name: "dot.png", mimeType: "image/png", buffer: png },
+        { name: "plan.md", mimeType: "text/markdown", buffer: Buffer.from("# Plan\nShip v0.2.0.") },
+      ]);
+      const tray = page.getByRole("list", { name: "Attachments" });
+      await tray.getByText("plan.md").waitFor();
+      check(
+        (await tray.getByText("dot.png").count()) === 1,
+        "a picked image and text file show as chips in the composer",
+      );
+      await axe(page, "composer with attachments");
+      await page.getByLabel("Message Jarvis").fill("What are these?");
+      await page.keyboard.press("Enter");
+      await convo.getByText("I see 1 image and a fenced file.").waitFor({ timeout: 15_000 });
+      check(true, "the image reaches the model as a data URL and the file fenced as untrusted");
+      const thumb = convo.getByRole("img", { name: "dot.png" });
+      await thumb.waitFor();
+      await page.reload();
+      await convo.getByRole("img", { name: "dot.png" }).waitFor();
+      const served = await page.evaluate(async () => {
+        const img = document.querySelector('img[alt="dot.png"]');
+        await img.decode().catch(() => {});
+        const res = await fetch(img.getAttribute("src"));
+        return { width: img.naturalWidth, type: res.headers.get("content-type"), src: img.getAttribute("src") };
+      });
+      check(
+        served.width === 2 && served.type === "image/png" && served.src.startsWith("/api/attachments/"),
+        `after a reload the thumbnail comes from the owner's attachment (${JSON.stringify(served)})`,
+      );
+      check(
+        (await convo.getByRole("link", { name: "plan.md" }).getAttribute("href"))?.startsWith("/api/attachments/"),
+        "the text file links to its download",
+      );
+      await axe(page, "conversation with attachments");
+      await shot(page, `attachments-${scheme}-${width}`);
+      await history.getByRole("button", { name: "Delete “What are these?”" }).click();
+      await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      const gone = (await page.context().request.get(new URL(served.src, page.url()).href)).status();
+      check(gone === 404, `deleting the conversation deletes its attachments (${gone})`);
       // S36: rich Markdown streams in and is drawn properly: code blocks with a language and Copy, tables that
       // scroll inside their own region, task lists, footnotes, and nothing wider than the screen.
       await page.getByLabel("Message Jarvis").fill("Show me the showcase");

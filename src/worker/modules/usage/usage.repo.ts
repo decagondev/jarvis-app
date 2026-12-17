@@ -6,7 +6,10 @@ import type { Db } from "../../types";
 
 type Row = typeof usageEvents.$inferSelect;
 
-export type NewUsage = Omit<Row, "id" | "userId" | "createdAt" | "firstAudioMs"> & { firstAudioMs?: number | null };
+export type NewUsage = Omit<Row, "id" | "userId" | "createdAt" | "firstAudioMs" | "attachments"> & {
+  firstAudioMs?: number | null;
+  attachments?: number | null;
+};
 
 /** The most events a summary or export reads: years of personal use, and a bound on the work per request. */
 export const USAGE_READ_LIMIT = 20_000;
@@ -24,6 +27,7 @@ const toEvent = (r: Row): UsageEvent => ({
   ttftMs: r.ttftMs,
   totalMs: r.totalMs,
   firstAudioMs: r.firstAudioMs,
+  attachments: r.attachments,
   costUsd: r.costUsd,
   createdAt: r.createdAt.getTime(),
 });
@@ -34,7 +38,7 @@ export function usageRepo(db: Db, userId: string) {
     async record(event: NewUsage, now = new Date()) {
       await db
         .insert(usageEvents)
-        .values({ firstAudioMs: null, ...event, id: newId(), userId, createdAt: now })
+        .values({ firstAudioMs: null, attachments: null, ...event, id: newId(), userId, createdAt: now })
         .run();
     },
     async since(from: Date): Promise<UsageEvent[]> {

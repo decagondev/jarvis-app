@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { AttachmentInput } from "../../../shared/attachments/attachments";
 import { FRIENDLY_ERRORS, type ProviderErrorKind } from "../../../shared/errors";
 import type { ToolRun } from "../../../shared/ports/tools";
 import type { ChatRequestBody } from "../../../shared/validators/chat";
@@ -11,8 +12,23 @@ import { type TrimReplyFn, trimLastReply } from "./trim-reply";
 
 export type ChatTurnStatus = "streaming" | "done" | "stopped" | "error";
 
+/** An attachment on a message in the transcript (S44). */
+export type AttachmentView = { key: string; kind: "image" | "text"; name: string; src?: string };
+
+/** Images and files to send with a message, with their local previews (S44). */
+export type SendAttachment = { key: string; input: AttachmentInput; preview?: string };
+
 export type ChatMessageView =
-  | { id: string; role: "user"; content: string; saved?: boolean }
+  | {
+      id: string;
+      role: "user";
+      content: string;
+      saved?: boolean;
+      /** What was attached (S44): a local preview until saved, then the stored attachment. */
+      attachments?: AttachmentView[];
+      /** The attachments as sent, kept to send again if the message never reached the server. */
+      inputs?: AttachmentInput[];
+    }
   | {
       id: string;
       role: "assistant";
@@ -42,7 +58,22 @@ export type LoadFn = typeof fetchConversation;
 
 export const fromStored = (m: StoredMessage): ChatMessageView =>
   m.role === "user"
-    ? { id: m.id, role: "user", content: m.content, saved: true }
+    ? {
+        id: m.id,
+        role: "user",
+        content: m.content,
+        saved: true,
+        ...(m.attachments?.length
+          ? {
+              attachments: m.attachments.map((a) => ({
+                key: a.id,
+                kind: a.kind,
+                name: a.name,
+                src: `/api/attachments/${encodeURIComponent(a.id)}`,
+              })),
+            }
+          : {}),
+      }
     : {
         id: m.id,
         role: "assistant",
@@ -58,7 +89,7 @@ export const fromStored = (m: StoredMessage): ChatMessageView =>
  * and retries. The server owns history; the first turn of a new conversation moves the URL to `/c/:id`
  * without reloading it.
  */
-export type TurnOptions = { spoken?: boolean };
+export type TurnOptions = { spoken?: boolean; attachments?: SendAttachment[] };
 const spokenFlag = (opts: TurnOptions) => (opts.spoken ? { spoken: true as const } : {});
 
 export function useChat(
@@ -189,8 +220,33 @@ export function useChat(
     (text: string, opts: TurnOptions = {}) => {
       const content = text.trim();
       if (!content || streaming || state !== "ready") return;
-      const user: ChatMessageView = { id: nextId(), role: "user", content };
-      void run([...messages, user], { conversationId: current ?? undefined, content, ...spokenFlag(opts) }, user.id);
+      const inputs = opts.attachments?.map((a) => a.input) ?? [];
+      const user: ChatMessageView = {
+        id: nextId(),
+        role: "user",
+        content,
+        ...(inputs.length
+          ? {
+              inputs,
+              attachments: (opts.attachments ?? []).map((a) => ({
+                key: a.key,
+                kind: a.input.kind,
+                name: a.input.name,
+                src: a.preview,
+              })),
+            }
+          : {}),
+      };
+      void run(
+        [...messages, user],
+        {
+          conversationId: current ?? undefined,
+          content,
+          ...spokenFlag(opts),
+          ...(inputs.length ? { attachments: inputs } : {}),
+        },
+        user.id,
+      );
     },
     [messages, run, streaming, state, current],
   );
@@ -230,7 +286,12 @@ export function useChat(
       else
         void run(
           history,
-          { conversationId: current ?? undefined, content: user.content, ...spokenFlag(opts) },
+          {
+            conversationId: current ?? undefined,
+            content: user.content,
+            ...spokenFlag(opts),
+            ...(user.inputs?.length ? { attachments: user.inputs } : {}),
+          },
           user.id,
         );
     },

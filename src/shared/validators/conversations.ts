@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AttachmentMeta } from "../attachments/attachments";
 import type { ToolRun } from "../ports/tools";
 import { MAX_MESSAGE_CHARS } from "./chat";
 import { toolRunSchema } from "./tools";
@@ -29,6 +30,8 @@ export type StoredMessage = {
   createdAt: number;
   /** The tools the reply used (S23). */
   tools?: ToolRun[];
+  /** Images and files the user attached (S44). */
+  attachments?: AttachmentMeta[];
 };
 
 export type ConversationDetail = ConversationSummary & { messages: StoredMessage[] };

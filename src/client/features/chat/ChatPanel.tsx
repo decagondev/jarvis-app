@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { codeForSpeech, lastCodeBlock } from "../../../shared/speech/code-speech";
 import { type VoiceCommand, voiceCommand } from "../../../shared/speech/voice-commands";
 import { Link } from "../../lib/router";
@@ -14,8 +14,13 @@ import { AssistantMessage } from "./AssistantMessage";
 import { Composer } from "./Composer";
 import { spokenError } from "./spoken-error";
 import type { TrimReplyFn } from "./trim-reply";
-import { type LoadFn, type StreamFn, useChat } from "./useChat";
-import { useTurnStream } from "./useTurnStream";
+import { type LoadFn, type SendAttachment, type StreamFn, useChat } from "./useChat";
+import { useTurnModel, useTurnStream } from "./useTurnStream";
+
+// Loaded only for conversations with attachments (S44).
+const SentAttachments = lazy(() =>
+  import("./attachments/AttachmentViews").then((m) => ({ default: m.SentAttachments })),
+);
 
 type ChatPanelProps = {
   empty: React.ReactNode;
@@ -55,6 +60,7 @@ function Conversation({
   header,
 }: ChatPanelProps & { session: VoiceSessionController }) {
   const routed = useTurnStream();
+  const vision = useTurnModel(conversationId);
   const timers = useTimers();
   const chat = useChat(
     conversationId,
@@ -187,12 +193,12 @@ function Conversation({
     }
   };
 
-  const send = (text: string, source: "typed" | "voice") => {
-    const command = source === "voice" ? voiceCommand(text) : null;
+  const send = (text: string, source: "typed" | "voice", attachments?: SendAttachment[]) => {
+    const command = source === "voice" && !attachments?.length ? voiceCommand(text) : null;
     if (command) return runCommand(command, text);
     startTurn(source);
     session.turnStarted(text);
-    chat.send(text, { spoken: wantsSpeech.current });
+    chat.send(text, { spoken: wantsSpeech.current, attachments });
   };
 
   const retry = () => {
@@ -264,9 +270,16 @@ function Conversation({
                 <li key={m.id} className={m.role === "user" ? "self-end" : "self-stretch"}>
                   <h2 className="sr-only">{m.role === "user" ? "You said" : "Jarvis replied"}</h2>
                   {m.role === "user" ? (
-                    <p className="m-0 max-w-prose rounded-lg bg-accent-soft px-4 py-2 whitespace-pre-wrap break-words">
-                      {m.content}
-                    </p>
+                    <div className="flex flex-col items-end gap-2">
+                      {m.attachments?.length ? (
+                        <Suspense fallback={null}>
+                          <SentAttachments items={m.attachments} />
+                        </Suspense>
+                      ) : null}
+                      <p className="m-0 max-w-prose rounded-lg bg-accent-soft px-4 py-2 whitespace-pre-wrap break-words">
+                        {m.content}
+                      </p>
+                    </div>
                   ) : (
                     <AssistantMessage message={m} isLast={i === chat.messages.length - 1} onRetry={retry} />
                   )}
@@ -281,7 +294,14 @@ function Conversation({
       <p className="sr-only" role="status">
         {lastStatus === "done" ? "Jarvis replied." : lastStatus === "error" ? "The reply failed." : ""}
       </p>
-      <Composer streaming={chat.streaming} onSend={send} onStop={stopReply} voice={voice} onVoiceStart={voiceStart} />
+      <Composer
+        streaming={chat.streaming}
+        onSend={send}
+        onStop={stopReply}
+        voice={voice}
+        onVoiceStart={voiceStart}
+        vision={vision}
+      />
     </div>
   );
 }

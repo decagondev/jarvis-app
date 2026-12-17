@@ -35,6 +35,8 @@ export type ChatUsage = {
   outputTokens: number | null;
   ttftMs: number | null;
   totalMs: number | null;
+  /** Images and files sent with the turn (S44). */
+  attachments?: number;
 };
 
 /** One chat turn (S26), with its estimated cost at today's price. */

@@ -2,13 +2,13 @@
 // (spoken replies call text-to-speech once per sentence), tight enough that a leaked session or a runaway
 // page can't run up a provider bill or hammer the Worker.
 
-export const RATE_BUCKETS = ["chat", "stt", "tts", "web"] as const;
+export const RATE_BUCKETS = ["chat", "stt", "tts", "web", "attachments"] as const;
 export type RateBucket = (typeof RATE_BUCKETS)[number];
 
 export const RATE_WINDOW_MS = 60_000;
 
 /** Requests per user per minute. */
-export const RATE_LIMITS: Record<RateBucket, number> = { chat: 30, stt: 30, tts: 240, web: 60 };
+export const RATE_LIMITS: Record<RateBucket, number> = { chat: 30, stt: 30, tts: 240, web: 60, attachments: 20 };
 
 export const windowStart = (now: number, windowMs = RATE_WINDOW_MS) => now - (now % windowMs);
 

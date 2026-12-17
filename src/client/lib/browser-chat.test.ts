@@ -67,7 +67,7 @@ describe("browser-direct chat turns (S12)", () => {
     expect(events.map((e) => e.event)).toEqual(["meta", "delta", "delta", "done"]);
     expect(events[0].data).toMatchObject({ conversationId: "conv1", providerKind: "ollama", model: "llama3.2" });
 
-    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ content: "Hi" });
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ content: "Hi", model: "llama3.2" });
     const provider = calls[1];
     expect(provider.url).toBe("http://localhost:11434/v1/chat/completions");
     expect(new Headers(provider.init?.headers).has("authorization")).toBe(false);
@@ -95,10 +95,51 @@ describe("browser-direct chat turns (S12)", () => {
     const reply = () => new Response(sse(["Ok"]), { headers: { "content-type": "text/event-stream" } });
     const spoken = fakeFetch(reply);
     await collect(streamBrowserChat({ content: "Hi", spoken: true }, new AbortController().signal, target, spoken.fn));
-    expect(JSON.parse(String(spoken.calls[0].init?.body))).toEqual({ content: "Hi", spoken: true });
+    expect(JSON.parse(String(spoken.calls[0].init?.body))).toEqual({ content: "Hi", spoken: true, model: "llama3.2" });
     const typed = fakeFetch(reply);
     await collect(streamBrowserChat({ content: "Hi" }, new AbortController().signal, target, typed.fn));
     expect(JSON.parse(String(typed.calls[0].init?.body))).not.toHaveProperty("spoken");
+  });
+
+  it("sends attachments to be stored, and refuses images for a model that can't see before saving anything (S44)", async () => {
+    const reply = () => new Response(sse(["Ok"]), { headers: { "content-type": "text/event-stream" } });
+    const attachments = [
+      { kind: "image" as const, name: "a.png", mime: "image/png" as const, data: "iVBORw0KGgo=" },
+      { kind: "text" as const, name: "b.md", text: "# B" },
+    ];
+    const seeing = fakeFetch(reply);
+    await collect(
+      streamBrowserChat(
+        { content: "Look", attachments },
+        new AbortController().signal,
+        { ...target, model: "llava" },
+        seeing.fn,
+      ),
+    );
+    expect(JSON.parse(String(seeing.calls[0].init?.body))).toEqual({ content: "Look", attachments, model: "llava" });
+
+    const blind = fakeFetch(reply);
+    const error = await collect(
+      streamBrowserChat(
+        { content: "Look", attachments },
+        new AbortController().signal,
+        { ...target, model: "deepseek-r1" },
+        blind.fn,
+      ),
+    ).catch((e) => e);
+    expect(error.message).toMatch(/deepseek-r1 can't see images/);
+    expect(blind.calls).toEqual([]);
+    // The provider's own flag wins over the name.
+    const flagged = fakeFetch(reply);
+    const refused = await collect(
+      streamBrowserChat(
+        { content: "Look", attachments },
+        new AbortController().signal,
+        { ...target, model: "llava", supportsVision: false },
+        flagged.fn,
+      ),
+    ).catch((e) => e);
+    expect(refused).toBeInstanceOf(Error);
   });
 
   it("saves a stopped reply as partial", async () => {

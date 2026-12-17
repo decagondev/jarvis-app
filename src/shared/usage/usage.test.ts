@@ -125,8 +125,8 @@ describe("the usage summary (S26)", () => {
     const csv = usageCsv([ev({ model: "=cmd|' /C calc'!A0", costUsd: null })]);
     const [head, row] = csv.trimEnd().split("\r\n");
     expect(head).toBe(
-      "time,kind,transport,provider,model,input_tokens,output_tokens,audio_seconds,characters,ttft_ms,total_ms,first_audio_ms,estimated_cost_usd",
+      "time,kind,transport,provider,model,input_tokens,output_tokens,audio_seconds,characters,ttft_ms,total_ms,first_audio_ms,estimated_cost_usd,attachments",
     );
-    expect(row).toBe("2026-12-15T23:30:00.000Z,chat,server,openai,'=cmd|' /C calc'!A0,100,50,,,300,1000,,");
+    expect(row).toBe("2026-12-15T23:30:00.000Z,chat,server,openai,'=cmd|' /C calc'!A0,100,50,,,300,1000,,,");
   });
 });

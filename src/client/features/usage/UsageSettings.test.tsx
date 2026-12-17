@@ -24,6 +24,7 @@ const EVENTS: UsageEvent[] = [
     outputTokens: 800,
     audioSeconds: null,
     characters: null,
+    attachments: 3,
     ttftMs: 420,
     totalMs: 1800,
     firstAudioMs: 900,
@@ -97,6 +98,7 @@ describe("Settings → Usage (S26)", () => {
     render();
     const totals = await screen.findByLabelText("Totals");
     expect(totals.textContent).toContain("Turns2");
+    expect(totals.textContent).toContain("3 attachments sent");
     expect(totals.textContent).toContain("12.1K / 810");
     expect(totals.textContent).toContain("$0.06");
     expect(totals.textContent).toContain("1 without a known price");

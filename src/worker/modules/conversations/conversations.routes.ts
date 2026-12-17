@@ -1,5 +1,6 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import { visionSupport } from "../../../shared/attachments/vision";
 import { withoutUnavailable } from "../../../shared/tools/registry";
 import { unavailableWebTools } from "../../../shared/tools/web";
 import { chatRequestSchema } from "../../../shared/validators/chat";
@@ -9,9 +10,11 @@ import {
   saveReplySchema,
   trimReplySchema,
 } from "../../../shared/validators/conversations";
-import { rateLimit } from "../../middleware/rate-limit";
+import { limitItems, rateLimit } from "../../middleware/rate-limit";
 import type { AuthedEnv } from "../../types";
 import { turnAssistant } from "../assistants/turn-assistant";
+import { attachmentsRepo } from "../attachments/attachments.repo";
+import { cantSee } from "../attachments/vision";
 import { personaWithMemory } from "../memories/turn-memory";
 import { recordChatUsage } from "../usage/record";
 import { conversationsRepo, toStoredMessage } from "./conversations.repo";
@@ -33,7 +36,15 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     const body = c.req.valid("json");
     const chosen = await turnAssistant(db, userId, body);
     if (!chosen) return c.json({ error: "not_found" as const, message: "That assistant no longer exists." }, 404);
-    const turn = await prepareTurn(conversationsRepo(db), userId, body, chosen.assistant.id);
+    const limited = await limitItems(c, "attachments", body.attachments?.length ?? 0);
+    if (limited) return limited;
+    // The page knows its model; a known blind one gets no images (S44).
+    const sees = !body.model || visionSupport("custom", body.model) !== "no";
+    if (!sees && body.attachments?.some((a) => a.kind === "image")) return c.json(cantSee(body.model ?? ""), 400);
+    const turn = await prepareTurn(conversationsRepo(db), userId, body, chosen.assistant.id, {
+      files: attachmentsRepo(db),
+      sees,
+    });
     if (!turn.ok) return c.json({ error: turn.error, message: turn.message }, turn.status);
     const { persona } = await personaWithMemory(db, userId, chosen.assistant, turn.history, body.spoken);
     return c.json(
@@ -54,6 +65,9 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     const conv = await repo.get(c.get("user").id, c.req.param("id"));
     if (!conv) return c.json(notFound, 404);
     const reply = c.req.valid("json");
+    // The attachments the turn sent, on the message it answers (S44).
+    const asked = (await repo.messages(conv.id)).filter((m) => m.role === "user").at(-1);
+    const attached = asked ? await attachmentsRepo(c.get("db")).count(asked.id) : 0;
     const row = await repo.addMessage({
       conversationId: conv.id,
       role: "assistant",
@@ -79,6 +93,7 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
       outputTokens: reply.outputTokens ?? null,
       ttftMs: reply.ttftMs ?? null,
       totalMs: reply.latencyMs ?? null,
+      attachments: attached,
     });
     return c.json(toStoredMessage(row), 201);
   })
@@ -96,7 +111,17 @@ export const conversationsRoutes = new Hono<AuthedEnv>()
     if (!conv) return c.json(notFound, 404);
     const rows = await repo.messages(conv.id);
     const visible = rows.filter((m) => m.role === "user" || m.role === "assistant");
-    return c.json({ ...conv, messages: visible.map(toStoredMessage) }, 200);
+    const attached = await attachmentsRepo(c.get("db")).metaByMessage(conv.id);
+    return c.json(
+      {
+        ...conv,
+        messages: visible.map((m) => {
+          const files = attached.get(m.id);
+          return files ? { ...toStoredMessage(m), attachments: files } : toStoredMessage(m);
+        }),
+      },
+      200,
+    );
   })
   .patch("/:id", zValidator("json", renameConversationSchema), async (c) => {
     const conv = await conversationsRepo(c.get("db")).rename(

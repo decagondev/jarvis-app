@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { attachmentInputSchema, MAX_ATTACHMENTS } from "../attachments/attachments";
 import type { ProviderError, ProviderErrorKind } from "../errors";
 import type { FinishReason } from "../ports/chat";
 import type { ToolRun } from "../ports/tools";
@@ -25,9 +26,15 @@ export const chatRequestSchema = z
     location: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).optional(),
     /** The reply will be read aloud (S40): the assistant's voice style adds guidance to the system prompt. */
     spoken: z.boolean().optional(),
+    /** Images and text files sent with the message (S44). */
+    attachments: z
+      .array(attachmentInputSchema)
+      .max(MAX_ATTACHMENTS, `Attach at most ${MAX_ATTACHMENTS} files`)
+      .optional(),
   })
   .refine((v) => Boolean(v.content) !== Boolean(v.regenerate), { message: "Send a message or ask to regenerate" })
-  .refine((v) => !v.regenerate || v.conversationId, { message: "Regenerate needs a conversation" });
+  .refine((v) => !v.regenerate || v.conversationId, { message: "Regenerate needs a conversation" })
+  .refine((v) => !v.attachments?.length || v.content, { message: "Attachments go with a message" });
 
 export type ChatRequestBody = z.infer<typeof chatRequestSchema>;
 

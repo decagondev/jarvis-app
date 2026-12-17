@@ -15,6 +15,8 @@ export type UsageEvent = {
   ttftMs: number | null;
   totalMs: number | null;
   firstAudioMs: number | null;
+  /** Images and files sent with a chat turn (S44); absent on older events. */
+  attachments?: number | null;
   costUsd: number | null;
   createdAt: number;
 };
@@ -66,6 +68,7 @@ export type UsageSummary = {
     outputTokens: number;
     audioSeconds: number;
     characters: number;
+    attachments: number;
     ttft: Percentiles;
     total: Percentiles;
     firstAudio: Percentiles;
@@ -98,6 +101,7 @@ export function summarizeUsage(events: UsageEvent[], timeZone = "UTC"): UsageSum
     outputTokens: 0,
     audioSeconds: 0,
     characters: 0,
+    attachments: 0,
     costUsd: 0,
     unpriced: 0,
   };
@@ -114,6 +118,7 @@ export function summarizeUsage(events: UsageEvent[], timeZone = "UTC"): UsageSum
       totals.turns++;
       totals.inputTokens += e.inputTokens ?? 0;
       totals.outputTokens += e.outputTokens ?? 0;
+      totals.attachments += e.attachments ?? 0;
       d.turns++;
       d.inputTokens += e.inputTokens ?? 0;
       d.outputTokens += e.outputTokens ?? 0;
@@ -207,6 +212,7 @@ const CSV_COLUMNS = [
   "total_ms",
   "first_audio_ms",
   "estimated_cost_usd",
+  "attachments",
 ] as const;
 
 /** One CSV cell: quoted when needed, and a leading = + - @ is defused so spreadsheets don't run it. */
@@ -233,6 +239,7 @@ export function usageCsv(events: UsageEvent[]): string {
       e.totalMs,
       e.firstAudioMs,
       e.costUsd,
+      e.attachments ?? null,
     ]
       .map(csvCell)
       .join(","),

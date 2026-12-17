@@ -27,6 +27,16 @@ function toOpenAIMessage(m: ChatMessage) {
       })),
     };
   }
+  if (m.role === "user" && m.images?.length) {
+    // Images as data URLs beside the text (S44); OpenAI, OpenRouter, Groq, xAI and Ollama's /v1 all take this.
+    return {
+      role: "user",
+      content: [
+        { type: "text", text: m.content },
+        ...m.images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } })),
+      ],
+    };
+  }
   return { role: m.role, content: m.content };
 }
 

@@ -25,6 +25,10 @@ export function toAnthropicBody(req: ChatRequest) {
     if (m.role === "tool") {
       blocks.push({ type: "tool_result", tool_use_id: m.toolCallId ?? "", content: m.content });
     } else {
+      // Images first, then the question about them, as Anthropic recommends (S44).
+      for (const i of m.role === "user" ? (m.images ?? []) : []) {
+        blocks.push({ type: "image", source: { type: "base64", media_type: i.mime, data: i.data } });
+      }
       if (m.content) blocks.push({ type: "text", text: m.content });
       for (const c of m.role === "assistant" ? (m.toolCalls ?? []) : []) {
         blocks.push({ type: "tool_use", id: c.id, name: c.name, input: parseInput(c.arguments) });
@@ -59,7 +63,8 @@ export function toAnthropicBody(req: ChatRequest) {
 type Block =
   | { type: "text"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; tool_use_id: string; content: string };
+  | { type: "tool_result"; tool_use_id: string; content: string }
+  | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
 
 /** A tool call's arguments as the object Anthropic expects; anything unparseable becomes `{}`. */
 function parseInput(args: string): unknown {

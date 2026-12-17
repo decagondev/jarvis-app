@@ -67,9 +67,38 @@ export function useTurnStream(): StreamFn {
           model,
           contextWindow: cached?.models.find((m) => m.id === model)?.contextWindow ?? null,
           supportsTools: cached?.models.find((m) => m.id === model)?.supportsTools,
+          supportsVision: cached?.models.find((m) => m.id === model)?.supportsVision,
         };
         yield* streamBrowserChat(turnBody, signal, target);
       })(),
     [qc],
   );
+}
+
+/**
+ * The model the next turn will use and the provider's vision flag for it (S44), resolved as {@link useTurnStream}
+ * does, so the composer can say before an image is sent that the model can't see it.
+ */
+export type TurnModel = { kind: string; model: string; flag?: boolean };
+
+export function useTurnModel(conversationId: string | null): TurnModel | null {
+  const settings = useSettings().data;
+  const assistants = useAssistants().data;
+  const list = useConnections().data;
+  const qc = useQueryClient();
+  if (!settings) return null;
+  const recorded = conversationId
+    ? qc
+        .getQueriesData<ConversationSummary[]>({ queryKey: CONVERSATIONS_KEY })
+        .flatMap(([, rows]) => (Array.isArray(rows) ? rows : []))
+        .find((c) => c.id === conversationId)?.assistantId
+    : null;
+  const defaults = settingsWith(settings, assistants, recorded);
+  const connection = list?.find((c) => c.id === defaults.defaultConnectionId);
+  const model = defaults.defaultModelId;
+  if (!connection || !model) return null;
+  const flag = qc
+    .getQueryData<ModelListResponse>(modelsKey(connection.id))
+    ?.models.find((m) => m.id === model)?.supportsVision;
+  return { kind: connection.kind, model, flag };
 }
