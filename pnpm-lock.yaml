@@ -197,6 +197,9 @@ importers:
       better-auth:
         specifier: ^1.7.30
         version: 1.7.30(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261211.1)(kysely@0.29.9))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)))
+      dompurify:
+        specifier: 3.5.1
+        version: 3.5.1
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@cloudflare/workers-types@5.20261211.1)(kysely@0.29.9)
@@ -206,6 +209,9 @@ importers:
       marked:
         specifier: ^18.4.2
         version: 18.4.2
+      mermaid:
+        specifier: 12.4.1
+        version: 12.4.1
       onnxruntime-web:
         specifier: 1.31.1
         version: 1.31.1
@@ -261,9 +267,6 @@ importers:
       jsdom:
         specifier: ^31.3.0
         version: 31.3.0(@noble/hashes@2.5.0)
-      mermaid:
-        specifier: ^12.4.1
-        version: 12.4.1
       playwright-core:
         specifier: ^1.66.0
         version: 1.66.0

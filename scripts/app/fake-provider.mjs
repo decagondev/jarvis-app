@@ -3,6 +3,32 @@
 // whether the client (the Worker) closed the connection early, proving aborts reach the provider.
 import { createServer } from "node:http";
 
+/** One diagram of each kind the app draws (S38), plus one that isn't valid Mermaid. */
+export const DIAGRAMS_REPLY = [
+  ["graph TD", "  A[Start] --> B{Ready?}", "  B -->|yes| C[Go]"],
+  [
+    "sequenceDiagram",
+    "  participant Browser",
+    "  participant Worker",
+    "  Browser->>Worker: Ask",
+    "  Worker-->>Browser: Answer",
+  ],
+  ["classDiagram", "  class Assistant {", "    +name", "    +speak()", "  }", "  Assistant <|-- Jarvis"],
+  ["stateDiagram-v2", "  [*] --> Idle", "  Idle --> Listening", "  Listening --> Idle"],
+  ["erDiagram", "  USER ||--o{ CONVERSATION : has", "  CONVERSATION ||--|{ MESSAGE : holds"],
+  [
+    "gantt",
+    "  title Release plan",
+    "  dateFormat YYYY-MM-DD",
+    "  section Wave 6",
+    "  Rich replies :a1, 2026-12-17, 3d",
+  ],
+  ["pie title Languages", '  "TypeScript" : 60', '  "Python" : 40'],
+  ["graph TD", "  A[Broken --> --> {{"],
+]
+  .map((lines) => ["```mermaid", ...lines, "```"].join("\n"))
+  .join("\n\n");
+
 /** A reply using the rich Markdown the app draws (S36 onwards), for the audit's "showcase" prompt. */
 export const RICH_REPLY = [
   "## Showcase",
@@ -44,6 +70,14 @@ export const RICH_REPLY = [
   '-engine = "browser"',
   '+engine = "groq"',
   " speed = 1.0",
+  "```",
+  "",
+  "```mermaid",
+  "graph LR",
+  "  A[Ask] --> B{Tools?}",
+  "  B -->|yes| C[Run tool]",
+  "  B -->|no| D[Answer]",
+  "  C --> D",
   "```",
   "",
   "> ~~Old~~ advice.",
@@ -127,7 +161,9 @@ export function startFakeProvider(port) {
       // S36: "showcase" streams a reply using rich Markdown in small raw chunks, the way real models do.
       const pieces = /\bshowcase\b/i.test(last)
         ? (RICH_REPLY.match(/[\s\S]{1,9}/g) ?? [])
-        : words.map((w, i) => (i ? ` ${w}` : w));
+        : /\bdiagrams\b/i.test(last)
+          ? (DIAGRAMS_REPLY.match(/[\s\S]{1,40}/g) ?? [])
+          : words.map((w, i) => (i ? ` ${w}` : w));
       state.chats++;
       // What the last request asked for, so the audit can check personas (S22).
       state.last = {

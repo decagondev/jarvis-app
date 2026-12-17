@@ -16,10 +16,13 @@ describe("rich Markdown (S36)", () => {
     expect(html).toContain("<del>old</del>");
   });
 
-  it("puts tables in a focusable, labelled scrolling region", () => {
-    const html = renderMarkdown("| a | b |\n| - | - |\n| 1 | 2 |");
-    expect(html).toMatch(/^<div class="table-wrap" role="region" aria-label="Table" tabindex="0"><table>/);
+  it("puts tables in a focusable scrolling region named by their columns", () => {
+    const html = renderMarkdown("| **a** | b |\n| - | - |\n| 1 | 2 |");
+    expect(html).toMatch(/^<div class="table-wrap" role="region" aria-label="Table: a, b" tabindex="0"><table>/);
     expect(html).toContain("<td>2</td>");
+    expect(renderMarkdown('| <x> & "y" |\n| - |\n| 1 |')).toContain(
+      'aria-label="Table: &lt;x&gt; &amp; &quot;y&quot;"',
+    );
   });
 
   it("lists footnotes at the end, numbered in the order they are defined", () => {

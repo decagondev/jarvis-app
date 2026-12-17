@@ -2108,3 +2108,48 @@ The service worker controlled the page after one load. Cache Storage held the sh
 
 ### Next Up
 - **S38:** Mermaid diagrams in replies.
+
+---
+
+## Entry #048 — S38: Mermaid Diagrams in Replies (#101)
+**Date:** 2026-12-17 | **Slice(s):** `S38` | **Wave:** Wave 6 | **Status:** Completed
+
+### What Was Built
+- **A ```mermaid block is drawn as a diagram in place**, between the Markdown around it. It shows as code while it streams and is drawn once its fence closes. Mermaid and DOMPurify are imported only when a reply has a finished diagram. The signed-in shell grew by 1.2 kB, and the entry not at all.
+- **Untrusted output, two layers:**
+  - Mermaid runs at its strict security level with HTML labels off.
+  - Its SVG then goes through DOMPurify's SVG profiles with every `href` dropped: no scripts, no HTML, no event handlers, no links out, no remote images or filter images.
+- **Matches the theme.** Mermaid's theme comes from the live design tokens, and a diagram is redrawn when the theme changes (light, dark or the system's). Pie slices use strong theme colours with a contrasting label colour.
+- **Sized naturally.** Diagrams draw at their natural size, and a wide one scrolls sideways inside its box. Gantt charts get a fixed width; otherwise they squash their axis to the off-screen box Mermaid draws them in.
+- **Diagram actions:** a Source toggle, Copy source, and Download SVG.
+- **A text alternative for every diagram:** its kind and title ("Gantt chart: Release plan"), or its first labels ("Flowchart with Start, Ready?, Go"). The picture is a focusable, labelled image.
+- **Invalid Mermaid** shows its source with "Couldn't draw this diagram, so here's its source." The rest of the reply is unaffected. The same happens if the renderer fails to load.
+- **`CodeBlock` has its own file**, shared by code and diagram blocks.
+
+### Key Decisions & Trade-offs
+- **The sanitiser keeps only the rule that adds something.** Mutation checks showed DOMPurify's SVG profiles already drop scripts, `foreignObject` and `javascript:` links, so a hand-written tag list only repeated them. Dropping `href` is what stops `<image>`, `<feImage>` and `<use>` loading remote URLs, which the profiles allow, and tests now pin it.
+- **Real drawing is tested in real Chrome.** Mermaid needs browser layout, so unit tests mock the renderer, and the audit draws every diagram kind.
+
+### Gotchas / Friction
+- **BUG-035:** several diagrams, or two tables, in one reply gave regions with the same name, so axe failed the unique landmark rule. Tables are now named by their columns, and a diagram's labelled picture is itself the scroll box.
+- The first text check counted the SVG's embedded `<style>` text, so it passed for the wrong reason. It now reads the `<text>` elements: "Start Ready? Go", "Idle Listening" and so on.
+- Pie slices first came out white and pale cyan, because Mermaid derives them from the node fill.
+
+### Verification
+- Gate green. New tests cover:
+  - diagram labels for every kind, front-matter and inline titles, and filtered start markers;
+  - the sanitiser keeping shapes, text, styles and markers;
+  - the sanitiser removing scripts, event handlers, `foreignObject`, `javascript:`, xlink and plain links, remote images, `use` and filter images;
+  - Mermaid's strict config, and invalid sources reported rather than thrown;
+  - a diagram drawn only after its fence closes, in place and labelled;
+  - the Source toggle, Copy source and Download SVG;
+  - the fallback for invalid diagrams and for a renderer that won't load;
+  - redrawing on a theme change;
+  - table region names, escaped.
+- 10 mutation checks, all caught (after the sanitiser was cut down to its meaningful rule).
+- `pnpm app:audit -- --no-workers-ai` passed (142 checks; the Workers AI allowance was still used up, RISK-22).
+  - **Light, 1280 px:** the showcase's flowchart draws, labelled and focusable. A reply with seven diagram kinds draws every one with visible size and real text and no scripts or HTML, and the invalid one falls back to its source.
+  - **Dark, 360 px:** the same diagrams fit the screen, with axe on both. The screenshots were looked at.
+
+### Next Up
+- **S39:** maths and callout blocks.
