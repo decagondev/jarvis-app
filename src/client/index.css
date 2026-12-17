@@ -271,6 +271,27 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  /* Diagrams (S38): drawn at their natural size; a wide one scrolls sideways inside its region. */
+  .md .diagram-scroll {
+    overflow-x: auto;
+    padding: var(--jv-space-3);
+    background: var(--jv-surface-2);
+  }
+  .md .diagram-scroll:focus-visible {
+    outline: 2px solid var(--jv-focus);
+    outline-offset: -2px;
+  }
+  .md .diagram svg {
+    display: block;
+    max-width: none;
+    height: auto;
+    margin: 0 auto;
+  }
+  .md .diagram-note {
+    margin: 0 0 var(--jv-space-2);
+    font-size: 0.9em;
+    color: var(--jv-text-muted);
+  }
   .md .code-head {
     display: flex;
     align-items: center;

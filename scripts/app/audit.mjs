@@ -534,7 +534,7 @@ try {
       const rich = convo.locator(".md").last();
       await rich.locator(".footnotes").waitFor();
       check(
-        (await rich.locator(".code-lang").allTextContents()).join(",") === "TypeScript,Python,Diff",
+        (await rich.locator(".code-lang").allTextContents()).join(",").startsWith("TypeScript,Python,Diff"),
         "code blocks show their language",
       );
       // S37: each block is highlighted once its fence closes, in the theme's token colours, and long blocks
@@ -577,7 +577,7 @@ try {
         "a code block's Copy button copies just its code and says so",
       );
       check(
-        (await rich.getByRole("region", { name: "Table" }).getAttribute("tabindex")) === "0" &&
+        (await rich.getByRole("region", { name: /^Table: Language, Typed/ }).getAttribute("tabindex")) === "0" &&
           (await rich.locator("table th").count()) === 3,
         "the table is drawn in a focusable scrolling region",
       );
@@ -599,7 +599,67 @@ try {
       check(richOverflow <= 0, `wide tables and code scroll inside the reply, not the page (${richOverflow}px)`);
       await axe(page, "rich reply");
       await shot(page, `rich-reply-${scheme}-${width}`);
+      // S38: the reply's Mermaid block is drawn in place as a labelled diagram.
+      const flow = rich.getByRole("img", { name: "Flowchart with Ask, Tools?, Run tool" });
+      await flow.waitFor();
+      check(
+        (await flow.locator("svg").count()) === 1 && (await flow.getAttribute("tabindex")) === "0",
+        "a Mermaid block is drawn as a diagram with a text alternative",
+      );
       await history.getByRole("button", { name: "Delete “Show me the showcase”" }).click();
+      await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
+      await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
+      // S38: every kind of diagram draws in real Chrome, and an invalid one falls back to its source.
+      await page.getByLabel("Message Jarvis").fill("Show me the diagrams");
+      await page.keyboard.press("Enter");
+      const diagrams = convo.locator(".md").last();
+      await diagrams.getByText("Couldn't draw this diagram, so here's its source.").waitFor({ timeout: 30_000 });
+      await page.waitForFunction(() => document.querySelectorAll(".diagram svg").length >= 7, null, {
+        timeout: 30_000,
+      });
+      const drawnKinds = await diagrams.evaluate((el) =>
+        [...el.querySelectorAll(".diagram")].map((d) => {
+          const svg = d.querySelector("svg");
+          const box = svg?.getBoundingClientRect();
+          return {
+            label: d.parentElement?.getAttribute("aria-label"),
+            text: [...(svg?.querySelectorAll("text") ?? [])]
+              .map((t) => t.textContent)
+              .join(" ")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 30),
+            size: box ? Math.round(box.width * box.height) : 0,
+            scripts: d.querySelectorAll("script, foreignObject").length,
+          };
+        }),
+      );
+      const kinds = drawnKinds.map((d) => d.label?.split(/[: ]with |: /)[0]);
+      check(
+        [
+          "Flowchart",
+          "Sequence diagram",
+          "Class diagram",
+          "State diagram",
+          "Entity relationship diagram",
+          "Gantt chart",
+          "Pie chart",
+        ].every((k) => kinds.some((x) => x?.startsWith(k))),
+        `flowchart, sequence, class, state, ER, Gantt and pie diagrams all draw (${kinds.join(", ")})`,
+      );
+      check(
+        drawnKinds.every((d) => d.size > 2000 && d.text.length > 0 && d.scripts === 0),
+        `each diagram has visible size and text, and no scripts or HTML (${JSON.stringify(drawnKinds.map((d) => [d.size, d.text]))})`,
+      );
+      check(
+        (await diagrams.locator(".diagram-failed pre code").textContent()).includes("Broken"),
+        "an invalid diagram shows its source with a short note",
+      );
+      const diagramsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(diagramsOverflow <= 0, `wide diagrams scroll inside the reply (${diagramsOverflow}px)`);
+      await axe(page, "diagrams");
+      await shot(page, `diagrams-${scheme}-${width}`);
+      await history.getByRole("button", { name: "Delete “Show me the diagrams”" }).click();
       await page.getByRole("dialog", { name: "Delete conversation?" }).getByRole("button", { name: "Delete" }).click();
       await page.getByText("Ask me anything. Using fake-model-large.").waitFor();
       // S13: push-to-talk with the talk button, then with the Space bar, then with auto-send off.
@@ -1419,6 +1479,19 @@ try {
       check(phoneOverflow <= 0, `the rich reply fits a phone screen (${phoneOverflow}px)`);
       await axe(page, "rich reply (phone, dark)");
       await shot(page, `rich-reply-${scheme}-${width}`);
+      // S38: the diagrams in the dark theme at phone width.
+      await page.getByLabel("Message Jarvis").fill("Show me the diagrams");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelectorAll(".diagram svg").length >= 8, null, {
+        timeout: 30_000,
+      });
+      const darkDiagramOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(
+        darkDiagramOverflow <= 0,
+        `diagrams fit a phone screen, scrolling inside their boxes (${darkDiagramOverflow}px)`,
+      );
+      await axe(page, "diagrams (phone, dark)");
+      await shot(page, `diagrams-${scheme}-${width}`);
     }
     await page
       .getByRole("button", { name: /sign out/i })

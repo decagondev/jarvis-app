@@ -99,9 +99,11 @@ function blockHtml(token: Token, links: TokensList["links"]): string {
   const list = Object.assign([token], { links }) as unknown as TokensList;
   const html = md.parser(list);
   // Wide tables scroll inside a focusable region, so keyboard users can scroll them too.
-  return token.type === "table"
-    ? `<div class="table-wrap" role="region" aria-label="Table" tabindex="0">${html}</div>`
-    : html;
+  if (token.type !== "table") return html;
+  // Named by its columns, so several tables in one reply are told apart.
+  const columns = (token as Tokens.Table).header.map((h) => h.text.replace(/[*_`~[\]]/g, "").trim()).filter(Boolean);
+  const name = columns.length ? `Table: ${columns.join(", ")}`.slice(0, 80) : "Table";
+  return `<div class="table-wrap" role="region" aria-label="${escapeHtml(name)}" tabindex="0">${html}</div>`;
 }
 
 /** Renders one block's HTML, remembering it by its source so unchanged blocks are never rendered twice. */
