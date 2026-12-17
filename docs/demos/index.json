@@ -50,5 +50,23 @@
         "text": "Hello from the fake provider. You said: \"Woken by name\""
       }
     ]
+  },
+  {
+    "file": "spoken-code.webm",
+    "seconds": 14,
+    "width": 1280,
+    "height": 860,
+    "title": "Read aloud: a reply with code, a table and a diagram",
+    "summary": "Jarvis reads a rich reply aloud. Instead of spelling out symbols, it says what is on screen: a note for the table, the code snippets, the diagram and the formula, with short maths read out, while each sentence is highlighted.",
+    "transcript": [
+      {
+        "who": "You (typed)",
+        "text": "Show me the showcase"
+      },
+      {
+        "who": "Jarvis (spoken)",
+        "text": "Showcase. Here is a plan: Install. with pnpm. Run. Highlight code. Draw diagrams. There's a table on screen with two rows comparing typed and Notes on the language and why it matters for this very wide column. Three snippets are on screen. There's a flowchart on screen. Old advice. The area of a circle is pi r squared, and a coffee costs $3 or $4. I've put the formula on screen. Warning. Back up your data first."
+      }
+    ]
   }
 ]

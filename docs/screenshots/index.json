@@ -7,6 +7,20 @@
     "width": 1280
   },
   {
+    "file": "rich-reply-light-1280.png",
+    "title": "Rich replies",
+    "caption": "Headings, task lists, footnotes, scrolling tables and code blocks with syntax highlighting, line numbers, wrap and Copy.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "rich-drawn-light-1280.png",
+    "title": "Code, diagrams and maths",
+    "caption": "Highlighted code in many languages, Mermaid diagrams drawn in place with a text alternative, and maths by KaTeX.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
     "file": "voice-speaking-light-1280.png",
     "title": "Talking to Jarvis",
     "caption": "Hold Space or the mic to talk. Jarvis reads the reply aloud, highlighting each sentence, with captions of both sides.",
@@ -73,6 +87,27 @@
     "file": "usage-light-1280.png",
     "title": "Usage",
     "caption": "Tokens, estimated cost and p50/p95 latency by provider, model and day, with CSV export.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "library-light-1280.png",
+    "title": "Conversation library",
+    "caption": "Pin conversations, search every message with highlighted snippets, export to Markdown or JSON, and automatic titles.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "versions-light-1280.png",
+    "title": "Edit, regenerate and compare",
+    "caption": "Edit a message, regenerate a reply or ask another model, and step between the versions of each answer.",
+    "theme": "light",
+    "width": 1280
+  },
+  {
+    "file": "attachments-light-1280.png",
+    "title": "Attachments",
+    "caption": "Attach images and files; images go only to models that can see them, and are stored for their owner only.",
     "theme": "light",
     "width": 1280
   },

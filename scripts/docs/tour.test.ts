@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { END, indexEntry, replaceTour, START, TOUR, tourMarkdown } from "./tour.mjs";
+import { END, indexEntry, mergeDemos, replaceTour, START, TOUR, tourMarkdown } from "./tour.mjs";
 
 describe("README tour (S29)", () => {
   const index = TOUR.map(indexEntry);
@@ -35,5 +35,24 @@ describe("README tour (S29)", () => {
     const committed = JSON.parse(readFileSync("docs/screenshots/index.json", "utf8"));
     expect(committed).toEqual(index);
     expect(readFileSync("README.md", "utf8")).toContain(tourMarkdown(index));
+  });
+});
+
+describe("demo index (S47)", () => {
+  it("replaces re-recorded clips in place, keeps skipped ones and adds new ones at the end", () => {
+    const previous = [
+      { file: "barge-in.webm", seconds: 13 },
+      { file: "wake-word.webm", seconds: 8 },
+    ];
+    const fresh = [
+      { file: "spoken-code.webm", seconds: 9 },
+      { file: "wake-word.webm", seconds: 7 },
+    ];
+    expect(mergeDemos(previous, fresh)).toEqual([
+      { file: "barge-in.webm", seconds: 13 },
+      { file: "wake-word.webm", seconds: 7 },
+      { file: "spoken-code.webm", seconds: 9 },
+    ]);
+    expect(mergeDemos([], fresh)).toEqual(fresh);
   });
 });

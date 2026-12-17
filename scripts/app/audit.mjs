@@ -858,12 +858,30 @@ try {
         (await flow.locator("svg").count()) === 1 && (await flow.getAttribute("tabindex")) === "0",
         "a Mermaid block is drawn as a diagram with a text alternative",
       );
+      // S47: the tour's view of a drawn reply: highlighted code, the diagram and the maths together.
+      // S47: a small flowchart a little wider than the column is shrunk to fit rather than scrolling.
+      if (width >= 1280)
+        check(
+          await flow.evaluate((el) => el.hasAttribute("data-fit") && el.scrollWidth <= el.clientWidth),
+          "a diagram a little wider than the column is shrunk to fit, with no sideways scroll",
+        );
+      await rich.evaluate((el) => {
+        let box = el.parentElement;
+        while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+        if (box) box.scrollTop = box.scrollHeight;
+      });
+      await page.waitForTimeout(300);
+      await shot(page, `rich-drawn-${scheme}-${width}`);
       // S41: read aloud, the showcase sounds like a person talking: notes for its table, code, diagram and
       // formula, short maths read out, and no Markdown, TeX or code.
       const before = await page.evaluate(() => {
         window.__speech.setDuration(20);
         return window.__speech.said().length;
       });
+      // S47: recorded for the site as the spoken-code demo, with what was actually said as its transcript.
+      // Each sentence takes 600 ms here (20 ms otherwise), so the highlight can be followed in the clip.
+      const codeClip = scheme === "light" && demosDir ? await startClip(page) : null;
+      if (codeClip) await page.evaluate(() => window.__speech.setDuration(600));
       await rich
         .locator("xpath=ancestor::*[.//button[normalize-space()='Read aloud']][1]")
         .getByRole("button", { name: "Read aloud" })
@@ -872,7 +890,7 @@ try {
         (n) => window.__speech.said().slice(n).join(" ").includes("Back up your data first"),
         before,
         {
-          timeout: 15_000,
+          timeout: 30_000,
         },
       );
       const read = await page.evaluate((n) => window.__speech.said().slice(n).join(" "), before);
@@ -885,7 +903,17 @@ try {
           !/```|\$\$|\\int|\||print\(|\[\^/.test(read),
         `read aloud, the showcase gets notes for its table, code, diagram and formula, and no symbols (${read.slice(0, 400)})`,
       );
-      await convo.getByRole("button", { name: "Stop reading" }).waitFor({ state: "detached", timeout: 15_000 });
+      await convo.getByRole("button", { name: "Stop reading" }).waitFor({ state: "detached", timeout: 30_000 });
+      await page.waitForTimeout(1_000);
+      await stopClip(codeClip, "spoken-code", {
+        title: "Read aloud: a reply with code, a table and a diagram",
+        summary:
+          "Jarvis reads a rich reply aloud. Instead of spelling out symbols, it says what is on screen: a note for the table, the code snippets, the diagram and the formula, with short maths read out, while each sentence is highlighted.",
+        transcript: [
+          { who: "You (typed)", text: "Show me the showcase" },
+          { who: "Jarvis (spoken)", text: read },
+        ],
+      });
       // Once it has finished: back to the usual length, and a fresh log for the voice checks that follow.
       await page.evaluate(() => {
         window.__speech.setDuration(4000);

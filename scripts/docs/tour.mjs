@@ -22,6 +22,18 @@ export const TOUR = [
     caption: "Replies stream in as Markdown, with the model, connection and time to first token under each one.",
   },
   {
+    shot: "rich-reply-light-1280",
+    title: "Rich replies",
+    caption:
+      "Headings, task lists, footnotes, scrolling tables and code blocks with syntax highlighting, line numbers, wrap and Copy.",
+  },
+  {
+    shot: "rich-drawn-light-1280",
+    title: "Code, diagrams and maths",
+    caption:
+      "Highlighted code in many languages, Mermaid diagrams drawn in place with a text alternative, and maths by KaTeX.",
+  },
+  {
     shot: "voice-speaking-light-1280",
     title: "Talking to Jarvis",
     caption:
@@ -75,6 +87,23 @@ export const TOUR = [
     caption: "Tokens, estimated cost and p50/p95 latency by provider, model and day, with CSV export.",
   },
   {
+    shot: "library-light-1280",
+    title: "Conversation library",
+    caption:
+      "Pin conversations, search every message with highlighted snippets, export to Markdown or JSON, and automatic titles.",
+  },
+  {
+    shot: "versions-light-1280",
+    title: "Edit, regenerate and compare",
+    caption: "Edit a message, regenerate a reply or ask another model, and step between the versions of each answer.",
+  },
+  {
+    shot: "attachments-light-1280",
+    title: "Attachments",
+    caption:
+      "Attach images and files; images go only to models that can see them, and are stored for their owner only.",
+  },
+  {
     shot: "palette-light-1280",
     title: "Command palette",
     caption: "Ctrl/⌘ + K reaches every action by keyboard. Press ? for the shortcuts.",
@@ -118,20 +147,37 @@ export function indexEntry(stop) {
   };
 }
 
+/**
+ * The demo index after a run (S47): clips recorded this time replace their earlier entry in place, new ones
+ * are added at the end, and earlier clips this run skipped (say, with `--no-workers-ai`) are kept.
+ */
+export function mergeDemos(previous, fresh) {
+  const byFile = new Map(fresh.map((d) => [d.file, d]));
+  const kept = previous.map((d) => byFile.get(d.file) ?? d);
+  const known = new Set(previous.map((d) => d.file));
+  return [...kept, ...fresh.filter((d) => !known.has(d.file))];
+}
+
 function main() {
   const tmp = mkdtempSync(join(tmpdir(), "jarvis-tour-"));
   const demoTmp = mkdtempSync(join(tmpdir(), "jarvis-demos-"));
-  const run = spawnSync(process.execPath, [join(ROOT, "scripts/app/audit.mjs"), "--shots", tmp, "--demos", demoTmp], {
-    cwd: ROOT,
-    stdio: "inherit",
-  });
+  // Extra arguments go to the audit, e.g. `pnpm docs:screenshots -- --no-workers-ai`.
+  const extra = process.argv.slice(2).filter((a) => a !== "--");
+  const run = spawnSync(
+    process.execPath,
+    [join(ROOT, "scripts/app/audit.mjs"), "--shots", tmp, "--demos", demoTmp, ...extra],
+    { cwd: ROOT, stdio: "inherit" },
+  );
   if (run.status !== 0) throw new Error("The app audit failed, so no screenshots were kept.");
   mkdirSync(OUT, { recursive: true });
   const index = [];
   for (const stop of TOUR) {
     const from = join(tmp, `${stop.shot}.png`);
-    if (!existsSync(from)) throw new Error(`The audit took no screenshot named ${stop.shot}`);
-    copyFileSync(from, join(OUT, `${stop.shot}.png`));
+    const to = join(OUT, `${stop.shot}.png`);
+    // With `--no-workers-ai` the audit skips the server voice flows; their earlier screenshots are kept.
+    if (existsSync(from)) copyFileSync(from, to);
+    else if (extra.includes("--no-workers-ai") && existsSync(to)) console.log(`  - kept the earlier ${stop.shot}`);
+    else throw new Error(`The audit took no screenshot named ${stop.shot}`);
     index.push(indexEntry(stop));
   }
   writeFileSync(join(OUT, "index.json"), `${JSON.stringify(index, null, 2)}\n`);
@@ -139,9 +185,14 @@ function main() {
   writeFileSync(readmePath, replaceTour(readFileSync(readmePath, "utf8"), tourMarkdown(index)));
   // S35: the demo clips and their transcripts, and a latency snapshot from the audit's usage export.
   mkdirSync(DEMOS, { recursive: true });
-  const demos = JSON.parse(readFileSync(join(demoTmp, "index.json"), "utf8"));
-  for (const d of demos) copyFileSync(join(demoTmp, d.file), join(DEMOS, d.file));
-  writeFileSync(join(DEMOS, "index.json"), `${JSON.stringify(demos, null, 2)}\n`);
+  const fresh = JSON.parse(readFileSync(join(demoTmp, "index.json"), "utf8"));
+  for (const d of fresh) copyFileSync(join(demoTmp, d.file), join(DEMOS, d.file));
+  const indexPath = join(DEMOS, "index.json");
+  const previous = existsSync(indexPath)
+    ? JSON.parse(readFileSync(indexPath, "utf8")).filter((d) => existsSync(join(DEMOS, d.file)))
+    : [];
+  const demos = mergeDemos(previous, fresh);
+  writeFileSync(indexPath, `${JSON.stringify(demos, null, 2)}\n`);
   const date = new Date().toISOString().slice(0, 10);
   const latency = latencySnapshot(readFileSync(join(demoTmp, "usage.csv"), "utf8"), { source: LATENCY_SOURCE, date });
   writeFileSync(join(ROOT, "site/data/latency.json"), `${JSON.stringify(latency, null, 2)}\n`);
