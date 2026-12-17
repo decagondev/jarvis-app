@@ -2058,3 +2058,53 @@ The service worker controlled the page after one load. Cache Storage held the sh
 
 ### Next Up
 - **S37:** syntax highlighting for code blocks.
+
+---
+
+## Entry #047 — S37: Syntax Highlighting for Code Blocks (#100)
+**Date:** 2026-12-17 | **Slice(s):** `S37` | **Wave:** Wave 6 | **Status:** Completed
+
+### What Was Built
+- **Code blocks are highlighted** in 29 languages:
+  - TypeScript, TSX, JavaScript, JSX, Python, Go, Rust, Java, C, C++, C#, Ruby, PHP, Swift, Kotlin;
+  - SQL, Bash, PowerShell;
+  - JSON, YAML, TOML, HTML, XML, CSS, SCSS, Markdown;
+  - Dockerfile, diff and GraphQL.
+
+  Aliases such as `ts`, `py`, `sh`, `ps1`, `yml` and `c++` map to them.
+- **Shiki's core, loaded on demand** (ADR-0008). It uses the JavaScript regex engine, so there's no WebAssembly, and each grammar is its own chunk, fetched the first time a reply uses that language. The highlighter module itself is imported only when a finished block needs colouring.
+- **Colours are design tokens.** Shiki's css-variables theme maps to ten `--jv-code-*` tokens per theme, and the token test checks each one meets WCAG AA on the code background in light and dark.
+- **A block streams in plain and is coloured once its fence closes.** Highlighter output is tokens drawn as React text, never HTML, so the sanitiser's guarantees still hold. If highlighting fails, or the language is unknown, the block stays plain.
+- **Long blocks** (over 10 lines) get line numbers from a CSS counter, so the numbers are never selected, copied or spoken, plus a Wrap toggle. Diffs colour added and removed lines.
+- **A bundle budget in the gate** (`scripts/eval/bundle-budget.mjs`):
+  - the entry the sign-in page loads must stay under 136 kB gzipped (it's 134.1 kB);
+  - the signed-in shell chunk must stay under 76 kB (it's 70.4 kB).
+
+  Highlighting added 0.5 kB to the entry and 0.4 kB to the shell.
+
+### Key Decisions & Trade-offs
+- **Shiki over highlight.js or Prism** for VS Code-accurate grammars. Shiki's weight only matters if it loads up front, and it doesn't.
+- **The budget covers the shell chunk too.** It's lazy-loaded, but every signed-in visit loads it straight after the entry, so it counts as first-load weight.
+
+### Gotchas / Friction
+- Grammars are big: C++ is 534 kB before compression. Loading them per language was the only sensible option.
+- Mutation checks found two weak tests:
+  - the "plain while streaming" test waited 50 ms, less than Shiki's first load, so it couldn't tell "not highlighted" from "not loaded yet" (it now warms the highlighter first);
+  - the short-block test used 2 lines, so it didn't pin the 10-line boundary (it now uses exactly 10).
+- One survivor stays on purpose: the "no grammar" guard skips loading Shiki for plain text and Mermaid. Without it, the same call fails inside the `try` and still returns plain, so the guard only saves the load.
+
+### Verification
+- Gate green, now with the bundle budget step. New tests cover:
+  - every one of the 29 languages highlighting a sample with more than one colour, without changing its text;
+  - aliases, and unknown, plain and diagram languages left alone;
+  - keyword, string and comment colours;
+  - the failure path;
+  - token colour contrast in both themes;
+  - highlighting only after the fence closes;
+  - line numbers and Wrap from 11 lines, but not at 10, with copied text unchanged;
+  - the budget's measurement and limits.
+- 8 mutation checks, 7 caught (the eighth is the guard above).
+- `pnpm app:audit -- --no-workers-ai` passed (134 checks; the Workers AI round trips were skipped because the daily allowance was still used up, RISK-22). The showcase reply now has a 12-line diff. The audit checked that three blocks highlighted, keyword and inserted-line colours differ from the body text, and the diff has line numbers and a Wrap toggle. The 360 px dark screenshot was looked at.
+
+### Next Up
+- **S38:** Mermaid diagrams in replies.

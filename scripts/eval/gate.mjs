@@ -55,6 +55,7 @@ function main() {
   console.log(`[eval:gate] ${r.numPassedTests} tests passed in ${r.numPassedTestSuites} suites`);
 
   step("Production build", ["run", "--silent", "build"]);
+  step("Bundle budget", ["exec", "--", "node", "scripts/eval/bundle-budget.mjs"]);
   step("Site build", ["run", "--silent", "site:build"]);
   console.log("\n[eval:gate] ALL CHECKS PASSED");
 }

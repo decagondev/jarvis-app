@@ -42,6 +42,19 @@ const TEXT_PAIRS: [string, string][] = [
   ["danger", "surface"],
   ["success", "surface"],
   ["warning", "surface"],
+  // Syntax highlighting (S37): every token colour on the code block background.
+  ...[
+    "keyword",
+    "string",
+    "comment",
+    "function",
+    "constant",
+    "parameter",
+    "punctuation",
+    "inserted",
+    "deleted",
+    "changed",
+  ].map((t): [string, string] => [`code-${t}`, "surface-2"]),
 ];
 
 describe.each([
