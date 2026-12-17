@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { VOICE_STYLES, type VoiceStyle } from "../assistant/voice-style";
+import { SPEAK_LIMITS, type SpeakLimit } from "../speech/speak-limit";
 import { STT_ENGINE_IDS } from "../speech/stt-engines";
 import { TTS_ENGINE_IDS } from "../speech/tts-engines";
 import { TOOL_IDS, type ToolId } from "../tools/ids";
@@ -37,6 +38,9 @@ export const assistantFields = {
   memoryScope: z.enum(["shared", "own"]),
   /** How spoken replies are written (S40). */
   voiceStyle: z.enum(VOICE_STYLES),
+  /** How much of a reply is spoken on its own, and how fast (S42); a null speed follows the voice settings. */
+  speakLimit: z.enum(SPEAK_LIMITS),
+  speechRate: z.number().min(0.75, "Speed can't go below 0.75x").max(1.5, "Speed can't go above 1.5x").nullable(),
   /** Models to try, in order, when its own fails before the first word (S27). Server connections only. */
   fallbacks: z
     .array(z.object({ connectionId: id, model: z.string().trim().min(1).max(200) }))
@@ -78,6 +82,8 @@ export type AssistantView = {
   tools: ToolId[] | null;
   memoryScope: "shared" | "own";
   voiceStyle: VoiceStyle;
+  speakLimit: SpeakLimit;
+  speechRate: number | null;
   fallbacks: { connectionId: string; model: string }[] | null;
   createdAt: number;
   updatedAt: number;
@@ -118,6 +124,8 @@ export const assistantFileSchema = z.object({
   tools: assistantFields.tools.optional().default(null),
   memoryScope: assistantFields.memoryScope.optional().default("shared"),
   voiceStyle: assistantFields.voiceStyle.optional().default("conversational"),
+  speakLimit: assistantFields.speakLimit.optional().default("30s"),
+  speechRate: assistantFields.speechRate.optional().default(null),
 });
 
 export type AssistantFile = z.infer<typeof assistantFileSchema>;

@@ -26,6 +26,8 @@ export function stubApi(
     tools: null,
     memoryScope: "shared",
     voiceStyle: "conversational",
+    speakLimit: "30s",
+    speechRate: null,
     createdAt: 1,
     updatedAt: 1,
   };

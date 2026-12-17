@@ -73,3 +73,36 @@ export function useSpokenHighlight(ref: RefObject<HTMLElement | null>, sentence:
     return () => registry.delete(SPOKEN_HIGHLIGHT);
   }, [ref, sentence, html]);
 }
+
+export const UNSPOKEN_HIGHLIGHT = "jarvis-unspoken";
+
+/**
+ * The part of a reply that wasn't read aloud (S42): everything after `lastShown`, the last sentence said, or the
+ * whole reply when nothing was. Null when that sentence can't be found on screen.
+ */
+export function unspokenRange(root: Node, lastShown: string | undefined): Range | null {
+  const doc = root.ownerDocument ?? (root as Document);
+  const range = doc.createRange();
+  range.selectNodeContents(root);
+  if (!lastShown) return range;
+  const found = findSpokenRange(root, lastShown);
+  if (!found) return null;
+  range.setStart(found.range.endContainer, found.range.endOffset);
+  return range;
+}
+
+/** Marks what wasn't read aloud inside `ref`'s element while `cut` is set; `html` re-runs it as the reply changes. */
+export function useUnspokenMark(ref: RefObject<HTMLElement | null>, cut: { shown?: string } | null, html: string) {
+  const shown = cut ? (cut.shown ?? "") : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: html is the trigger: the reply re-rendered
+  useEffect(() => {
+    const root = ref.current;
+    const registry = (globalThis as { CSS?: { highlights?: HighlightRegistry } }).CSS?.highlights;
+    const Highlight = (globalThis as { Highlight?: HighlightCtor }).Highlight;
+    if (shown === null || !root || !registry || !Highlight) return;
+    const range = unspokenRange(root, shown || undefined);
+    if (!range) return;
+    registry.set(UNSPOKEN_HIGHLIGHT, new Highlight(range));
+    return () => registry.delete(UNSPOKEN_HIGHLIGHT);
+  }, [ref, shown, html]);
+}

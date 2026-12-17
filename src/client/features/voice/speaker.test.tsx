@@ -545,3 +545,182 @@ describe("spoken errors (S27)", () => {
     expect(g.spoken).toEqual([]);
   });
 });
+
+describe("long replies: speaking limit and voice commands (S42)", () => {
+  const LONG = [
+    "Here is the gist of the answer for you now. It is short.",
+    "",
+    "More detail follows here. And a little more.",
+    "",
+    "```py",
+    "x = (1 + 2)",
+    "```",
+  ].join("\n");
+  function recording(text = LONG) {
+    const bodies: { content?: string }[] = [];
+    const stream: StreamFn = async function* (body) {
+      bodies.push(body);
+      yield META;
+      yield { event: "delta", data: { text } };
+      yield { event: "done", data: { finishReason: "stop", ttftMs: 1, totalMs: 2 } };
+    };
+    return { bodies, stream };
+  }
+  const said = (f: ReturnType<typeof fakeEngines>) => f.spoken.map((s) => s.text);
+  /** Finishes sentences until `n` have been spoken. */
+  async function playThrough(f: ReturnType<typeof fakeEngines>, n: number) {
+    while (f.spoken.length < n) {
+      await f.finishSentence();
+      await act(async () => new Promise((r) => setTimeout(r, 300)));
+    }
+  }
+
+  it("stops at the first paragraph, says the rest is on screen, marks it, and keeps going on request", async () => {
+    const f = fakeEngines();
+    const r = recording();
+    renderChat(f.engines, { speakLimit: "paragraph" }, r.stream);
+    await speakAndSend(f.say, "Explain it");
+    await playThrough(f, 3);
+    expect(said(f)).toEqual(["Here is the gist of the answer for you now.", "It is short.", "The rest is on screen."]);
+    expect(await screen.findByText(/Read aloud up to the dotted underline/)).toBeTruthy();
+    expect((await axe.run(document.body)).violations).toEqual([]);
+    await f.finishSentence();
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep going" }));
+    await waitFor(() => expect(said(f).at(-1)).toBe("More detail follows here."));
+    await playThrough(f, 6);
+    expect(said(f).slice(3)).toEqual([
+      "More detail follows here.",
+      "And a little more.",
+      "I've put the Python on screen.",
+    ]);
+    expect(r.bodies).toHaveLength(1);
+  });
+
+  it("'keep going', 'say that again', 'read the code' and 'stop' are done on the device, never sent to the model", async () => {
+    const f = fakeEngines();
+    const r = recording();
+    renderChat(f.engines, { speakLimit: "paragraph" }, r.stream);
+    await speakAndSend(f.say, "Explain it");
+    await playThrough(f, 3);
+    await f.finishSentence();
+
+    await speakAndSend(f.say, "Keep going");
+    await waitFor(() => expect(said(f).at(-1)).toBe("More detail follows here."));
+
+    await speakAndSend(f.say, "Say that again");
+    await waitFor(() => expect(said(f).at(-1)).toBe("Here is the gist of the answer for you now."));
+
+    await speakAndSend(f.say, "Read the code");
+    await waitFor(() => expect(said(f).at(-1)).toBe("Here's the Python, line by line."));
+    await f.finishSentence();
+    await waitFor(() => expect(said(f).at(-1)).toBe("x equals, open bracket, 1 plus 2, close bracket."));
+
+    await speakAndSend(f.say, "Stop");
+    await waitFor(() => expect(f.spoken.at(-1)?.signal.aborted).toBe(true));
+    expect(r.bodies.map((b) => b.content)).toEqual(["Explain it"]);
+  });
+
+  it("a typed command is a message for the model", async () => {
+    const f = fakeEngines();
+    const r = recording("Stopping is easy.");
+    renderChat(f.engines, {}, r.stream);
+    await typeAndSend("Stop");
+    expect(r.bodies.map((b) => b.content)).toEqual(["Stop"]);
+  });
+
+  it("'keep going' after the whole reply was said says so", async () => {
+    const f = fakeEngines();
+    const r = recording("All of it.");
+    renderChat(f.engines, {}, r.stream);
+    await speakAndSend(f.say, "Hi");
+    await playThrough(f, 1);
+    await f.finishSentence();
+    await speakAndSend(f.say, "Keep going");
+    await waitFor(() => expect(said(f).at(-1)).toBe("That's everything."));
+  });
+
+  it("pauses briefly between paragraphs", async () => {
+    const f = fakeEngines();
+    renderChat(f.engines, { autoSpeak: "always" }, recording("First paragraph.\n\nSecond paragraph.").stream);
+    await typeAndSend("Question");
+    await waitFor(() => expect(said(f)).toEqual(["First paragraph."]));
+    await f.finishSentence();
+    await act(async () => new Promise((r) => setTimeout(r, 60)));
+    expect(said(f)).toEqual(["First paragraph."]);
+    await waitFor(() => expect(said(f)).toEqual(["First paragraph.", "Second paragraph."]));
+  });
+});
+
+describe("hands-free with the speaking limit and commands (S42)", () => {
+  it("re-arms after a command, and talking over 'keep going' still barges in", async () => {
+    const bodies: string[] = [];
+    const stream: StreamFn = async function* (body) {
+      bodies.push(body.content ?? "");
+      yield META;
+      yield {
+        event: "delta",
+        data: { text: "Here is the gist of the answer for you now. It is short.\n\nMore detail. Even more detail." },
+      };
+      yield { event: "done", data: { finishReason: "stop", ttftMs: 1, totalMs: 2 } };
+    };
+    const f = fakeEngines();
+    let vad: import("../../voice/ports").VoiceActivityHandlers | null = null;
+    const engines: VoiceEngines = {
+      ...f.engines,
+      recorder: { ...f.engines.recorder, stream: () => ({}) as MediaStream, restart: vi.fn() },
+      voiceActivity: [
+        {
+          id: "energy",
+          label: "loudness",
+          isSupported: () => true,
+          start: async (_i, h) => {
+            vad = h;
+            return { level: () => {}, stop: () => {} };
+          },
+        },
+      ],
+    };
+    renderWithProviders(
+      <VoiceEnginesProvider engines={engines}>
+        <main>
+          <ChatPanel
+            stream={stream}
+            empty={<p>Say hello</p>}
+            voice={{ ...DEFAULT_VOICE_PREFS, bargeIn: true, speakLimit: "paragraph" }}
+          />
+        </main>
+      </VoiceEnginesProvider>,
+    );
+    const phase = () => document.querySelector(".voice-status")?.getAttribute("data-phase");
+    const tick = (ms = 0) => act(async () => new Promise((r) => setTimeout(r, ms)));
+    const talk = async (words: string) => {
+      await act(async () => vad?.onSpeechStart());
+      await f.say(words);
+      await act(async () => vad?.onSpeechEnd());
+    };
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Hands-free" })));
+    await tick();
+    await talk("Explain it");
+    await waitFor(() => expect(f.spoken).toHaveLength(1));
+    while (f.spoken.length < 3) {
+      await f.finishSentence();
+      await tick(300);
+    }
+    expect(f.spoken.at(-1)?.text).toBe("The rest is on screen.");
+    await f.finishSentence();
+    await waitFor(() => expect(phase()).toBe("listening"));
+
+    // A command: carried out on the device, then listening re-arms by itself.
+    await talk("Keep going");
+    await waitFor(() => expect(f.spoken.at(-1)?.text).toBe("More detail."));
+    await tick();
+    expect(phase()).toBe("speaking");
+
+    // Talking over it stops it, as for any reply.
+    await act(async () => vad?.onSpeechStart());
+    await waitFor(() => expect(phase()).toBe("listening"), { timeout: 2000 });
+    expect(f.spoken.at(-1)?.signal.aborted).toBe(true);
+    expect(bodies).toEqual(["Explain it"]);
+  });
+});

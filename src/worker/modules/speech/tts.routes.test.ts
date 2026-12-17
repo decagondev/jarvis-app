@@ -81,6 +81,38 @@ describe("POST /api/tts (S16)", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(MP3);
   });
 
+  it("speaks at the active assistant's own speed when it has one (S42)", async () => {
+    env = await createTestEnv();
+    const { cookie } = await signUp(env, "ada@example.com");
+    const id = await addConnection(cookie, "openai");
+    await putSettings(cookie, {
+      ttsEngine: "openai",
+      ttsConnectionId: id,
+      ttsVoice: "nova",
+      ttsRate: 1,
+      ttsModel: "tts-1",
+    });
+    const speeds: number[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        speeds.push(JSON.parse(String(init?.body)).speed);
+        return new Response(MP3, { headers: { "content-type": "audio/mpeg" } });
+      }),
+    );
+    await tts(cookie, { text: "Normal." });
+    const quick = await (
+      await call(env, "/api/assistants", {
+        method: "POST",
+        cookie,
+        json: { name: "Quick", systemPrompt: "Be quick.", speechRate: 1.25 },
+      })
+    ).json();
+    await putSettings(cookie, { assistantId: quick.id });
+    await tts(cookie, { text: "Faster." });
+    expect(speeds).toEqual([1, 1.25]);
+  });
+
   it("previews another voice without saving it, and falls back from a voice the engine doesn't have", async () => {
     const { ai, calls } = fakeAi();
     env = await createTestEnv({ AI: ai });

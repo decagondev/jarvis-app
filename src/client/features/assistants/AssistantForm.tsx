@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useState } from "react";
 import { VOICE_STYLE_LABELS, VOICE_STYLES, type VoiceStyle } from "../../../shared/assistant/voice-style";
 import { PROVIDER_PRESETS } from "../../../shared/providers/presets";
+import { SPEAK_LIMIT_LABELS, SPEAK_LIMITS, type SpeakLimit } from "../../../shared/speech/speak-limit";
 import { STT_ENGINE_IDS, STT_ENGINES, type SttEngineId } from "../../../shared/speech/stt-engines";
 import { TTS_ENGINE_IDS, TTS_ENGINES, type TtsEngineId } from "../../../shared/speech/tts-engines";
 import { TOOL_IDS, TOOL_LABELS } from "../../../shared/tools/ids";
@@ -16,6 +17,8 @@ import { ModelPicker } from "../providers/ModelPicker";
 export type AssistantFormValues = Required<AssistantInput>;
 
 const INHERIT = "";
+/** Speaking speeds an assistant can choose (S42). */
+const SPEEDS = [0.75, 0.9, 1, 1.1, 1.25, 1.5];
 
 export const blankAssistant = (): AssistantFormValues => ({
   name: "",
@@ -32,6 +35,8 @@ export const blankAssistant = (): AssistantFormValues => ({
   tools: null,
   memoryScope: "shared",
   voiceStyle: "conversational",
+  speakLimit: "30s",
+  speechRate: null,
   fallbacks: null,
 });
 
@@ -50,6 +55,8 @@ export const valuesOf = (a: AssistantView): AssistantFormValues => ({
   tools: a.tools,
   memoryScope: a.memoryScope,
   voiceStyle: a.voiceStyle,
+  speakLimit: a.speakLimit,
+  speechRate: a.speechRate,
   fallbacks: a.fallbacks,
 });
 
@@ -320,6 +327,48 @@ export function AssistantForm(props: {
           How replies that will be read aloud are written. Conversational and Brief ask for short spoken sentences that
           describe code and tables instead of reading them out; Off leaves the instructions as they are.
         </p>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor={field("speakLimit")} className="text-sm font-medium">
+          Speak on its own
+        </label>
+        <select
+          id={field("speakLimit")}
+          className="input"
+          value={v.speakLimit}
+          onChange={(e) => set({ speakLimit: e.target.value as SpeakLimit })}
+          aria-describedby={`${field("speakLimit")}-hint`}
+        >
+          {SPEAK_LIMITS.map((limit) => (
+            <option key={limit} value={limit}>
+              {SPEAK_LIMIT_LABELS[limit]}
+            </option>
+          ))}
+        </select>
+        <p id={`${field("speakLimit")}-hint`} className="m-0 text-sm text-muted">
+          How much of a long reply is read aloud before Jarvis says the rest is on screen. Say "keep going" to hear
+          more. Read aloud always reads everything.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor={field("speechRate")} className="text-sm font-medium">
+          Speaking speed
+        </label>
+        <select
+          id={field("speechRate")}
+          className="input"
+          value={v.speechRate === null ? INHERIT : String(v.speechRate)}
+          onChange={(e) => set({ speechRate: e.target.value ? Number(e.target.value) : null })}
+        >
+          <option value={INHERIT}>Use my Voice settings</option>
+          {SPEEDS.map((speed) => (
+            <option key={speed} value={String(speed)}>
+              {speed}x
+            </option>
+          ))}
+        </select>
       </div>
 
       <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">

@@ -62,6 +62,12 @@
     background-color: var(--jv-accent-soft);
     color: inherit;
   }
+  /* S42: the part of a reply that wasn't read aloud, when speech stopped at the assistant's limit. */
+  ::highlight(jarvis-unspoken) {
+    text-decoration: underline dotted;
+    text-decoration-color: var(--jv-accent);
+    text-underline-offset: 0.2em;
+  }
   .md > :first-child,
   .md > :first-child > :first-child {
     margin-top: 0;

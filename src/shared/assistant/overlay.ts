@@ -14,6 +14,8 @@ export type AssistantOverrides = {
   ttsConnectionId: string | null;
   ttsVoice: string | null;
   wakeWord: boolean | null;
+  /** Speaking speed (S42); null or absent follows the settings. */
+  speechRate?: number | null;
 };
 
 export function applyAssistant(settings: Settings, a: AssistantOverrides | null | undefined): Settings {
@@ -35,6 +37,7 @@ export function applyAssistant(settings: Settings, a: AssistantOverrides | null 
     s.ttsVoice = a.ttsVoice;
   } else if (a.ttsVoice) s.ttsVoice = a.ttsVoice;
   if (a.wakeWord !== null) s.wakeWord = a.wakeWord;
+  if (a.speechRate != null) s.ttsRate = a.speechRate;
   return s;
 }
 

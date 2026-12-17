@@ -24,6 +24,8 @@ export interface SpokenSpan {
   end: number;
   /** The sentence as it appears on screen, when it does (S41); notes for code, tables and diagrams have none. */
   shown?: string;
+  /** It ends a line, paragraph or note (S42): a natural place for a short pause. */
+  lineEnd?: boolean;
 }
 
 export class SentenceChunker {
@@ -96,7 +98,7 @@ export class SentenceChunker {
       this.lastProse = "";
       return;
     }
-    for (const text of this.notes.say(blocks)) out.push({ text, end: this.pendingEnd });
+    for (const text of this.notes.say(blocks)) out.push({ text, end: this.pendingEnd, lineEnd: true });
     this.lastProse = "";
   }
 
@@ -110,7 +112,7 @@ export class SentenceChunker {
     const shown = ended ? sentence(prose.shown) : prose.shown;
     // The model's own words, not ours: "the code on screen" said for inline code isn't the reply pointing at a block.
     this.lastProse = prose.shown;
-    out.push({ text, shown, end: this.consumed });
+    out.push({ text, shown, end: this.consumed, ...(ended ? { lineEnd: true } : {}) });
   }
 
   /** At a line start: takes a whole code fence opening, table or display-maths block. False if none (or not yet). */

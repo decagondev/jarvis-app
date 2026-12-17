@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { codeForSpeech, lastCodeBlock } from "../../../shared/speech/code-speech";
+import { type VoiceCommand, voiceCommand } from "../../../shared/speech/voice-commands";
 import { Link } from "../../lib/router";
 import { reportFirstAudio } from "../../lib/usage-client";
 import { VoiceSessionController } from "../../voice/session-controller";
@@ -81,6 +83,7 @@ function Conversation({
 
   // S17: read the reply aloud while it streams, sentence by sentence, if the user's setting says so.
   const { live, speak } = speaker;
+  const { speakLimit } = voice;
   useEffect(() => {
     if (!last || last.role !== "assistant") return;
     let speech = liveSpeech.current?.id === last.id ? liveSpeech.current.speech : null;
@@ -94,7 +97,8 @@ function Conversation({
       return;
     }
     if (!speech && wantsSpeech.current && last.content && (!settled || last.status === "done")) {
-      speech = live(last.id, sentAt.current);
+      // S42: a reply read on its own stops at the assistant's speaking limit; Read aloud reads it all.
+      speech = live(last.id, sentAt.current, { limit: speakLimit });
       liveSpeech.current = { id: last.id, speech };
       turnReply.current = last.id;
     }
@@ -106,7 +110,7 @@ function Conversation({
       speech.update(last.content);
       speech.end();
     } else speech.cancel(); // stopped or failed: say no more
-  }, [last, live, speak]);
+  }, [last, live, speak, speakLimit]);
 
   // S26: once the reply is saved and has started speaking, add its time to first audio to the usage record.
   const reported = useRef<Set<string>>(new Set());
@@ -150,7 +154,42 @@ function Conversation({
     sentAt.current = performance.now();
   };
 
+  /**
+   * S42: hands-free commands, recognised on the device from what was said, never sent to the model. Each acts on
+   * the last reply: carry on reading it, say it again, read its code, or stop.
+   */
+  const runCommand = (command: VoiceCommand, text: string) => {
+    // A command is a turn for the voice session like any message, so hands-free waits for its speech to end
+    // before listening again (re-arming would stop it), and barge-in can interrupt it.
+    session.turnStarted(text);
+    carryOut(command);
+    session.replyEnded(speaker.isSpeaking());
+  };
+  const carryOut = (command: VoiceCommand) => {
+    const reply = [...chat.messages].reverse().find((m) => m.role === "assistant" && m.content);
+    if (command === "stop") {
+      if (chat.streaming || speaker.isSpeaking()) stopReply();
+      return;
+    }
+    speaker.stop();
+    if (!reply) return speaker.say("command", ["There's nothing to read yet."]);
+    if (command === "continue") {
+      if (!speaker.resume(reply.id, reply.content, speakLimit)) speaker.say(reply.id, ["That's everything."]);
+    } else if (command === "repeat") {
+      // Again from the start, within the same limit.
+      speaker.unlock();
+      const reading = live(reply.id, undefined, { limit: speakLimit });
+      reading.update(reply.content);
+      reading.end();
+    } else {
+      const block = lastCodeBlock(reply.content);
+      speaker.say(reply.id, block ? codeForSpeech(block.code, block.lang) : ["There's no code in my last reply."]);
+    }
+  };
+
   const send = (text: string, source: "typed" | "voice") => {
+    const command = source === "voice" ? voiceCommand(text) : null;
+    if (command) return runCommand(command, text);
     startTurn(source);
     session.turnStarted(text);
     chat.send(text, { spoken: wantsSpeech.current });

@@ -2401,3 +2401,56 @@ On Conversational replies, the duplicate notes S40 found are gone: the model's o
 
 ### Next Up
 - **S42: Spoken Summary & Voice Commands (#105).**
+
+---
+
+## Entry #053 — S42: Spoken Summary & Voice Commands (#105)
+**Date:** 2026-12-17 | **Slice(s):** `S42` | **Wave:** Wave 7 | **Status:** Completed
+
+### What Was Built
+- **A speaking limit per assistant.** "Speak on its own" can be the first paragraph, about 30 seconds (the default), or everything.
+  - A reply read automatically stops at the limit, at the end of a sentence, and says "The rest is on screen."
+  - The part that wasn't read gets a dotted underline (a CSS highlight, so the sanitised reply is never changed), with a line under the reply: 'Read aloud up to the dotted underline. The rest is on screen, or say "keep going".' and a **Keep going** button.
+  - **Read aloud** still reads everything.
+  - The 30-second budget counts words at 160 a minute, scaled by the speaking speed.
+  - A first "paragraph" needs at least eight words, so a heading or "Sure." doesn't end it.
+- **Voice commands, recognised on the device from the transcript before any model call.** Only the whole short phrase counts, so "how do I stop a process" still goes to the model.
+  - **"Keep going"** (also "carry on", "go on", "continue") picks up where speech stopped: after the limit, or after "stop". If everything has been said, it answers "That's everything."
+  - **"Say that again"** (also "repeat that", "pardon") reads the last reply again from the start.
+  - **"Read the code"** reads the last code block a line at a time, saying the symbols that matter: "x equals, open bracket, 1 plus 2, close bracket". It stops after 30 lines and says how many more are on screen.
+  - **"Stop"** stops the reply and its speech.
+  - Typed text is never treated as a command.
+- **Speaking speed per assistant**, from 0.75x to 1.5x, or "Use my Voice settings". It goes through `applyAssistant`, so the browser voice and the server engines (OpenAI and ElevenLabs speed) all use it, along with the Workers AI path's settings.
+- **A short pause (250 ms)** after each paragraph, list item and note, but not after the last sentence. A stop cancels a pause at once.
+- New assistant columns `speak_limit` and `speech_rate` (migration 0018), carried in exported files.
+
+### Key Decisions & Trade-offs
+- **The limit applies only to replies read automatically.** Pressing Read aloud or Keep going is a request to hear it, so neither is cut short.
+- **A command is a turn for the voice session.** The session sees thinking, then speaking (or nothing for "stop"), then idle. So hands-free waits for the command's speech to finish before listening again, barge-in can interrupt it, and the wake word re-arms as usual. The session tests cover both paths.
+- **Commands are matched as a whole phrase, not by keyword.** A missed command costs one model reply. A false match would swallow a real question.
+
+### Gotchas / Friction
+- In hands-free mode "keep going" was recognised but nothing was said. The session went idle straight after the transcript, hands-free re-armed the microphone, and re-arming stops any speech. That is right for normal turns, where the reply comes later. Commands now report a turn like any message. The hands-free test found this; push-to-talk tests had passed.
+- A word-count guard in the command parser made the regex anchors untestable (a mutant survived). The anchored patterns already reject long sentences, so the guard was removed.
+
+### Verification
+- Gate green with 1354 tests (+45). New tests cover:
+  - 24 command phrases and real requests;
+  - code read aloud, and finding the last code block;
+  - the speaking budget for each limit and speed;
+  - paragraph pauses and cancelling one;
+  - the limit, cue, marker and Keep going in the chat;
+  - each command done on the device with no model call;
+  - typed commands going to the model;
+  - "That's everything.";
+  - a hands-free run where a command re-arms listening and barge-in interrupts "keep going";
+  - session reducer paths;
+  - the assistant's speed reaching OpenAI's `speed`;
+  - the form, and export and import.
+- 15 mutation checks, all caught. Two survived at first, both because of the redundant guard; a lower speed bound test was also added.
+- `pnpm app:audit -- --no-workers-ai` passed with 148 checks. New checks: in real Chrome, a spoken "say that again" reads the reply again and sends nothing to the model, and the export keeps the speaking limit and speed.
+- **Bundle:** the shell chunk is 78.9 of 80 kB. Wave 8 features must load on demand.
+- **Still to do:** trying it with a real microphone and speakers. That's for the owner at the Wave 7 close-out.
+
+### Next Up
+- **S43: Groq TTS & Voice Previews (#106).**

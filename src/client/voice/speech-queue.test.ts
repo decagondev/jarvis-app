@@ -144,3 +144,56 @@ describe("SpeechQueue (S17)", () => {
     expect(engine.speak).toHaveBeenCalledWith("One.", { voice: "v" }, expect.any(AbortSignal));
   });
 });
+
+describe("pauses between paragraphs (S42)", () => {
+  it("waits after a sentence that asks for a pause, but not after the last one", async () => {
+    vi.useFakeTimers();
+    try {
+      const m = manualEngine();
+      const q = new SpeechQueue(m.engine, {});
+      q.push("A", { pauseAfterMs: 300 });
+      q.push("B", { pauseAfterMs: 300 });
+      q.end();
+      await vi.advanceTimersByTimeAsync(0);
+      m.ready("A");
+      m.ready("B");
+      await vi.advanceTimersByTimeAsync(0);
+      m.finish("A");
+      await vi.advanceTimersByTimeAsync(299);
+      expect(m.log).not.toContain("play B");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(m.log).toContain("play B");
+      m.finish("B");
+      // No pause after the last sentence: the queue is done at once.
+      let done = false;
+      void q.done.then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancelling during a pause stops at once", async () => {
+    vi.useFakeTimers();
+    try {
+      const m = manualEngine();
+      const q = new SpeechQueue(m.engine, {});
+      q.push("A", { pauseAfterMs: 5000 });
+      q.push("B");
+      await vi.advanceTimersByTimeAsync(0);
+      m.ready("A");
+      await vi.advanceTimersByTimeAsync(0);
+      m.finish("A");
+      await vi.advanceTimersByTimeAsync(10);
+      q.cancel();
+      await vi.advanceTimersByTimeAsync(0);
+      await q.done;
+      expect(m.log).not.toContain("play B");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

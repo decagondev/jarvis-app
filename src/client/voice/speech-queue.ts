@@ -12,7 +12,7 @@ export interface SpeechQueueEvents {
 }
 
 export class SpeechQueue {
-  private readonly items: { text: string; clip?: Promise<SpeechClip> }[] = [];
+  private readonly items: { text: string; pauseAfterMs: number; clip?: Promise<SpeechClip> }[] = [];
   private readonly controller = new AbortController();
   private ended = false;
   private next = 0;
@@ -34,10 +34,10 @@ export class SpeechQueue {
     return this.controller.signal.aborted;
   }
 
-  /** Adds a sentence to say after the ones already queued. */
-  push(text: string) {
+  /** Adds a sentence to say after the ones already queued, with a short pause after it if asked (S42). */
+  push(text: string, opts: { pauseAfterMs?: number } = {}) {
     if (this.cancelled || this.ended || !text.trim()) return;
-    this.items.push({ text });
+    this.items.push({ text, pauseAfterMs: opts.pauseAfterMs ?? 0 });
     this.prefetch();
     this.wake?.();
   }
@@ -68,6 +68,16 @@ export class SpeechQueue {
     return item.clip;
   }
 
+  private sleep(ms: number, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+
   private prefetch() {
     const last = Math.min(this.items.length - 1, this.next + this.lookahead);
     for (let i = this.next; i <= last; i++) this.clip(i);
@@ -91,7 +101,10 @@ export class SpeechQueue {
         if (signal.aborted) return;
         this.events.onStart?.(this.next, this.items[this.next].text);
         await clip.play(signal);
+        const pause = this.items[this.next].pauseAfterMs;
         this.next++;
+        // A pause between paragraphs, unless that was the last sentence.
+        if (pause > 0 && !(this.ended && this.next >= this.items.length)) await this.sleep(pause, signal);
       }
     } catch (error) {
       if (!signal.aborted) this.events.onError?.(error);
