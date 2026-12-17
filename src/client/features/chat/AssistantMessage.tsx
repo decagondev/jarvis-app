@@ -3,7 +3,7 @@ import type { ToolRun } from "../../../shared/ports/tools";
 import { TOOL_LABELS } from "../../../shared/tools/ids";
 import { isToolId } from "../../../shared/tools/registry";
 import { Link } from "../../lib/router";
-import { useSpokenHighlight } from "../voice/highlight";
+import { useSpokenHighlight, useUnspokenMark } from "../voice/highlight";
 import { useSpeaker } from "../voice/Speaker";
 import { MarkdownView } from "./MarkdownView";
 import type { ChatMessageView } from "./useChat";
@@ -49,6 +49,9 @@ export function AssistantMessage({
     speaker.spoken?.id === message.id ? (speaker.spoken.shown ?? speaker.spoken.text) : null,
     message.content,
   );
+  // S42: speech stopped at the assistant's limit; the rest is marked and can be read on request.
+  const cut = speaker.cut?.id === message.id ? speaker.cut : null;
+  useUnspokenMark(body, cut, message.content);
   const firstAudio = speaker.firstAudioMs[message.id];
   const settingsHint =
     message.error &&
@@ -64,6 +67,18 @@ export function AssistantMessage({
           streaming={message.status === "streaming"}
           speaking={reading}
         />
+      )}
+      {cut && (
+        <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <span>Read aloud up to the dotted underline. The rest is on screen, or say "keep going".</span>
+          <button
+            type="button"
+            className="btn-ghost px-2 py-1"
+            onClick={() => speaker.resume(message.id, message.content)}
+          >
+            Keep going
+          </button>
+        </p>
       )}
       {message.status === "streaming" && !message.content && <p className="m-0 text-muted">Thinking…</p>}
       {message.status === "stopped" && <p className="m-0 text-sm text-muted">Stopped.</p>}

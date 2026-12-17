@@ -2,6 +2,7 @@
 // timestamps, snake_case columns, user-owned tables cascade on user delete. Tables arrive with their slices.
 import { type AnySQLiteColumn, index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { VOICE_STYLES } from "../../shared/assistant/voice-style";
+import { SPEAK_LIMITS } from "../../shared/speech/speak-limit";
 import type { SttEngineId } from "../../shared/speech/stt-engines";
 import type { TtsEngineId } from "../../shared/speech/tts-engines";
 import type { ToolId } from "../../shared/tools/ids";
@@ -206,6 +207,10 @@ export const assistants = sqliteTable(
       .default("shared"),
     /** How spoken replies are written (S40): "conversational", "brief", or "off" for no voice guidance. */
     voiceStyle: text("voice_style", { enum: VOICE_STYLES }).notNull().default("conversational"),
+    /** How much of a reply is spoken on its own (S42); the rest stays on screen. */
+    speakLimit: text("speak_limit", { enum: SPEAK_LIMITS }).notNull().default("30s"),
+    /** Speaking speed, 0.75–1.5 (S42); null follows the user's voice settings. */
+    speechRate: real("speech_rate"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },

@@ -1,3 +1,4 @@
+import { DEFAULT_SPEAK_LIMIT } from "../../../shared/speech/speak-limit";
 import { Link } from "../../lib/router";
 import { AssistantSwitcher } from "../assistants/AssistantSwitcher";
 import { useActiveAssistant, useEffectiveSettings } from "../assistants/useAssistants";
@@ -27,7 +28,7 @@ export function AssistantStage({
       conversationId={conversationId}
       stream={stream}
       load={load}
-      voice={voicePrefs(settings)}
+      voice={voicePrefs(settings, active?.speakLimit ?? DEFAULT_SPEAK_LIMIT)}
       header={<AssistantSwitcher conversationId={conversationId} />}
       empty={
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-6 p-6 text-center">

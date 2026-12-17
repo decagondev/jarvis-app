@@ -1,3 +1,4 @@
+import type { SpeakLimit } from "../../../shared/speech/speak-limit";
 import { DEFAULT_SETTINGS, type Settings } from "../../../shared/validators/settings";
 
 /** What the voice controls need from the user's settings. */
@@ -19,9 +20,11 @@ export type VoicePrefs = {
   /** Wake word (S21). */
   wakeWord: boolean;
   wakeSensitivity: number;
+  /** How much of a reply is spoken on its own (S42): the active assistant's choice. */
+  speakLimit: SpeakLimit;
 };
 
-export function voicePrefs(settings: Settings | undefined): VoicePrefs {
+export function voicePrefs(settings: Settings | undefined, speakLimit: SpeakLimit = "all"): VoicePrefs {
   const s = settings ?? DEFAULT_SETTINGS;
   return {
     autoSend: s.voiceAutoSend,
@@ -37,6 +40,7 @@ export function voicePrefs(settings: Settings | undefined): VoicePrefs {
     bargeIn: s.bargeIn,
     wakeWord: s.wakeWord,
     wakeSensitivity: s.wakeSensitivity,
+    speakLimit,
   };
 }
 

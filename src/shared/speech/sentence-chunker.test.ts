@@ -117,7 +117,11 @@ describe("spoken spans (S20)", () => {
     const rest = c.pushSpans("\n```\ncode");
     expect(rest.length).toBeLessThanOrEqual(1);
     const last = c.flushSpans();
-    expect(last.at(-1)).toEqual({ text: "I've put the code on screen.", end: long.length + "\n```\ncode".length });
+    expect(last.at(-1)).toEqual({
+      text: "I've put the code on screen.",
+      end: long.length + "\n```\ncode".length,
+      lineEnd: true,
+    });
   });
 
   it("never ends a sentence inside display maths (S39)", () => {

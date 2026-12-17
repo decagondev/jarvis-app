@@ -787,6 +787,30 @@ try {
       await page.waitForFunction(() => window.__voice.liveTracks() === 0);
       check(true, "the microphone is released after letting go");
 
+      // S42: "say that again" is carried out on the device: the reply is read again and nothing goes to the model.
+      await page.getByRole("button", { name: "Send" }).waitFor();
+      const saidBefore = await page.evaluate(() => window.__speech.said().length);
+      await page.evaluate(() => {
+        window.__voice.nextPhrase = "Say that again";
+      });
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      await page.mouse.down();
+      await page.getByText("Listening. Let go to send.").waitFor();
+      await page.mouse.up();
+      await page.waitForFunction(
+        (n) => window.__speech.said().slice(n).includes("Hello from the fake provider."),
+        saidBefore,
+        { timeout: 15_000 },
+      );
+      await page.evaluate(() => {
+        window.__voice.nextPhrase = undefined;
+      });
+      check(
+        (await convo.getByText(/You said: "Say that again"/).count()) === 0,
+        "a spoken 'say that again' reads the reply again on the device, without asking the model",
+      );
+      await page.waitForFunction(() => window.__voice.liveTracks() === 0);
+
       // The microphone is off while a reply streams; wait for the reply to finish.
       await page.getByRole("button", { name: "Send" }).waitFor();
       await page.evaluate(() => document.activeElement?.blur());
@@ -1253,8 +1277,10 @@ try {
       // S27: a fallback model for when fake-model is busy.
       await asst.getByLabel("Fallback 1 connection").selectOption({ label: "Fake local (Custom (OpenAI-compatible))" });
       await asst.getByLabel("Fallback 1 model").fill("fake-model-large");
-      // S40: how its spoken replies are written.
+      // S40: how its spoken replies are written; S42: how much it says on its own, and how fast.
       await asst.getByLabel("Voice style").selectOption("brief");
+      await asst.getByLabel("Speak on its own").selectOption("paragraph");
+      await asst.getByLabel("Speaking speed").selectOption("1.25");
       await axe(page, "assistant dialog");
       await shot(page, `assistant-dialog-${scheme}-${width}`);
       await asst.getByRole("button", { name: "Save" }).click();
@@ -1270,7 +1296,12 @@ try {
         `the export names connections by provider (${file.suggestedFilename()})`,
       );
       check(!/"id"|connectionId|apiKey|keyHint/.test(exported), "the export carries no ids or keys");
-      check(/"voiceStyle":"brief"/.test(exported), "the export keeps the assistant's voice style");
+      check(
+        /"voiceStyle":"brief"/.test(exported) &&
+          /"speakLimit":"paragraph"/.test(exported) &&
+          /"speechRate":1.25/.test(exported),
+        "the export keeps the assistant's voice style, speaking limit and speed",
+      );
 
       await page.getByRole("banner").getByRole("link", { name: "Jarvis" }).click();
       await page.getByLabel("Assistant", { exact: true }).selectOption({ label: "Audit Coder" });

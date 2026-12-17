@@ -95,6 +95,39 @@ describe("Settings → Assistants (S22)", () => {
     });
   });
 
+  it("sets how much is spoken on its own and how fast (S42)", async () => {
+    const fetchMock = stubApi({ assistants: [CODER] });
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Coder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Coder" });
+    const limit = within(dialog).getByRole("combobox", { name: "Speak on its own" }) as HTMLSelectElement;
+    const speed = within(dialog).getByRole("combobox", { name: "Speaking speed" }) as HTMLSelectElement;
+    expect(limit.value).toBe("30s");
+    expect([...limit.options].map((o) => o.textContent)).toEqual([
+      "The first paragraph",
+      "About 30 seconds",
+      "Everything",
+    ]);
+    expect(speed.value).toBe("");
+    expect([...speed.options].map((o) => o.textContent)).toEqual([
+      "Use my Voice settings",
+      "0.75x",
+      "0.9x",
+      "1x",
+      "1.1x",
+      "1.25x",
+      "1.5x",
+    ]);
+    fireEvent.change(limit, { target: { value: "paragraph" } });
+    fireEvent.change(speed, { target: { value: "1.25" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Coder saved.");
+    expect(calls(fetchMock, "PATCH", "/api/assistants/coder")[0]).toMatchObject({
+      speakLimit: "paragraph",
+      speechRate: 1.25,
+    });
+  });
+
   it("sets how spoken replies are written, conversational by default (S40)", async () => {
     const fetchMock = stubApi({ assistants: [CODER] });
     renderSettings();
@@ -281,6 +314,12 @@ describe("applyAssistant (S22)", () => {
       "tts-1",
       true,
     ]);
+  });
+
+  it("lets the assistant's speaking speed win, and keeps the settings' when it has none (S42)", () => {
+    expect(applyAssistant(base, { ...none, speechRate: 1.25 }).ttsRate).toBe(1.25);
+    expect(applyAssistant(base, { ...none, speechRate: null }).ttsRate).toBe(base.ttsRate);
+    expect(applyAssistant(base, none).ttsRate).toBe(base.ttsRate);
   });
 
   it("drops the settings' voice model when the assistant uses another engine", () => {

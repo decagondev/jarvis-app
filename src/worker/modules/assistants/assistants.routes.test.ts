@@ -134,6 +134,8 @@ describe("/api/assistants (S22)", () => {
           ttsConnectionId: openai,
           ttsVoice: "onyx",
           voiceStyle: "brief",
+          speakLimit: "paragraph",
+          speechRate: 1.25,
         },
       })
     ).json();
@@ -159,7 +161,13 @@ describe("/api/assistants (S22)", () => {
       ttsConnectionId: openai,
       ttsEngine: "openai",
       voiceStyle: "brief",
+      speakLimit: "paragraph",
+      speechRate: 1.25,
     });
+    for (const speechRate of [2, 0.5])
+      expect((await api(ada, "", { method: "POST", json: { ...CODER, name: "Off speed", speechRate } })).status).toBe(
+        400,
+      );
     // A file from before S40 has no voice style and imports as conversational.
     const { voiceStyle: _dropped, ...older } = file;
     expect((await (await api(ada, "/import", { method: "POST", json: older })).json()).assistant.voiceStyle).toBe(

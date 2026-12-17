@@ -160,3 +160,30 @@ describe("barge-in (S20)", () => {
     });
   });
 });
+
+describe("voice commands in the session (S42)", () => {
+  it("a command that speaks is a turn: thinking, then speaking, then idle when quiet, and barge-in still interrupts it", () => {
+    const heard = run([{ type: "listen" }, { type: "release" }, { type: "transcribed" }]);
+    const started = run(
+      [
+        { type: "turn", text: "Keep going" },
+        { type: "reply-end", speaking: true },
+      ],
+      heard,
+    );
+    expect(started).toEqual({ phase: "thinking", said: "Keep going", replyDone: true });
+    const talking = run([{ type: "speech", sentence: "More detail." }], started);
+    expect(talking).toEqual({ phase: "speaking", said: "Keep going", sentence: "More detail." });
+    expect(run([{ type: "interrupt" }], talking)).toEqual({ phase: "listening" });
+    expect(run([{ type: "quiet" }], talking)).toEqual(SESSION_IDLE);
+  });
+
+  it("a command that says nothing (stop) ends at once", () => {
+    expect(
+      run([
+        { type: "turn", text: "Stop" },
+        { type: "reply-end", speaking: false },
+      ]),
+    ).toEqual(SESSION_IDLE);
+  });
+});

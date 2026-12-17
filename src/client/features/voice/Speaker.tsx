@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { SentenceChunker, type SpokenSpan } from "../../../shared/speech/sentence-chunker";
+import { CUT_CUE, SpeakingBudget, type SpeakLimit } from "../../../shared/speech/speak-limit";
 import { useOptionalToast } from "../../components/Toast";
 import { pickTextToSpeech, VoiceError } from "../../voice/ports";
 import { SpeechQueue } from "../../voice/speech-queue";
@@ -28,8 +29,17 @@ export interface Speaker {
   firstAudioMs: Readonly<Record<string, number>>;
   /** Reads a whole Markdown reply aloud, replacing anything already being read. */
   speak(id: string, markdown: string): void;
-  /** Starts reading a reply as it streams; `sentAt` (performance.now()) is when the user sent the message. */
-  live(id: string, sentAt: number): LiveSpeech;
+  /**
+   * Starts reading a reply as it streams; `sentAt` (performance.now()) is when the user sent the message. With a
+   * `limit` (S42) it stops at the limit and says the rest is on screen; `from` skips what was already said.
+   */
+  live(id: string, sentAt?: number, opts?: SpeakOptions): LiveSpeech;
+  /** Where the last reply read on its own stopped short (S42): the rest of it is still on screen. */
+  cut: { id: string; end: number; shown?: string } | null;
+  /** "Keep going" (S42): carries on reading a reply from where it stopped. False when there's nothing left. */
+  resume(id: string, markdown: string, limit?: SpeakLimit): boolean;
+  /** Says some sentences that aren't a reply's text, such as code read line by line (S42). */
+  say(id: string, sentences: string[]): void;
   stop(): void;
   /** Call from a click or key press so the browser lets later replies play. */
   unlock(): void;
@@ -44,6 +54,11 @@ export interface Speaker {
   spokenUpTo(): { id: string; end: number } | null;
 }
 
+export type SpeakOptions = { limit?: SpeakLimit; from?: number };
+
+/** A short pause after a paragraph, a list item or a note (S42), as a person would take a breath. */
+export const PARAGRAPH_PAUSE_MS = 250;
+
 const NO_LIVE: LiveSpeech = { update: () => {}, end: () => {}, cancel: () => {} };
 const NONE: Speaker = {
   available: false,
@@ -52,6 +67,9 @@ const NONE: Speaker = {
   firstAudioMs: {},
   speak: () => {},
   live: () => NO_LIVE,
+  cut: null,
+  resume: () => false,
+  say: () => {},
   stop: () => {},
   unlock: () => {},
   isSpeaking: () => false,
@@ -74,6 +92,14 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
   const [firstAudioMs, setFirstAudioMs] = useState<Record<string, number>>({});
   const current = useRef<SpeechQueue | null>(null);
   const upTo = useRef<{ id: string; end: number } | null>(null);
+  // The end of the last sentence heard, kept after a stop, so "keep going" knows where to carry on (S42).
+  const heard = useRef<{ id: string; end: number } | null>(null);
+  const [cut, setCut] = useState<Speaker["cut"]>(null);
+  const cutRef = useRef<Speaker["cut"]>(null);
+  const markCut = useCallback((next: Speaker["cut"]) => {
+    cutRef.current = next;
+    setCut(next);
+  }, []);
   const opts = useRef(prefs);
   opts.current = prefs;
 
@@ -88,10 +114,15 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
   const unlock = useCallback(() => engine?.unlock?.(), [engine]);
 
   const live = useCallback(
-    (id: string, sentAt?: number): LiveSpeech => {
+    (id: string, sentAt?: number, how: SpeakOptions = {}): LiveSpeech => {
       if (!engine) return NO_LIVE;
       current.current?.cancel();
       upTo.current = null;
+      // A new reading replaces the marker of where the last one stopped short.
+      markCut(null);
+      const budget = new SpeakingBudget(how.limit ?? "all", opts.current.rate);
+      let stopped = false;
+      let lastSaid: { end: number; shown?: string } = { end: how.from ?? 0 };
       const { voice, rate, pitch, language } = opts.current;
       // Where each queued sentence ends in the reply's Markdown, and its on-screen words, by queue index.
       const ends: number[] = [];
@@ -101,7 +132,10 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
         { voice, rate, pitch, lang: language },
         {
           onStart: (index, text) => {
-            if (current.current === queue) upTo.current = { id, end: ends[index] ?? 0 };
+            if (current.current === queue) {
+              upTo.current = { id, end: ends[index] ?? 0 };
+              heard.current = upTo.current;
+            }
             setSpoken({ id, text, shown: shown[index] });
             if (index === 0 && sentAt !== undefined) {
               const ms = Math.round(performance.now() - sentAt);
@@ -126,10 +160,21 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
       let fed = 0;
       const enqueue = (spans: SpokenSpan[]) => {
         for (const span of spans) {
-          if (queue.cancelled) return;
+          if (queue.cancelled || stopped) return;
+          if (how.from !== undefined && span.end <= how.from) continue;
+          if (!budget.accept(span)) {
+            // More follows the limit: say so once, and mark where speech stopped.
+            stopped = true;
+            ends.push(lastSaid.end);
+            shown.push(undefined);
+            queue.push(CUT_CUE);
+            markCut({ id, end: lastSaid.end, shown: lastSaid.shown });
+            return;
+          }
           ends.push(span.end);
           shown.push(span.shown);
-          queue.push(span.text);
+          queue.push(span.text, span.lineEnd ? { pauseAfterMs: PARAGRAPH_PAUSE_MS } : {});
+          lastSaid = { end: span.end, shown: span.shown };
         }
       };
       const feed = (markdown: string) => {
@@ -146,7 +191,7 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
         cancel: () => queue.cancel(),
       };
     },
-    [engine, toast],
+    [engine, toast, markCut],
   );
 
   const speak = useCallback(
@@ -157,6 +202,50 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
       reading.end();
     },
     [live, unlock],
+  );
+
+  const resume = useCallback(
+    (id: string, markdown: string, limit?: SpeakLimit) => {
+      unlock();
+      // Where it stopped short, else the last sentence heard (after "stop"), else nowhere to carry on from.
+      const from = cutRef.current?.id === id ? cutRef.current.end : heard.current?.id === id ? heard.current.end : null;
+      if (from === null || !markdown.slice(from).trim()) return false;
+      const reading = live(id, undefined, { limit, from });
+      reading.update(markdown);
+      reading.end();
+      return true;
+    },
+    [live, unlock],
+  );
+
+  const say = useCallback(
+    (id: string, sentences: string[]) => {
+      if (!engine) return;
+      unlock();
+      current.current?.cancel();
+      upTo.current = null;
+      const { voice, rate, pitch, language } = opts.current;
+      // Already speakable sentences (code read line by line): no chunker, and nothing on screen to highlight.
+      const queue: SpeechQueue = new SpeechQueue(
+        engine,
+        { voice, rate, pitch, lang: language },
+        {
+          onStart: (_index, text) => setSpoken({ id, text }),
+          onError: (e) => toast?.show(e instanceof VoiceError ? e.message : "That couldn't be read aloud.", "error"),
+          onEnd: () => {
+            if (current.current !== queue) return;
+            current.current = null;
+            setSpeakingId(null);
+            setSpoken(null);
+          },
+        },
+      );
+      current.current = queue;
+      setSpeakingId(id);
+      for (const text of sentences) queue.push(text, { pauseAfterMs: PARAGRAPH_PAUSE_MS });
+      queue.end();
+    },
+    [engine, toast, unlock],
   );
 
   const isSpeaking = useCallback(() => current.current !== null, []);
@@ -173,13 +262,31 @@ export function SpeakerProvider({ prefs, children }: { prefs: VoicePrefs; childr
       firstAudioMs,
       speak,
       live,
+      cut,
+      resume,
+      say,
       stop,
       unlock,
       isSpeaking,
       outputLevel,
       spokenUpTo,
     }),
-    [engine, speakingId, spoken, firstAudioMs, speak, live, stop, unlock, isSpeaking, outputLevel, spokenUpTo],
+    [
+      engine,
+      speakingId,
+      spoken,
+      firstAudioMs,
+      speak,
+      live,
+      cut,
+      resume,
+      say,
+      stop,
+      unlock,
+      isSpeaking,
+      outputLevel,
+      spokenUpTo,
+    ],
   );
   return <SpeakerContext.Provider value={value}>{children}</SpeakerContext.Provider>;
 }
